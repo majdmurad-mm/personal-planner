@@ -183,6 +183,18 @@
 
   /* pieces the overview and detail views (today.js) reuse */
   H.pillarsHTML = pillars; H.contribHTML = contrib; H.planHTML = plan; H.trainingHTML = training; H.nutritionHTML = nutrition; H.extrasHTML = extras;
+  /* Health tabs (Planner V2): Body is the main page; the overview below stays until Training, Rest, Food and
+     Medical replace it. */
+  H.navHTML = function (tab) {
+    return '<nav class="hnav" aria-label="Health pages">' + [["body", "Body"], ["overview", "Overview"]].map(function (t) {
+      return '<button type="button" data-tab="' + t[0] + '"' + (t[0] === tab ? ' aria-current="page"' : "") + ">" + t[1] + "</button>"; }).join("") +
+      '<span class="soon">Training, Rest, Food and Medical come next</span></nav>';
+  };
+  H.bodyShellHTML = function (M) {
+    var ribbon = M.sample ? '<div class="sample" role="note"><b>SAMPLE DATA</b> · no health data has been synced yet · nothing below is yours</div>' : "";
+    return ribbon + '<div class="wrap">' + header(M) + H.navHTML("body") + '<div id="bodyPage"></div>' +
+      '<footer class="foot"><p>These are wellness signals from your watch and training log, not medical advice.</p><p>Body figure: original artwork for this planner.</p></footer></div><div id="tip" class="tip" hidden></div>';
+  };
   H.layerControls = function () {
     return '<div class="controls"><div class="seg" role="group" aria-label="Body layer">' + [["recovery", "Recovery"], ["week", "Week"], ["vitals", "Vitals"], ["flags", "Pains"]].map(function (l) { return '<button class="chip-l" data-l="' + l[0] + '" aria-pressed="false">' + l[1] + "</button>"; }).join("") +
       '</div><div class="seg" role="group" aria-label="View"><button class="chip-v" data-v="front" aria-pressed="true">Front</button><button class="chip-v" data-v="back" aria-pressed="false">Back</button></div></div><div id="legend" class="legend"></div><details class="listview"><summary>Read the body as a list</summary><ul id="a11y"></ul></details><div id="pop" class="pop" role="status" hidden></div>';
@@ -194,7 +206,7 @@
     var ribbon = M.sample ? '<div class="sample" role="note"><b>SAMPLE DATA</b> · ' + (M.missing.length ? "the health tables are not set up yet (run migration_health_v2.sql)" : "no health data has been synced yet") + " · nothing below is yours</div>" : "";
     var foot = '<footer class="foot"><p>These are wellness signals from your watch and training log, not medical advice.</p>' + (M.unmapped.length ? "<p>Not yet mapped to a muscle, so missing from the body figure: " + esc(M.unmapped.join(", ")) + ".</p>" : "") +
       '<p>Body figure adapted from <a href="https://github.com/vulovix/body-muscles" target="_blank" rel="noopener">body-muscles</a> by Ivan Vulović, Apache-2.0. Exercise pictures from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a>, public domain.</p></footer>';
-    if (!ui.legacy) return ribbon + '<div class="wrap">' + header(M) + (ui.detail ? H.detailHTML(M, ui.detail, ui) : H.overviewHTML(M, ui, H.figureHTML(M))) + foot + '</div><div id="tip" class="tip" hidden></div>';
+    if (!ui.legacy) return ribbon + '<div class="wrap">' + header(M) + (ui.navHTML || "") + (ui.detail ? H.detailHTML(M, ui.detail, ui) : H.overviewHTML(M, ui, H.figureHTML(M))) + foot + '</div><div id="tip" class="tip" hidden></div>';
     return ribbon + '<div class="wrap">' + header(M) + hero(M) + '<div class="rest">' +
       sec("plan", "Today's plan", plan(M)) +
       '<nav class="pnav" aria-label="Pillars">' + [["sleep", "Sleep"], ["workout", "Workout"], ["nutrition", "Nutrition"], ["vitals", "Vitals"], ["extras", "Extras"]].map(function (p, i) { return '<button data-go="' + p[0] + '"><b>' + (i + 1) + "</b>" + p[1] + "</button>"; }).join("") + "</nav>" +

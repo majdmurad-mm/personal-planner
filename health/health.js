@@ -146,10 +146,14 @@
   }
   function paintPage(focusSel) {
     if (!focusSel) focusSel = focusKey();
-    var M = S.M; H.charts.length = 0; S.hp.innerHTML = H.pageHTML(M, S.ui);
+    var M = S.M; H.charts.length = 0;
+    var tab = S.ui.detail ? "overview" : (S.ui.tab || "body");
+    if (tab === "body" && window.PPBodyPage) S.hp.innerHTML = H.bodyShellHTML(M);
+    else S.hp.innerHTML = H.pageHTML(M, Object.assign({}, S.ui, { navHTML: H.navHTML("overview") }));
     $$(".chip-t").forEach(function (c) { c.onclick = function () { try { localStorage.setItem(THEME_KEY, c.dataset.t); } catch (e) { } applyTheme(); }; });
     $("#refresh").onclick = function () { load(true); };
     applyTheme(); if ($("#stage")) wireBody(); wireCharts(); wirePillars(); countUp(); paintFigures();
+    if ($("#bodyPage")) window.PPBodyPage.render($("#bodyPage"), { M: M, raw: S.raw, sb: S.opts.sb, userId: S.opts.userId, sample: !!M.sample, now: S.opts.now || new Date() });
     if (S.ui.detail === "workouts" && H.libState === "idle") H.loadLibrary(function () { if (S.ui.detail === "workouts") paintPage(); });
     var d = $(".detail"); if (d && S.entering && !REDUCED) { d.classList.add("enter"); S.entering = false; }
     if (focusSel) { var el = $(focusSel); if (el) el.focus({ preventScroll: true }); }
@@ -160,7 +164,7 @@
     $$(".mfig[data-pm]").forEach(function (fig) { var pm = fig.dataset.pm.split(",").filter(Boolean), sm = fig.dataset.sm.split(",").filter(Boolean); $$(".mg", fig).forEach(function (g) { var m = g.dataset.m; g.dataset.s = pm.indexOf(m) >= 0 ? "low" : sm.indexOf(m) >= 0 ? "watch" : "none"; g.style.setProperty("--a", pm.indexOf(m) >= 0 ? 0.95 : sm.indexOf(m) >= 0 ? 0.6 : 0.08); }); fig.dataset.layer = "recovery"; });
     $$(".mfig[data-balance]").forEach(function (fig) { var mb = S.ui.mb === "month" ? M.MONTH : M.WEEK, mx = Math.max.apply(0, Object.keys(mb).map(function (k) { return mb[k]; }).concat([1])); $$(".mg", fig).forEach(function (g) { var v = mb[g.dataset.m] || 0; g.dataset.s = v ? "good" : "none"; g.style.setProperty("--a", v ? clamp(0.2 + v / mx * 0.8, 0.2, 1) : 0.08); }); fig.dataset.layer = "recovery"; });
   }
-  function go(detail, extra) { S.ui = Object.assign({ detail: detail }, extra || {}); S.entering = true; paintPage(detail ? ".dhead .back" : '[data-detail]'); var top = S.host.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: REDUCED ? "auto" : "smooth" }); }
+  function go(detail, extra) { S.ui = Object.assign({ detail: detail, tab: "overview" }, extra || {}); S.entering = true; paintPage(detail ? ".dhead .back" : '[data-detail]'); var top = S.host.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: REDUCED ? "auto" : "smooth" }); }
 
   /* ---------- writes: straight to the owner's own rows (RLS), then reload ---------- */
   function sb() { return S.M && !S.M.sample && S.opts.sb && S.opts.userId ? S.opts.sb : null; }
@@ -218,8 +222,9 @@
     });
   }
   function onClick(e) {
-    var t = e.target.closest && e.target.closest("[data-detail],[data-act],[data-day],[data-ex]"); if (!t || !S.hp.contains(t)) return;
+    var t = e.target.closest && e.target.closest("[data-tab],[data-detail],[data-act],[data-day],[data-ex]"); if (!t || !S.hp.contains(t)) return;
     var a = t.dataset.act, ui = S.ui;
+    if (t.dataset.tab) { S.ui = { tab: t.dataset.tab }; return paintPage('[data-tab="' + t.dataset.tab + '"]'); }
     if (t.dataset.detail) return go(t.dataset.detail);
     if (t.dataset.day) { var k = t.dataset.day; S.ui = Object.assign({}, ui, { day: k, histAll: true }); paintPage(); var w = $("#w-" + k); if (w) { w.open = true; w.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" }); w.querySelector("summary").focus({ preventScroll: true }); } return; }
     if (t.dataset.ex) { S.ui = Object.assign({}, ui, { ex: t.dataset.ex }); paintPage('[data-ex="' + t.dataset.ex.replace(/"/g, '\\"') + '"]'); var x = $(".exd"); if (x && x.getBoundingClientRect().top > window.innerHeight) x.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" }); return; }
@@ -279,7 +284,9 @@
       var link = document.createElement("link"); link.rel = "stylesheet"; link.href = BASE + "health.css?v=" + VER;
       var hp = S.hp = document.createElement("div"); hp.className = "hp"; hp.style.visibility = "hidden";
       var show = function () { hp.style.visibility = ""; }; link.onload = show; link.onerror = show; setTimeout(show, 2500);
-      S.root.appendChild(link); S.root.appendChild(hp); S.M = null; S.loadedAt = 0;
+      S.root.appendChild(link);
+      ["figure.css", "bodypage.css"].forEach(function (f) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = BASE + f + "?v=" + VER; S.root.appendChild(l); });
+      S.root.appendChild(hp); S.M = null; S.loadedAt = 0;
       hp.addEventListener("click", onClick); hp.addEventListener("submit", onSubmit);
       /* Escape leaves a detail view, from anywhere on the page except a form field */
       document.addEventListener("keydown", function (e) {

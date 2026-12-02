@@ -178,6 +178,7 @@
       var w = c.reduce(function (s, x) { return s + x[1]; }, 0); return w >= 45 ? Math.round(c.reduce(function (s, x) { return s + x[0] * x[1]; }, 0) / w) : null;
     };
     M.ready7 = []; for (var k = 83; k <= 89; k++) M.ready7.push(k === 89 ? M.ready : at(k));
+    M.ready30 = []; for (var k3 = 59; k3 <= 88; k3++) M.ready30.push(at(k3));   // the Body page's 30-day baseline
     var r7 = M.ready7.filter(function (x) { return x != null; });
     M.readyTrend = r7.length >= 3 ? (r7[r7.length - 1] - r7[0] >= 5 ? "rising" : r7[0] - r7[r7.length - 1] >= 5 ? "dipping" : "steady") : null;
     /* records */
