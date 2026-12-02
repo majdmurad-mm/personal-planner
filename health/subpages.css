@@ -94,3 +94,4 @@
 
 /* the nights list is a list now: an older fixed height (from when it was a bar strip) made it overlap what follows */
 ul.nights{height:auto;align-items:stretch}
+.hs-hit:focus-visible{outline:none;stroke:var(--text);stroke-width:2;fill:color-mix(in srgb,var(--text) 6%,transparent)}
