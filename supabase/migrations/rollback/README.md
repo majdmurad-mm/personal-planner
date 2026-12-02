@@ -1,0 +1,15 @@
+# Rolling back the Planner V2 Health migrations
+
+Run the `.down.sql` files in reverse order, newest first, in the Supabase SQL editor:
+
+    000700 exercise_kind → 000600 medical → 000500 health_targets → 000400 food → 000300 measurements
+    → 000200 body_notes → 000100 body_regions → 000000 health_backup (does nothing; the backup is kept)
+
+Nothing is lost in a rollback. Every new table, and every new column's values, is moved or copied into the
+private schema `rollback_20261202` instead of being dropped. The old tables (health_flags, health_conditions,
+body_metrics, bp_readings, meals, health_settings, exercise_muscle_map) were never changed except for the added
+columns listed in each file, so they come back exactly as they were. The full copy taken before the migration
+stays in `backup_20261202`.
+
+Each rollback can be re-run safely. The connector and page code that use the new tables must be reverted first
+(check out the commit before them on the v2 branch), or they will report the missing tables.
