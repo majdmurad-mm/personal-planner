@@ -3345,6 +3345,7 @@ tool("log_body_metric", {
       const day = a.date || at.toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" });
       const r = await healthUpsert("bp_readings", { measured_at: at.toISOString() }, { date: day, systolic: a.systolic, diastolic: a.diastolic, pulse: a.pulse ?? null, note: a.note ?? null, source: a.source || "manual" });
       if (r.error) return fail(r.error + " (run _Memory/migration_health_v3.sql)");
+      await mirrorMetric("bp_readings", r.id!);
       const row = (await owned("bp_readings").eq("id", r.id!).single()).data;
       return ok({ ok: true, result: r.result, reading: row });
     }
@@ -3352,6 +3353,7 @@ tool("log_body_metric", {
     const date = a.date || berlinToday();
     const r = await healthUpsert("body_metrics", { date, metric: a.metric }, { value: a.value, source: a.source });
     if (r.error) return fail(r.error);
+    await mirrorMetric("body_metrics", r.id!);
     return ok({ ok: true, id: r.id, date, result: r.result });
   },
 });
@@ -3363,12 +3365,15 @@ tool("set_health_status", {
     status: z.enum(["normal", "sick", "injured", "break"]),
     startDate: DAY.optional().describe("first day of the period; defaults to today (Berlin). Ignored for 'normal'"),
     endDate: DAY.optional().describe("last day of the period. For 'normal': the last day of the period being closed, default yesterday"),
+    closeStart: DAY.optional().describe("for 'normal': close (or correct the end of) the period that started on this day, even if it already has an end date"),
     note: z.string().optional(),
   }),
   handler: async (a: any) => {
     const today = berlinToday();
-    const open = await owned("health_status").is("end_date", null).is("archived_at", null);
-    if (open.error) return fail(open.error.message + HEALTH_HINT);
+    const every = await owned("health_status").is("archived_at", null).order("start_date", { ascending: false });
+    if (every.error) return fail(every.error.message + HEALTH_HINT);
+    // open = no end date yet, or an end date today or later (a period entered with a planned end still counts)
+    const open = { data: (every.data || []).filter((r: any) => !r.end_date || r.end_date >= today) };
     const now = new Date().toISOString();
     const close = async (row: any, end: string) => {
       const e = end < row.start_date ? row.start_date : end;
@@ -3376,8 +3381,14 @@ tool("set_health_status", {
     };
     if (a.status === "normal") {
       const end = a.endDate || addDays(today, -1);
-      for (const row of open.data || []) { const r = await close(row, end); if (r.error) return fail(r.error.message); }
-      return ok({ ok: true, status: "normal", closed: (open.data || []).length });
+      const targets = a.closeStart ? (every.data || []).filter((r: any) => r.start_date === a.closeStart) : (open.data || []);
+      if (!targets.length) {
+        const last = (every.data || [])[0];
+        return ok({ ok: true, status: "normal", closed: 0, message: a.closeStart ? "No period starts on " + a.closeStart + "." : last ? "Nothing was open. The latest period (" + last.status + ") runs " + last.start_date + " to " + last.end_date + "; pass closeStart to change its end." : "No periods recorded.", latest: last ? { status: last.status, start: last.start_date, end: last.end_date } : null });
+      }
+      const closed = [];
+      for (const row of targets) { const e = end < row.start_date ? row.start_date : end; const r = await close(row, e); if (r.error) return fail(r.error.message); closed.push({ status: row.status, start: row.start_date, end: e }); }
+      return ok({ ok: true, status: "normal", closed: closed.length, periods: closed });
     }
     const start = a.startDate || today;
     const same = (open.data || []).find((r: any) => r.status === a.status);
@@ -3421,6 +3432,7 @@ tool("set_health_flag", {
     const region = String(a.region).trim().toLowerCase().replace(/[\s-]+/g, "_");
     const r = await healthUpsert("health_flags", { region }, { state: a.state, note: a.note, since: a.since });
     if (r.error) return fail(r.error);
+    await mirrorFlag(r.id!);   // so it shows on the Body page
     return ok({ ok: true, id: r.id, region, result: r.result });
   },
 });
@@ -3671,7 +3683,7 @@ tool("log_checkin", {
     if (r.error) return fail(r.error);
     for (const p of pains) {
       const cur = await owned("health_flags").eq("region", p.region).maybeSingle();
-      if (!cur.data || cur.data.state === "cleared" || cur.data.archived_at) await healthUpsert("health_flags", { region: p.region }, { state: "watch", note: p.note || "Mentioned in a check-in.", since: date, archived_at: null });
+      if (!cur.data || cur.data.state === "cleared" || cur.data.archived_at) { const fr = await healthUpsert("health_flags", { region: p.region }, { state: "watch", note: p.note || "Mentioned in a check-in.", since: date, archived_at: null }); if (fr.id) await mirrorFlag(fr.id); }
     }
     const row = await owned("health_checkins").eq("id", r.id!).single();
     return ok({ ok: true, result: r.result, checkin: row.data });
@@ -3707,6 +3719,7 @@ tool("set_health_condition", {
       if (!cur) return fail("No condition with that name.");
       await db.from("health_conditions").update({ archived_at: now }).eq("id", cur.id).eq("user_id", OWNER);
       if (cur.action_id) await db.from("actions").update({ archived_at: now }).eq("id", cur.action_id).eq("user_id", OWNER);
+      await mirrorCondition(cur.id);
       return ok({ ok: true, archived: true, id: cur.id });
     }
     const f: Record<string, unknown> = { name: a.name.trim() };
@@ -3714,6 +3727,7 @@ tool("set_health_condition", {
     let id = cur && cur.id;
     if (cur) { const u = await db.from("health_conditions").update({ ...f, updated_at: now }).eq("id", cur.id).eq("user_id", OWNER); if (u.error) return fail(u.error.message); }
     else { const i = await db.from("health_conditions").insert({ user_id: OWNER, ...f }).select("id").single(); if (i.error) return fail(i.error.message); id = i.data.id; }
+    await mirrorCondition(id);
     const row = (await owned("health_conditions").eq("id", id).single()).data;
     // the Command Center reminder
     if (row.next_checkup) {
@@ -5269,6 +5283,393 @@ tool("sync_source", {
 });
 // ==== OD-END ====
 
+// ============================ HEALTH V2: BODY NOTES, MEALS, MEASUREMENTS ============================
+// Planner V2 step 1 (supabase/migrations/20261202*). The Body page reads body_notes and measurements; Food reads
+// meals, meal_items and saved_meals. Archive, never delete. The older health tools keep working and also write a
+// copy here (see mirrorFlag, mirrorCondition, mirrorMetric), so what they record shows on the new pages.
+const V2_HINT = " (have the Health V2 migrations in supabase/migrations been run?)";
+const MEAL_TYPES = ["breakfast", "shake", "lunch", "dinner", "snack"] as const;
+const NOTE_KINDS = ["pain", "injury", "condition", "checkup", "result", "note"] as const;
+const NOTE_STATES = ["watch", "recovering", "cleared"] as const;
+const MEAS = { weight: "kg", waist: "cm", blood_pressure: "mmHg", resting_hr: "bpm", body_fat: "%" } as const;
+const r1 = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);
+// deno-lint-ignore no-explicit-any
+let REGIONS: any[] | null = null;
+async function regions() {
+  if (REGIONS) return REGIONS;
+  const r = await db.from("body_regions").select("id,layer,part,side,label_en").is("retired_at", null);
+  if (r.error) throw new Error(r.error.message + V2_HINT);
+  REGIONS = r.data || [];
+  return REGIONS;
+}
+// A place on the body from an id ("skeleton.knee.r") or plain words ("right knee", "lower back", "liver").
+// Returns one region, or a question when the side is missing or the words fit several places.
+async function findRegion(text: string, layer?: string, kind?: string): Promise<{ region?: any; ask?: string }> {
+  const all = await regions(), raw = String(text || "").trim();
+  const exact = all.find((r: any) => r.id === raw.toLowerCase());
+  if (exact) return { region: exact };
+  let t = " " + raw.toLowerCase().replace(/[_\-.,]+/g, " ") + " ", side: string | null = null;
+  if (/\b(left|links|linke[rn]?)\b/.test(t)) side = "l"; else if (/\b(right|rechts|rechte[rn]?)\b/.test(t)) side = "r";
+  t = t.replace(/\b(left|right|links|rechts|linke[rn]?|rechte[rn]?|my|the|side|of)\b/g, " ").replace(/\s+/g, " ").trim();
+  const ALIAS: Record<string, string> = { "lower back": "lumbar", "low back": "lumbar", "upper back": "thoracic", "mid back": "thoracic", "neck spine": "cervical", spine: "thoracic", back: "thoracic", "whole body": "whole_body", body: "whole_body", fever: "whole_body", cold: "whole_body", flu: "whole_body", tooth: "mouth", teeth: "mouth", "shoulder blade": "scapula", collarbone: "clavicle", "upper arm": "humerus", thigh: "femur", calf: "shin" };
+  const key = ALIAS[t] || t.replace(/ /g, "_"), vert = /^([ctl])\s?(\d{1,2})$/.exec(t.replace(/vertebra|wirbel/g, "").trim());
+  const prefer = layer || (kind === "condition" || kind === "result" || kind === "checkup" ? "organ" : /cut|bruise|scratch|burn|rash|skin|blister/.test(raw.toLowerCase()) ? "outer" : "skeleton");
+  const order = [prefer, "skeleton", "organ", "muscle", "outer", "any"];
+  let cands = all.filter((r: any) => r.part === key || (vert && r.part === vert[1] + vert[2]));
+  if (!cands.length) cands = all.filter((r: any) => r.label_en.toLowerCase().replace(/, (left|right)$/, "").replace(/ \(.*\)$/, "") === t);
+  if (!cands.length) cands = all.filter((r: any) => t.length >= 3 && (r.part.replace(/_/g, " ").includes(t) || r.label_en.toLowerCase().includes(t)));
+  if (layer) cands = cands.filter((r: any) => r.layer === layer || r.layer === "any");
+  if (!cands.length) return { ask: "I don't know where '" + raw + "' is. Try a body part like 'right knee', 'lower back', 'liver' or 'left forearm'." };
+  const bestLayer = order.find((l) => cands.some((r: any) => r.layer === l))!;
+  cands = cands.filter((r: any) => r.layer === bestLayer);
+  const parts = Array.from(new Set(cands.map((r: any) => r.part)));
+  if (parts.length > 1) return { ask: "Which one: " + parts.slice(0, 4).map((p) => cands.find((r: any) => r.part === p).label_en.replace(/, (left|right)$/, "")).join(", ") + "?" };
+  if (cands.some((r: any) => r.side)) {
+    if (!side) return { ask: "Which side, left or right? (" + cands[0].label_en.replace(/, (left|right)$/, "") + ")" };
+    cands = cands.filter((r: any) => r.side === side);
+  }
+  return { region: cands[0] };
+}
+// deno-lint-ignore no-explicit-any
+const noteOut = (n: any) => ({ id: n.id, where: n.region, layer: n.layer, kind: n.kind, state: n.state, title: n.title, note: n.note || undefined, highlight: n.highlight || undefined, since: n.since || undefined, until: n.until || undefined, addedBy: n.added_by, nextCheckup: n.next_checkup || undefined });
+function whoAmI() { return actorStore.getStore() === dbVoice ? "voice" : "claude"; }
+
+tool("body_note", {
+  description:
+    "Notes on the body figure of the Health Body page: a pain, an injury, a condition, a check-up, a test result or a plain note, pinned to a place on one of four layers (muscle, skeleton, organ, outer). " +
+    "action add: give where (plain words like 'right knee', 'lower back', 'L4', 'liver', 'left forearm', or a region id) and a title; kind, state (watch, recovering, cleared), note, since and highlight (glow the whole bone or organ) are optional. " +
+    "If the side is missing or the words fit several places, it asks and saves nothing. action update: change state, note, title, kind, highlight or dates of a note (by id, or by where when one note sits there). " +
+    "action clear: mark it cleared (kept as history). action list: the notes, active first. Archive happens on the page; nothing is deleted.",
+  inputSchema: z.object({
+    action: z.enum(["add", "update", "clear", "list"]),
+    id: z.string().uuid().optional().describe("the note, for update and clear"),
+    where: z.string().max(80).optional().describe("place on the body, e.g. 'right knee', 'lower back', 'skeleton.l4', 'throat'"),
+    layer: z.enum(["muscle", "skeleton", "organ", "outer"]).optional().describe("which layer, when the words could mean several (knee: skeleton or outer skin)"),
+    kind: z.enum(NOTE_KINDS).optional(), state: z.enum(NOTE_STATES).optional(),
+    title: z.string().min(1).max(120).optional().describe("short: 'Sore after squats', 'Small cut'"),
+    note: z.string().max(2000).optional(), highlight: z.boolean().optional(),
+    since: DAY.optional(), until: DAY.optional(),
+    includeCleared: z.boolean().optional().describe("list: also the cleared ones"),
+  }),
+  handler: async (a: any) => {
+    const now = new Date().toISOString(), by = whoAmI();
+    if (a.action === "list") {
+      const q = await owned("body_notes").is("archived_at", null).order("created_at");
+      if (q.error) return fail(q.error.message + V2_HINT);
+      const rows = (q.data || []).filter((n: any) => a.includeCleared || n.state !== "cleared").sort((x: any, y: any) => (x.state === "cleared" ? 1 : 0) - (y.state === "cleared" ? 1 : 0));
+      return ok({ notes: rows.map(noteOut), count: rows.length });
+    }
+    if (a.action === "add") {
+      if (!a.where || !a.title) return fail("add needs where and title.");
+      const f = await findRegion(a.where, a.layer, a.kind);
+      if (!f.region) return ok({ ok: false, question: f.ask });
+      if (a.until && a.since && a.until < a.since) return fail("until is before since.");
+      const row = { user_id: OWNER, layer: f.region.layer, region: f.region.id, kind: a.kind || (f.region.layer === "organ" || f.region.layer === "any" ? "condition" : "pain"), state: a.state || "watch", title: a.title.trim(), note: a.note ?? null, highlight: !!a.highlight, since: a.since || berlinToday(), until: a.state === "cleared" ? (a.until || berlinToday()) : (a.until ?? null), added_by: by };
+      const ins = await db.from("body_notes").insert(row).select("*").single();
+      if (ins.error) return fail(ins.error.message + V2_HINT);
+      return ok({ ok: true, result: "created", note: noteOut(ins.data), where: f.region.label_en });
+    }
+    // update / clear: find the note
+    let target: any = null;
+    if (a.id) { const g = await owned("body_notes").eq("id", a.id).maybeSingle(); target = g.data; }
+    else if (a.where) {
+      const f = await findRegion(a.where, a.layer, a.kind);
+      if (!f.region) return ok({ ok: false, question: f.ask });
+      const g = await owned("body_notes").eq("region", f.region.id).is("archived_at", null);
+      const live = (g.data || []).filter((n: any) => n.state !== "cleared" || a.action === "update");
+      if (live.length > 1) return ok({ ok: false, question: "There are " + live.length + " notes on the " + f.region.label_en.toLowerCase() + ": " + live.map((n: any) => n.title).join(", ") + ". Which one? (pass its id)", notes: live.map(noteOut) });
+      target = live[0];
+    } else return fail(a.action + " needs id or where.");
+    if (!target || target.archived_at) return fail("No such note. Use action list to see them.");
+    const patch: Record<string, unknown> = { updated_by: by, updated_at: now };
+    if (a.action === "clear") { patch.state = "cleared"; patch.until = a.until || target.until || berlinToday(); }
+    else {
+      for (const k of ["kind", "state", "title", "note", "highlight", "since", "until"]) if (a[k] !== undefined) patch[k] = a[k];
+      if (a.state === "cleared" && a.until === undefined && !target.until) patch.until = berlinToday();
+      if (a.state && a.state !== "cleared" && a.until === undefined) patch.until = null;
+    }
+    const u = await db.from("body_notes").update(patch).eq("id", target.id).eq("user_id", OWNER).select("*").single();
+    if (u.error) return fail(u.error.message + V2_HINT);
+    return ok({ ok: true, result: a.action === "clear" ? "cleared" : "updated", note: noteOut(u.data) });
+  },
+});
+
+// The older tools write their own tables; these keep a copy in the V2 tables.
+async function mirrorFlag(flagId: string) {
+  try {
+    const f = (await owned("health_flags").eq("id", flagId).maybeSingle()).data; if (!f) return;
+    const all = await regions(), alias: Record<string, string> = { lower_back: "skeleton.lumbar", upper_back: "skeleton.thoracic", neck: "skeleton.cervical" };
+    const tries = [alias[f.region], "any." + f.region, "skeleton." + f.region, "skeleton." + f.region + ".r", "organ." + f.region, "organ." + f.region + ".r", "outer." + f.region, "outer." + f.region + ".r"].filter(Boolean);
+    const reg = tries.map((id) => all.find((r: any) => r.id === id)).find(Boolean) || all.find((r: any) => r.id === "any.whole_body");
+    const fields = { layer: reg.layer, region: reg.id, kind: reg.layer === "organ" || reg.layer === "any" ? "condition" : "pain", state: f.state, note: f.note ?? null, since: f.since ?? null, archived_at: f.archived_at ?? null };
+    const cur = (await owned("body_notes").eq("legacy_table", "health_flags").eq("legacy_id", f.id).maybeSingle()).data;
+    if (cur) await db.from("body_notes").update({ ...fields, updated_by: whoAmI(), updated_at: new Date().toISOString() }).eq("id", cur.id).eq("user_id", OWNER);
+    else await db.from("body_notes").insert({ user_id: OWNER, ...fields, title: reg.label_en, added_by: whoAmI(), legacy_table: "health_flags", legacy_id: f.id });
+  } catch (_e) { /* the V2 tables may not exist yet; the flag itself is saved */ }
+}
+async function mirrorCondition(condId: string) {
+  try {
+    const c = (await owned("health_conditions").eq("id", condId).maybeSingle()).data; if (!c) return;
+    const fields = { title: c.name, note: c.note ?? null, checkup_every_months: c.checkup_every_months ?? null, next_checkup: c.next_checkup ?? null, metrics: c.metrics || [], state: c.archived_at ? "cleared" : "watch", archived_at: null };
+    const cur = (await owned("body_notes").eq("legacy_table", "health_conditions").eq("legacy_id", c.id).maybeSingle()).data;
+    if (cur) await db.from("body_notes").update({ ...fields, updated_by: whoAmI(), updated_at: new Date().toISOString() }).eq("id", cur.id).eq("user_id", OWNER);
+    else await db.from("body_notes").insert({ user_id: OWNER, layer: "any", region: "any.whole_body", kind: "condition", ...fields, added_by: whoAmI(), legacy_table: "health_conditions", legacy_id: c.id });
+  } catch (_e) { /* see mirrorFlag */ }
+}
+async function mirrorMetric(table: string, id: string) {
+  try {
+    const m = (await owned(table).eq("id", id).maybeSingle()).data; if (!m) return;
+    const map: Record<string, [string, string]> = { weight_kg: ["weight", "kg"], waist_cm: ["waist", "cm"], body_fat_pct: ["body_fat", "%"] };
+    let row: Record<string, unknown> | null = null;
+    if (table === "bp_readings") row = { date: m.date, measured_at: m.measured_at, metric: "blood_pressure", value: m.systolic, value2: m.diastolic, pulse: m.pulse ?? null, unit: "mmHg", note: m.note ?? null };
+    else if (map[m.metric]) row = { date: m.date, measured_at: m.date + "T07:00:00Z", metric: map[m.metric][0], value: m.value, unit: map[m.metric][1] };
+    if (!row) return;
+    const src = ["manual", "claude", "voice", "garmin"].includes(m.source) ? m.source : "import";
+    const cur = (await owned("measurements").eq("legacy_table", table).eq("legacy_id", m.id).maybeSingle()).data;
+    if (cur) await db.from("measurements").update({ ...row, source: src, updated_at: new Date().toISOString() }).eq("id", cur.id).eq("user_id", OWNER);
+    else await db.from("measurements").insert({ user_id: OWNER, ...row, source: src, legacy_table: table, legacy_id: m.id });
+  } catch (_e) { /* see mirrorFlag */ }
+}
+
+tool("log_measurement", {
+  description:
+    "Record a body measurement for the Health Body page's measurements chart: weight (kg), waist (cm), blood_pressure (value = upper/systolic, value2 = lower/diastolic, optional pulse), resting_hr (bpm, a hand-taken reading; Garmin's own comes in with the daily sync) or body_fat (%). " +
+    "Several readings a day are kept; the same moment again updates that reading. A date without a time is stored as 08:00 that morning.",
+  inputSchema: z.object({
+    metric: z.enum(["weight", "waist", "blood_pressure", "resting_hr", "body_fat"]),
+    value: z.number().positive().max(500),
+    value2: z.number().positive().max(300).optional().describe("blood_pressure: the lower (diastolic) value"),
+    pulse: z.number().int().min(25).max(230).optional(),
+    date: DAY.optional().describe("defaults to today (Berlin)"),
+    measuredAt: z.string().optional().describe("ISO time with offset, when the time matters (blood pressure)"),
+    note: z.string().max(200).optional(),
+  }),
+  handler: async (a: any) => {
+    if (a.metric === "blood_pressure" && (a.value2 == null || a.value2 >= a.value)) return fail("blood_pressure needs value (upper) and a smaller value2 (lower).");
+    if (a.metric !== "blood_pressure" && a.value2 != null) return fail("value2 is only for blood_pressure.");
+    let at: Date;
+    if (a.measuredAt) { at = new Date(a.measuredAt); if (isNaN(at.getTime())) return fail("measuredAt is not a valid time."); }
+    else at = a.date ? new Date(a.date + "T07:00:00Z") : new Date();
+    const date = a.date || at.toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" });
+    const r = await healthUpsert("measurements", { metric: a.metric, measured_at: at.toISOString() }, { date, value: a.value, value2: a.metric === "blood_pressure" ? a.value2 : null, pulse: a.pulse ?? null, unit: MEAS[a.metric as keyof typeof MEAS], source: whoAmI(), note: a.note ?? null });
+    if (r.error) return fail(r.error + V2_HINT);
+    const prev = await owned("measurements").eq("metric", a.metric).is("archived_at", null).order("measured_at", { ascending: false }).limit(2);
+    const before = (prev.data || []).find((m: any) => m.id !== r.id);
+    const unit = MEAS[a.metric as keyof typeof MEAS];
+    const shown = a.metric === "blood_pressure" ? a.value + "/" + a.value2 : String(a.value);
+    return ok({ ok: true, result: r.result, date, say: (a.metric === "blood_pressure" ? "Blood pressure" : a.metric === "resting_hr" ? "Resting heart rate" : a.metric[0].toUpperCase() + a.metric.slice(1).replace("_", " ")) + " " + shown + " " + unit + " logged" + (before && a.metric !== "blood_pressure" ? " (last time " + before.value + " " + unit + " on " + before.date + ")" : "") + "." });
+  },
+});
+
+// ---- food ----
+async function foodTargets() {
+  const s = (await owned("health_settings").limit(1)).data;
+  const row = s && s[0] || {};
+  return { kcal: row.calorie_target ?? null, protein_g: row.protein_min ?? null };
+}
+async function foodDays(from: string, to: string) {
+  const m = await owned("meals").is("archived_at", null).gte("date", from).lte("date", to).order("date");
+  if (m.error) throw new Error(m.error.message + V2_HINT);
+  const meals = m.data || [], ids = meals.map((x: any) => x.id);
+  let items: any[] = [];
+  for (let i = 0; i < ids.length; i += 80) {
+    const r = await db.from("meal_items").select("*").eq("user_id", OWNER).in("meal_id", ids.slice(i, i + 80)).is("archived_at", null);
+    if (r.error) throw new Error(r.error.message + V2_HINT);
+    items = items.concat(r.data || []);
+  }
+  const by: Record<string, any[]> = {};
+  items.forEach((it) => { (by[it.meal_id] = by[it.meal_id] || []).push(it); });
+  const sum = (arr: any[], k: string) => { const v = arr.map((x) => x[k]).filter((x) => x != null).map(Number); return v.length ? v.reduce((p, q) => p + q, 0) : null; };
+  const out = meals.map((x: any) => {
+    const its = (by[x.id] || []).sort((p: any, q: any) => (p.position || 0) - (q.position || 0));
+    return { meal: x, items: its, kcal: sum(its, "kcal") ?? (x.calories ?? null), protein_g: sum(its, "protein_g") ?? (x.protein_g != null ? Number(x.protein_g) : null), carbs_g: sum(its, "carbs_g"), fat_g: sum(its, "fat_g") };
+  });
+  return out;
+}
+function dayTotal(rows: any[], date: string) {
+  const d = rows.filter((x) => String(x.meal.date).slice(0, 10) === date), t: any = { date, meals: d.length, kcal: null, protein_g: null, carbs_g: null, fat_g: null };
+  d.forEach((x) => { for (const k of ["kcal", "protein_g", "carbs_g", "fat_g"]) if (x[k] != null) t[k] = (t[k] || 0) + x[k]; });
+  for (const k of ["kcal", "protein_g", "carbs_g", "fat_g"]) t[k] = t[k] == null ? null : Math.round(t[k]);
+  return t;
+}
+const ITEM = z.object({
+  name: z.string().min(1).max(120), amount: z.number().min(0).max(100000).optional(), unit: z.string().max(16).optional().describe("g, ml, piece, cup …"),
+  kcal: z.number().min(0).max(10000).optional(), protein_g: z.number().min(0).max(1000).optional(), carbs_g: z.number().min(0).max(1000).optional(), fat_g: z.number().min(0).max(1000).optional(),
+  confidence: z.enum(["high", "medium", "low"]).optional().describe("how sure the estimate is: high for a label or a weighed portion, low for a rough guess"),
+});
+async function findSaved(name: string) {
+  const s = await owned("saved_meals").is("archived_at", null);
+  if (s.error) throw new Error(s.error.message + V2_HINT);
+  const q = name.toLowerCase().replace(/^(my|the)\s+/, "").trim(), rows = s.data || [];
+  const exact = rows.filter((r: any) => r.name.toLowerCase() === q || r.name.toLowerCase().replace(/^(my|the)\s+/, "") === q);
+  if (exact.length) return { one: exact[0], rows };
+  const hits = rows.filter((r: any) => r.name.toLowerCase().includes(q) || q.includes(r.name.toLowerCase()));
+  return hits.length === 1 ? { one: hits[0], rows } : { many: hits, rows };
+}
+
+tool("log_meal", {
+  description:
+    "Log a meal for the Health Food page from what the owner says they ate. Pass meal_type (breakfast, shake, lunch, dinner, snack), the description in their own words, and items you estimate: name, amount and unit, kcal, protein_g, carbs_g, fat_g and confidence (high, medium, low). " +
+    "Or pass saved_meal with a saved meal's name ('usual breakfast') to log it in one go. Returns the meal and the day's totals against the targets, with a one-sentence summary in say.",
+  inputSchema: z.object({
+    meal_type: z.enum(MEAL_TYPES).optional().describe("required unless saved_meal gives one"),
+    description: z.string().max(300).optional().describe("what they said, in their words"),
+    items: z.array(ITEM).max(30).optional(),
+    saved_meal: z.string().max(80).optional().describe("log a saved meal by name"),
+    date: DAY.optional().describe("defaults to today (Berlin)"),
+    time: CLOCK.optional().describe("HH:MM, when it was eaten"),
+  }),
+  handler: async (a: any) => {
+    const date = a.date || berlinToday();
+    let items = a.items || [], type = a.meal_type, desc = a.description, savedId: string | null = null, saved: any = null;
+    if (a.saved_meal) {
+      const f = await findSaved(a.saved_meal);
+      if (!f.one) return ok({ ok: false, question: f.many && f.many.length ? "Which saved meal: " + f.many.map((r: any) => r.name).join(", ") + "?" : "No saved meal called '" + a.saved_meal + "'. Saved meals: " + (f.rows.map((r: any) => r.name).join(", ") || "none yet") + "." });
+      saved = f.one; savedId = saved.id; items = (saved.items || []).concat(items); type = type || saved.meal_type || "snack"; desc = desc || saved.name;
+    }
+    if (!type) return fail("meal_type is required (breakfast, shake, lunch, dinner, snack).");
+    if (!items.length && !desc) return fail("Say what was eaten: a description or items.");
+    const by = whoAmI();
+    const ins = await db.from("meals").insert({ user_id: OWNER, date, time_of_day: a.time ?? null, meal_type: type, label: type === "shake" ? "snack" : type, description: desc || items.map((i: any) => i.name).join(", "), source: by === "voice" ? "voice" : "chat", saved_meal_id: savedId }).select("*").single();
+    if (ins.error) return fail(ins.error.message + V2_HINT);
+    if (items.length) {
+      const rows = items.map((i: any, k: number) => ({ user_id: OWNER, meal_id: ins.data.id, position: k, name: i.name, amount: i.amount ?? null, unit: i.unit ?? null, kcal: i.kcal ?? null, protein_g: i.protein_g ?? null, carbs_g: i.carbs_g ?? null, fat_g: i.fat_g ?? null, confidence: i.confidence || "medium" }));
+      const it = await db.from("meal_items").insert(rows);
+      if (it.error) return fail("The meal was saved, but its items were not: " + it.error.message);
+    }
+    if (saved) await db.from("saved_meals").update({ use_count: (saved.use_count || 0) + 1, last_used_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", saved.id).eq("user_id", OWNER);
+    const rows = await foodDays(date, date), mine = rows.find((x) => x.meal.id === ins.data.id)!, day = dayTotal(rows, date), tg = await foodTargets();
+    const label = type[0].toUpperCase() + type.slice(1), n = (v: number | null) => (v == null ? "?" : Math.round(v).toLocaleString("en-GB"));
+    const say = label + " logged: " + n(mine.kcal) + " kcal, " + n(mine.protein_g) + " g protein. " + (date === berlinToday() ? "Today: " : date + ": ") +
+      n(day.kcal) + (tg.kcal ? " of " + n(tg.kcal) : "") + " kcal and " + n(day.protein_g) + (tg.protein_g ? " of " + n(tg.protein_g) : "") + " g protein.";
+    return ok({ ok: true, meal: { date, meal_type: type, description: ins.data.description, items: mine.items.map((i: any) => ({ name: i.name, amount: i.amount, unit: i.unit, kcal: i.kcal, protein_g: i.protein_g, carbs_g: i.carbs_g, fat_g: i.fat_g, confidence: i.confidence })), kcal: r1(mine.kcal), protein_g: r1(mine.protein_g) }, day, targets: tg, say });
+  },
+});
+
+tool("saved_meal", {
+  description:
+    "Saved meals for one-phrase logging ('log my usual breakfast'). action save: a name, meal_type and items (same fields as log_meal); saving an existing name replaces its items. action list: the saved meals with their totals. action archive: hide one by name (kept, never deleted).",
+  inputSchema: z.object({
+    action: z.enum(["save", "list", "archive"]),
+    name: z.string().min(1).max(80).optional(),
+    meal_type: z.enum(MEAL_TYPES).optional(),
+    items: z.array(ITEM).max(30).optional(),
+  }),
+  handler: async (a: any) => {
+    const tot = (its: any[], k: string) => Math.round(its.reduce((p, i) => p + (Number(i[k]) || 0), 0));
+    if (a.action === "list") {
+      const s = await owned("saved_meals").is("archived_at", null).order("name");
+      if (s.error) return fail(s.error.message + V2_HINT);
+      return ok({ saved: (s.data || []).map((r: any) => ({ name: r.name, meal_type: r.meal_type, items: (r.items || []).length, kcal: tot(r.items || [], "kcal"), protein_g: tot(r.items || [], "protein_g"), used: r.use_count || 0 })) });
+    }
+    if (!a.name) return fail(a.action + " needs a name.");
+    const f = await findSaved(a.name);
+    if (a.action === "archive") {
+      if (!f.one) return ok({ ok: false, question: f.many && f.many.length ? "Which one: " + f.many.map((r: any) => r.name).join(", ") + "?" : "No saved meal called '" + a.name + "'." });
+      const u = await db.from("saved_meals").update({ archived_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", f.one.id).eq("user_id", OWNER);
+      if (u.error) return fail(u.error.message);
+      return ok({ ok: true, result: "archived", name: f.one.name });
+    }
+    if (!a.items || !a.items.length) return fail("save needs items.");
+    const items = a.items.map((i: any) => ({ ...i, confidence: i.confidence || "medium" }));
+    const exact = (f.rows || []).find((r: any) => r.name.toLowerCase() === a.name.trim().toLowerCase());
+    const res = exact
+      ? await db.from("saved_meals").update({ items, meal_type: a.meal_type ?? exact.meal_type, updated_at: new Date().toISOString() }).eq("id", exact.id).eq("user_id", OWNER)
+      : await db.from("saved_meals").insert({ user_id: OWNER, name: a.name.trim(), meal_type: a.meal_type ?? null, items });
+    if (res.error) return fail(res.error.message + V2_HINT);
+    return ok({ ok: true, result: exact ? "updated" : "created", name: a.name.trim(), kcal: tot(items, "kcal"), protein_g: tot(items, "protein_g") });
+  },
+});
+
+tool("get_food", {
+  description: "What was eaten: daily totals (kcal, protein, carbs, fat, number of meals) for a range, the weekly averages over the days that have meals, and the targets. Default the last 7 days; at most 62 days. Pass meals: true for each meal with its items.",
+  inputSchema: z.object({ from: DAY.optional(), to: DAY.optional(), meals: z.boolean().optional() }),
+  handler: async (a: any) => {
+    const to = a.to || berlinToday(), from = a.from || addDays(to, -6);
+    if (from > to) return fail("from is after to.");
+    if (addDays(from, 61) < to) return fail("At most 62 days at once.");
+    const rows = await foodDays(from, to), tg = await foodTargets(), days: any[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) days.push(dayTotal(rows, d));
+    const weeks: Record<string, any[]> = {};
+    days.filter((d) => d.meals).forEach((d) => { const dt = new Date(d.date + "T12:00:00Z"), mon = addDays(d.date, -((dt.getUTCDay() + 6) % 7)); (weeks[mon] = weeks[mon] || []).push(d); });
+    const avg = (arr: any[], k: string) => { const v = arr.map((x) => x[k]).filter((x) => x != null); return v.length ? Math.round(v.reduce((p, q) => p + q, 0) / v.length) : null; };
+    return ok({
+      from, to, targets: tg,
+      days: days.map((d) => ({ ...d, kcalVsTarget: d.kcal != null && tg.kcal ? d.kcal - tg.kcal : null, proteinVsTarget: d.protein_g != null && tg.protein_g ? d.protein_g - tg.protein_g : null })),
+      weeks: Object.keys(weeks).sort().map((w) => ({ weekOf: w, daysLogged: weeks[w].length, kcal: avg(weeks[w], "kcal"), protein_g: avg(weeks[w], "protein_g") })),
+      meals: a.meals ? rows.map((x) => ({ date: x.meal.date, meal_type: x.meal.meal_type, time: x.meal.time_of_day ? String(x.meal.time_of_day).slice(0, 5) : undefined, description: x.meal.description, kcal: r1(x.kcal), protein_g: r1(x.protein_g), items: x.items.map((i: any) => ({ name: i.name, amount: i.amount, unit: i.unit, kcal: i.kcal, protein_g: i.protein_g, carbs_g: i.carbs_g, fat_g: i.fat_g, confidence: i.confidence })) })) : undefined,
+      note: "Days without meals are null, never 0.",
+    });
+  },
+});
+
+// ---- the Body page in short ----
+tool("get_body", {
+  description: "The Health Body page in short: the status bar (readiness, Body Battery, last night's sleep score, average stress, weight; each with its 30-day average and a trend), the active body notes, and muscle load (working sets in the last 7 days per muscle from Hevy; a primary muscle counts each set, a secondary one half). Missing values are null.",
+  inputSchema: z.object({}),
+  handler: async () => {
+    const today = berlinToday(), from = addDays(today, -31);
+    const [daily, notes, meas, wk, map] = await Promise.all([
+      owned("health_daily").is("archived_at", null).gte("date", from).order("date"),
+      owned("body_notes").is("archived_at", null).order("created_at"),
+      owned("measurements").eq("metric", "weight").is("archived_at", null).order("measured_at", { ascending: false }).limit(40),
+      owned("workouts").is("archived_at", null).gte("date", addDays(today, -6)),
+      owned("exercise_muscle_map"),
+    ]);
+    if (notes.error) return fail(notes.error.message + V2_HINT);
+    const D = (daily.data || []) as any[], n = (v: any) => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
+    const row = (d: string) => D.find((x) => x.date === d) || {};
+    const med = (arr: number[]) => { const s = arr.slice().sort((p, q) => p - q); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
+    const base = (k: string) => med(D.filter((x) => x.date < today && x.date >= addDays(today, -30)).map((x) => n(x[k])).filter((v) => v != null) as number[]);
+    const rhrMed = base("resting_hr"), hrvMed = base("hrv_avg");
+    // the same readiness formula as the Health page (sleep 30, resting HR 25, HRV 20, Body Battery 15, yesterday's stress 10)
+    const ready = (d: string) => {
+      const T = row(d), Y = row(addDays(d, -1));
+      const c: [number | null, number][] = [[n(T.sleep_score), 30], [n(T.resting_hr) != null && rhrMed != null ? Math.max(0, Math.min(100, 75 + (rhrMed - n(T.resting_hr)!) * 6)) : null, 25],
+        [n(T.hrv_avg) != null && hrvMed ? Math.max(0, Math.min(100, 75 + (n(T.hrv_avg)! - hrvMed) / hrvMed * 150)) : null, 20], [n(T.body_battery_high), 15], [n(Y.stress_avg) == null ? null : 100 - n(Y.stress_avg)!, 10]];
+      const have = c.filter((x) => x[0] != null), w = have.reduce((p, x) => p + x[1], 0);
+      return w >= 45 ? Math.round(have.reduce((p, x) => p + (x[0] as number) * x[1], 0) / w) : null;
+    };
+    const past = (f: (d: string) => number | null) => { const v: number[] = []; for (let i = 1; i <= 30; i++) { const x = f(addDays(today, -i)); if (x != null) v.push(x); } return v; };
+    const stat = (v: number | null, hist: number[], upGood: boolean | null, tol: number, dec = 0) => {
+      const avg = hist.length >= 3 ? hist.reduce((p, q) => p + q, 0) / hist.length : null;
+      const trend = v == null || avg == null ? null : v - avg > tol ? "up" : avg - v > tol ? "down" : "steady";
+      const f = (x: number | null) => (x == null ? null : Math.round(x * 10 ** dec) / 10 ** dec);
+      return { today: f(v), avg30: f(avg), trend, good: trend == null || trend === "steady" || upGood == null ? null : (trend === "up") === upGood };
+    };
+    const bb = (d: string) => { const T = row(d); return n(T.body_battery_now) ?? n(T.body_battery_high); };
+    const W = (meas.data || []) as any[], lastW = W[0] || null;
+    const wHist = lastW ? W.filter((m) => m.id !== lastW.id && m.date >= addDays(lastW.date, -30) && m.date < lastW.date).map((m) => Number(m.value)) : [];
+    const status = {
+      readiness: stat(ready(today), past(ready), true, 3),
+      bodyBattery: stat(bb(today), past(bb), true, 3),
+      sleepScore: stat(n(row(today).sleep_score), past((d) => n(row(d).sleep_score)), true, 3),
+      stress: stat(n(row(today).stress_avg), past((d) => n(row(d).stress_avg)), false, 2),
+      weight: { ...stat(lastW ? Number(lastW.value) : null, wHist, null, 0.3, 1), date: lastW ? lastW.date : null },
+    };
+    // muscle load, last 7 days
+    const mm: Record<string, any> = {}; ((map.data || []) as any[]).forEach((r) => { mm[String(r.exercise_key).toLowerCase()] = r; });
+    const ids = ((wk.data || []) as any[]).map((w) => w.id), load: Record<string, number> = {}, unmapped = new Set<string>();
+    if (ids.length) {
+      const sets = await db.from("workout_sets").select("exercise,set_type,workout_id").eq("user_id", OWNER).in("workout_id", ids).is("superseded_at", null);
+      ((sets.data || []) as any[]).filter((s) => s.set_type !== "warmup").forEach((s) => {
+        const m = mm[String(s.exercise).toLowerCase().trim()];
+        if (!m) { unmapped.add(s.exercise); return; }
+        if (m.kind === "cardio" || !m.primary_muscle || m.primary_muscle === "none") return;
+        load[m.primary_muscle] = (load[m.primary_muscle] || 0) + 1;
+        (m.secondary_muscles || []).forEach((x: string) => { load[x] = (load[x] || 0) + 0.5; });
+      });
+    }
+    const N = (notes.data || []) as any[];
+    return ok({
+      date: today, status,
+      notes: N.filter((x) => x.state !== "cleared").map(noteOut), clearedCount: N.filter((x) => x.state === "cleared").length,
+      muscleLoad7d: Object.fromEntries(Object.entries(load).sort((p, q) => q[1] - p[1])), unmappedExercises: unmapped.size ? Array.from(unmapped) : undefined,
+      note: "Readiness uses the Health page's formula. Weight is the latest reading; its average covers the 30 days before it.",
+    });
+  },
+});
+
 // ============================ MERGED TOOLS (owner endpoint) ============================
 // Tools that share a pattern are served as one tool with a kind / action / mode / view. Each route calls
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
@@ -5859,12 +6260,44 @@ function tokenRole(req: Request): "owner" | "agent" | "voice" | null {
 }
 
 // Shown to Claude when it connects, in text chats and in voice mode alike.
+// Health V2 in the voice edition: meals and quick body notes, answered in one or two sentences.
+vtool("meal", "Log what you ate. Say the meal (breakfast, shake, lunch, dinner or snack) and what was in it; Claude estimates the items (name, amount, kcal, protein, carbs, fat, how sure). Or name a saved meal, like 'usual breakfast'. Answers with the meal and today's totals.",
+  z.object({
+    meal: z.enum(["breakfast", "shake", "lunch", "dinner", "snack"]).optional(),
+    what: z.string().max(300).optional().describe("what they said they ate"),
+    saved: z.string().max(80).optional().describe("a saved meal's name"),
+    items: z.array(z.object({ name: z.string().min(1).max(120), amount: z.number().min(0).optional(), unit: z.string().max(16).optional(), kcal: z.number().min(0).optional(), protein_g: z.number().min(0).optional(), carbs_g: z.number().min(0).optional(), fat_g: z.number().min(0).optional(), confidence: z.enum(["high", "medium", "low"]).optional() })).max(20).optional(),
+  }), async (a) => {
+    const res = vOut(await ALL_DEFS.log_meal.handler({ meal_type: a.meal, description: a.what, saved_meal: a.saved, items: a.items }));
+    if (res.question) return res.question;
+    return res.error ? "I couldn't log that: " + res.error : res.say;
+  });
+vtool("body", "A quick body note: say where (like 'right knee', 'lower back', 'left forearm') and what it is. Set clear to true when it is better. Asks which side if it's not clear.",
+  z.object({
+    where: z.string().min(2).max(80),
+    what: z.string().max(120).optional().describe("short: 'sore after squats', 'small cut'"),
+    kind: z.enum(["pain", "injury", "condition", "note"]).optional(),
+    clear: z.boolean().optional().describe("true when it has gone"),
+    recovering: z.boolean().optional().describe("true when it is getting better"),
+  }), async (a) => {
+    if (a.clear || a.recovering) {
+      const res = vOut(await ALL_DEFS.body_note.handler({ action: a.clear ? "clear" : "update", where: a.where, state: a.recovering && !a.clear ? "recovering" : undefined }));
+      if (res.question) return res.question.replace(/ \(pass its id\)/, "");
+      return res.error ? "I couldn't find a note there: " + res.error : (a.clear ? "Marked as cleared: " : "Marked as recovering: ") + res.note.title + ".";
+    }
+    if (!a.what) return "What is it? For example 'sore after squats'.";
+    const res = vOut(await ALL_DEFS.body_note.handler({ action: "add", where: a.where, title: a.what, kind: a.kind }));
+    if (res.question) return res.question;
+    return res.error ? "I couldn't save that: " + res.error : "Noted on your " + String(res.where).toLowerCase().replace(/^(.*), (left|right)$/, "$2 $1") + ": " + res.note.title + ".";
+  });
+
 const SERVER_INSTRUCTIONS = [
   "The user's personal planner (one person, Europe/Berlin time).",
   "For 'what's my day', a morning check-in or any voice conversation, call get_today_overview first: one small call with times and titles. Use get_agenda, list_* or search tools only when more detail is needed.",
   "In voice mode the answer is spoken: keep it short, lead with times and titles, never read out ids, JSON or long lists, and prefer one tool call over several.",
   "To add something said aloud, quick_add takes plain language (\"call the landlord Wed 10:00\").",
   "Archive, never delete. Health notes and notes about other people are private: summarise them, and only read details aloud when asked.",
+  "Health: what the owner ate goes to log_meal (you estimate each item, with how sure you are), aches, injuries and conditions to body_note (it asks which side when unclear), weight, waist and blood pressure to log_measurement. get_body and get_food read them back.",
   "For money from the banks, the owner signs in to each bank in the browser and approves 2FA; you read balances and transactions and send them with push_finance (get_finance view freshness lists what to read and how). Read-only: never click anything that moves money, and never keep a full IBAN or card number.",
 ].join(" ");
 async function withInstructions(res: Response, instructions = SERVER_INSTRUCTIONS): Promise<Response> {

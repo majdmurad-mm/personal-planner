@@ -2,7 +2,7 @@
 
 The owner connector (`/mcp`) used to list 146 tools. Claude voice calls stopped loading it, probably because voice mode
 skips large connectors. Tools that share a pattern are now **merged into one tool with a `kind`, `action`, `mode` or `view`**,
-and a separate **voice edition** (`/mcp-voice`) serves 15 small tools.
+and a separate **voice edition** (`/mcp-voice`) serves 17 small tools.
 
 Nothing was dropped. Each merged route checks the arguments against the old tool's own schema and then runs the old tool's code,
 so results, permissions, privacy (items kept from Claude stay hidden), archive-never-delete and activity-log entries are unchanged.
@@ -11,8 +11,8 @@ A field that belongs to another kind is refused with a message naming the allowe
 | | Tools | tools/list size |
 |---|---|---|
 | Owner connector before | 146 | 130,939 bytes (≈ 36.4k tokens) |
-| Owner connector now | **97** | about 114,900 bytes (≈ 32k tokens) |
-| Voice edition (`/mcp-voice`) | **15** | about 4,000 bytes (≈ 1.1k tokens) |
+| Owner connector now | **103** | about 114,900 bytes (≈ 32k tokens) |
+| Voice edition (`/mcp-voice`) | **17** | about 4,000 bytes (≈ 1.1k tokens) |
 | Agent connector (agent token, unchanged) | 28 | 25,195 bytes |
 
 The size falls less than the count because every field the old tools took is still there. Most of the remaining weight sits in
@@ -151,6 +151,8 @@ Write tools take a name, not an id, and match it loosely. If nothing fits, they 
 | `note` (text) | Save a quick idea or note to Knowledge. |
 | `find` (query) | Search everything and say the top three results. |
 | `contact` (person, note) | Log that you talked to someone, with an optional short note. |
+| `meal` (meal, what, items or saved) | Log what you ate; answers with the meal and today's totals against the targets. |
+| `body` (where, what, clear, recovering) | A quick body note: 'right knee, sore after squats'. Asks which side when unclear; clear or recovering updates it. |
 
 ### Add it in claude.ai as "Planner Voice"
 
@@ -236,3 +238,25 @@ what it read. No bank API, no stored login, read-only; nothing is clicked that m
 - Voice: `money` says net worth, cash against the floor, loan debt and which banks need a fresh read.
 - The model is `supabase/functions/_shared/fin.js`, shared with the Finance page. Tables: `fin_accounts`, `fin_balances`, `fin_transactions`,
   `fin_rules`, `fin_settings`.
+
+## Health V2: body notes, meals, measurements
+
+The Health page opens on **Body** (a figure with four layers: muscles, skeleton, organs, outer body), with Training, Rest, Food
+and Medical beside it. The tables come from `supabase/migrations/20261202*`, each with a rollback in `rollback/`.
+
+- `body_note` (action add, update, clear, list): a pain, injury, condition, check-up, test result or note pinned to a place.
+  Places come in plain words (`right knee`, `lower back`, `L4`, `liver`, `left forearm`) or as region ids from
+  `body_regions`. When the side is missing or the words fit several places, it asks and saves nothing. States: watch,
+  recovering, cleared (kept as history). Each note records who added it (you, Claude or voice) and when.
+- `log_measurement`: weight, waist, blood pressure (value and value2), a hand-taken resting heart rate, body fat.
+- `log_meal`: the meal type, the owner's own words and the items Claude estimates (kcal, protein, carbs, fat, how sure), or a
+  saved meal by name. Answers with the meal and the day's totals against the calorie and protein targets.
+- `saved_meal` (save, list, archive) for one-phrase logging. `get_food` (from, to): daily totals and weekly averages.
+- `get_body`: the status bar (readiness, Body Battery, sleep score, stress and weight, each against its 30-day average), the
+  active notes, and the muscle load of the last 7 days from Hevy (a primary muscle counts each set, a secondary one half).
+- `set_health` kind status, fixed: `normal` also closes a period whose end date is today or later, says which periods it
+  closed, and when nothing is open it names the latest period instead of answering "closed 0". `closeStart` closes or
+  corrects the period that began on that day.
+- The older tools keep working and also write a copy into the new tables, so what they record shows on the new pages:
+  `set_health` flag and the check-in's pains become body notes, `set_health` condition becomes a condition note with its
+  check-up, and `log_metric` kind body becomes a measurement.
