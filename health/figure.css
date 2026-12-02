@@ -1,0 +1,59 @@
+/* Body figure. The stage is always dark (a character screen), in both app themes.
+   Health green is the dark-theme value of the shared area token, since the stage never turns light. */
+.bf {
+  --bf-bg: #0d1411;
+  --bf-sil: #18221d;
+  --bf-line: rgba(196, 226, 210, 0.30);
+  --bf-line-hi: rgba(232, 246, 238, 0.85);
+  --bf-idle: rgba(150, 190, 170, 0.10);
+  --bf-good: #5CCB89;            /* Health green, dark-theme value of shared/areas.js (the stage is always dark) */
+  --bf-watch: #E2B04A;
+  --bf-pain: #E4614F;
+  --bf-cleared: #8C9590;
+  --bf-bone: rgba(226, 219, 200, 0.16);
+  --bf-ink: #dfe9e3;
+  position: relative; background: var(--bf-bg); border-radius: 14px; padding: 14px 10px 10px; color: var(--bf-ink);
+}
+.bf-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.bf-view { margin: 0; display: flex; flex-direction: column; align-items: center; }
+.bf-svg { width: 100%; max-width: 260px; height: auto; overflow: visible; }
+.bf-view figcaption { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: rgba(223, 233, 227, .55); margin-top: 4px; }
+.bf-sil path { fill: var(--bf-sil); stroke: none; }
+
+.bf-rg { cursor: pointer; outline: none; }
+.bf-rg path { fill: var(--bf-idle); stroke: var(--bf-line); stroke-width: .7; vector-effect: non-scaling-stroke; transition: fill .25s, stroke .2s; }
+.bf-rg .bf-deco { fill: none; stroke: var(--bf-line); }
+.bf-skeleton .bf-rg path { fill: var(--bf-bone); stroke: rgba(236, 228, 210, .42); }
+.bf-skeleton .bf-section path { fill: rgba(236, 228, 210, .10); stroke-dasharray: 2 2; }
+.bf-organ .bf-rg path { stroke: rgba(196, 226, 210, .38); }
+.bf-outer .bf-rg path { stroke: rgba(196, 226, 210, .22); }
+
+.bf-rg:hover path, .bf-rg:focus-visible path { stroke: var(--bf-line-hi); stroke-width: 1.4; }
+.bf-rg:focus-visible path { stroke-dasharray: none; }
+
+/* states: green good, amber watch, red pain or injury, grey cleared */
+.bf-rg.t-good path    { fill: color-mix(in srgb, var(--bf-good) 42%, transparent);  stroke: var(--bf-good); }
+.bf-rg.t-watch path   { fill: color-mix(in srgb, var(--bf-watch) 46%, transparent); stroke: var(--bf-watch); }
+.bf-rg.t-pain path    { fill: color-mix(in srgb, var(--bf-pain) 52%, transparent);  stroke: var(--bf-pain); }
+.bf-rg.t-cleared path { fill: color-mix(in srgb, var(--bf-cleared) 30%, transparent); stroke: var(--bf-cleared); stroke-dasharray: 2 1.5; }
+/* muscle load: one hue, light to strong */
+.bf-rg.t-load path { fill: color-mix(in srgb, var(--bf-good) calc(10% + var(--lv, 0) * 78%), transparent); stroke: color-mix(in srgb, var(--bf-good) calc(30% + var(--lv, 0) * 70%), transparent); }
+
+/* highlight: the whole region glows softly */
+.bf-rg.hl { filter: var(--bf-glow); }
+.bf-rg.hl path { stroke-width: 1.2; }
+@media (prefers-reduced-motion: no-preference) {
+  .bf-rg.hl { animation: bf-breathe 3.6s ease-in-out infinite; }
+  @keyframes bf-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
+}
+
+.bf-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px; }
+.bf-chip { font: inherit; font-size: 12px; color: var(--bf-ink); background: rgba(150, 190, 170, .08); border: 1px solid var(--bf-line); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+.bf-chip:hover, .bf-chip:focus-visible { border-color: var(--bf-line-hi); outline: none; }
+.bf-chip.t-good { border-color: var(--bf-good); } .bf-chip.t-watch { border-color: var(--bf-watch); background: color-mix(in srgb, var(--bf-watch) 18%, transparent); }
+.bf-chip.t-pain { border-color: var(--bf-pain); background: color-mix(in srgb, var(--bf-pain) 20%, transparent); } .bf-chip.t-cleared { border-color: var(--bf-cleared); color: rgba(223, 233, 227, .7); }
+
+.bf-tip { position: absolute; transform: translate(-50%, -100%); pointer-events: none; background: rgba(8, 12, 10, .92); color: var(--bf-ink); border: 1px solid var(--bf-line);
+  font-size: 12px; padding: 4px 9px; border-radius: 6px; white-space: nowrap; opacity: 0; transition: opacity .12s; z-index: 2; }
+.bf-tip.on { opacity: 1; }
+@media (forced-colors: active) { .bf-rg path { stroke: CanvasText; } .bf-rg.t-pain path, .bf-rg.t-watch path { fill: Highlight; } }
