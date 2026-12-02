@@ -13,3 +13,14 @@ stays in `backup_20261202`.
 
 Each rollback can be re-run safely. The connector and page code that use the new tables must be reverted first
 (check out the commit before them on the v2 branch), or they will report the missing tables.
+
+## Money (Planner V2 step 2)
+
+Run newest first:
+
+    001800 finance_legacy_archive → 001700 fin_net_worth → 001600 fin_actions → 001500 fin_holdings
+    → 001400 fin_loans → 001300 fin_transactions_fields → 001200 fin_imports → 001100 fin_categories
+    → 001000 finance_backup (does nothing; the copies are kept)
+
+As for Health, nothing is lost: new tables and added columns' values move or are copied into rollback_20261202,
+and the full pre-migration copy of every finance table stays in backup_20261202.
