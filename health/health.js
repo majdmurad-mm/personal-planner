@@ -147,13 +147,17 @@
   function paintPage(focusSel) {
     if (!focusSel) focusSel = focusKey();
     var M = S.M; H.charts.length = 0;
-    var tab = S.ui.detail ? "overview" : (S.ui.tab || "body");
+    var tab = S.ui.detail ? "detail" : (S.ui.tab || "body"), SUB = { training: 1, rest: 1, food: 1, medical: 1 };
     if (tab === "body" && window.PPBodyPage) S.hp.innerHTML = H.bodyShellHTML(M);
-    else S.hp.innerHTML = H.pageHTML(M, Object.assign({}, S.ui, { navHTML: H.navHTML("overview") }));
+    else if (SUB[tab] && window.PPHealthSub) S.hp.innerHTML = H.subShellHTML(M, tab, S.ui);
+    else S.hp.innerHTML = H.pageHTML(M, Object.assign({}, S.ui, { navHTML: H.navHTML(null) }));
     $$(".chip-t").forEach(function (c) { c.onclick = function () { try { localStorage.setItem(THEME_KEY, c.dataset.t); } catch (e) { } applyTheme(); }; });
     $("#refresh").onclick = function () { load(true); };
     applyTheme(); if ($("#stage")) wireBody(); wireCharts(); wirePillars(); countUp(); paintFigures();
-    if ($("#bodyPage")) window.PPBodyPage.render($("#bodyPage"), { M: M, raw: S.raw, sb: S.opts.sb, userId: S.opts.userId, sample: !!M.sample, now: S.opts.now || new Date() });
+    var ctx = { M: M, raw: S.raw, sb: S.opts.sb, userId: S.opts.userId, sample: !!M.sample, now: S.opts.now || new Date(), ui: S.ui, reload: function () { load(true); } };
+    if ($("#bodyPage")) window.PPBodyPage.render($("#bodyPage"), ctx);
+    if ($("#subPage")) window.PPHealthSub.render($("#subPage").dataset.sub, $("#subPage"), ctx);
+    if (S.ui.tab === "training" && !S.ui.detail && H.libState === "idle") H.loadLibrary(function () { if (S.ui.tab === "training" && !S.ui.detail) paintPage(); });
     if (S.ui.detail === "workouts" && H.libState === "idle") H.loadLibrary(function () { if (S.ui.detail === "workouts") paintPage(); });
     var d = $(".detail"); if (d && S.entering && !REDUCED) { d.classList.add("enter"); S.entering = false; }
     if (focusSel) { var el = $(focusSel); if (el) el.focus({ preventScroll: true }); }
@@ -164,7 +168,8 @@
     $$(".mfig[data-pm]").forEach(function (fig) { var pm = fig.dataset.pm.split(",").filter(Boolean), sm = fig.dataset.sm.split(",").filter(Boolean); $$(".mg", fig).forEach(function (g) { var m = g.dataset.m; g.dataset.s = pm.indexOf(m) >= 0 ? "low" : sm.indexOf(m) >= 0 ? "watch" : "none"; g.style.setProperty("--a", pm.indexOf(m) >= 0 ? 0.95 : sm.indexOf(m) >= 0 ? 0.6 : 0.08); }); fig.dataset.layer = "recovery"; });
     $$(".mfig[data-balance]").forEach(function (fig) { var mb = S.ui.mb === "month" ? M.MONTH : M.WEEK, mx = Math.max.apply(0, Object.keys(mb).map(function (k) { return mb[k]; }).concat([1])); $$(".mg", fig).forEach(function (g) { var v = mb[g.dataset.m] || 0; g.dataset.s = v ? "good" : "none"; g.style.setProperty("--a", v ? clamp(0.2 + v / mx * 0.8, 0.2, 1) : 0.08); }); fig.dataset.layer = "recovery"; });
   }
-  function go(detail, extra) { S.ui = Object.assign({ detail: detail, tab: "overview" }, extra || {}); S.entering = true; paintPage(detail ? ".dhead .back" : '[data-detail]'); var top = S.host.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: REDUCED ? "auto" : "smooth" }); }
+  var DETAIL_TAB = { workouts: "training", sleep: "rest", readiness: "rest", records: "medical" };   // old detail views now live on a tab
+  function go(detail, extra) { var tabFor = window.PPHealthSub ? DETAIL_TAB[detail] : null; S.ui = Object.assign(tabFor ? { tab: tabFor } : { detail: detail, tab: detail ? null : (S.ui.tab || "body") }, extra || {}); S.entering = true; paintPage(detail ? ".dhead .back" : '[data-detail]'); var top = S.host.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: REDUCED ? "auto" : "smooth" }); }
 
   /* ---------- writes: straight to the owner's own rows (RLS), then reload ---------- */
   function sb() { return S.M && !S.M.sample && S.opts.sb && S.opts.userId ? S.opts.sb : null; }
@@ -225,6 +230,7 @@
     var t = e.target.closest && e.target.closest("[data-tab],[data-detail],[data-act],[data-day],[data-ex]"); if (!t || !S.hp.contains(t)) return;
     var a = t.dataset.act, ui = S.ui;
     if (t.dataset.tab) { S.ui = { tab: t.dataset.tab }; return paintPage('[data-tab="' + t.dataset.tab + '"]'); }
+    if (t.dataset.detail && window.PPHealthSub && DETAIL_TAB[t.dataset.detail]) return go(t.dataset.detail);
     if (t.dataset.detail) return go(t.dataset.detail);
     if (t.dataset.day) { var k = t.dataset.day; S.ui = Object.assign({}, ui, { day: k, histAll: true }); paintPage(); var w = $("#w-" + k); if (w) { w.open = true; w.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" }); w.querySelector("summary").focus({ preventScroll: true }); } return; }
     if (t.dataset.ex) { S.ui = Object.assign({}, ui, { ex: t.dataset.ex }); paintPage('[data-ex="' + t.dataset.ex.replace(/"/g, '\\"') + '"]'); var x = $(".exd"); if (x && x.getBoundingClientRect().top > window.innerHeight) x.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" }); return; }
@@ -232,7 +238,7 @@
     if (a === "logday") { var nd = new Date((ui.logDay || isoToday()) + "T12:00:00"); nd.setDate(nd.getDate() + (+t.dataset.d)); var ns = nd.toISOString().slice(0, 10); S.ui = Object.assign({}, ui, { logDay: ns > isoToday() ? isoToday() : ns }); paintPage(); return; }
     if (a === "logset") return logWrite(t.dataset.id, (ui.logDay || isoToday()), t.getAttribute("aria-pressed") === "true" ? "false" : "true");
     if (a === "checkin") { S.ui = Object.assign({}, ui, { checkin: !ui.checkin }); paintPage(ui.checkin ? '[data-act="checkin"]' : "#fCheckin input"); return; }
-    if (a === "fixnight") { var dt = t.dataset.date; if (!ui.detail) return go("sleep", { fix: dt }); S.ui = Object.assign({}, ui, { fix: ui.fix === dt ? null : dt }); paintPage(ui.fix === dt ? null : "#fFix input"); return; }
+    if (a === "fixnight") { var dt = t.dataset.date; if (!ui.detail && ui.tab !== "rest") return go("sleep", { fix: dt }); S.ui = Object.assign({}, ui, { fix: ui.fix === dt ? null : dt }); paintPage(ui.fix === dt ? null : "#fFix input"); return; }
     if (a === "unfix") { var db = sb(); if (!db) return; db.from("health_daily").update({ bed_time_corrected: null, wake_time_corrected: null, sleep_minutes_corrected: null, corrected_at: null }).eq("user_id", S.opts.userId).eq("date", t.dataset.date).then(function () { S.ui = Object.assign({}, ui, { fix: null }); load(true); }); return; }
     if (a === "layer-flags") { S.layer = "flags"; var f = S.M.pains.filter(function (x) { return x.view; })[0]; if (f) S.view = f.view; paint(); $("#stage").scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" }); return; }
     var set = function (k, v) { var o = {}; o[k] = v; S.ui = Object.assign({}, ui, o); paintPage(); };
@@ -285,7 +291,7 @@
       var hp = S.hp = document.createElement("div"); hp.className = "hp"; hp.style.visibility = "hidden";
       var show = function () { hp.style.visibility = ""; }; link.onload = show; link.onerror = show; setTimeout(show, 2500);
       S.root.appendChild(link);
-      ["figure.css", "bodypage.css"].forEach(function (f) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = BASE + f + "?v=" + VER; S.root.appendChild(l); });
+      ["figure.css", "bodypage.css", "subpages.css"].forEach(function (f) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = BASE + f + "?v=" + VER; S.root.appendChild(l); });
       S.root.appendChild(hp); S.M = null; S.loadedAt = 0;
       hp.addEventListener("click", onClick); hp.addEventListener("submit", onSubmit);
       /* Escape leaves a detail view, from anywhere on the page except a form field */

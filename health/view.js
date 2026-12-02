@@ -186,14 +186,20 @@
   /* Health tabs (Planner V2): Body is the main page; the overview below stays until Training, Rest, Food and
      Medical replace it. */
   H.navHTML = function (tab) {
-    return '<nav class="hnav" aria-label="Health pages">' + [["body", "Body"], ["overview", "Overview"]].map(function (t) {
-      return '<button type="button" data-tab="' + t[0] + '"' + (t[0] === tab ? ' aria-current="page"' : "") + ">" + t[1] + "</button>"; }).join("") +
-      '<span class="soon">Training, Rest, Food and Medical come next</span></nav>';
+    return '<nav class="hnav" aria-label="Health pages">' + [["body", "Body"], ["training", "Training"], ["rest", "Rest"], ["food", "Food"], ["medical", "Medical"]].map(function (t) {
+      return '<button type="button" data-tab="' + t[0] + '"' + (t[0] === tab ? ' aria-current="page"' : "") + ">" + t[1] + "</button>"; }).join("") + "</nav>";
   };
   H.bodyShellHTML = function (M) {
     var ribbon = M.sample ? '<div class="sample" role="note"><b>SAMPLE DATA</b> · no health data has been synced yet · nothing below is yours</div>' : "";
     return ribbon + '<div class="wrap">' + header(M) + H.navHTML("body") + '<div id="bodyPage"></div>' +
       '<footer class="foot"><p>These are wellness signals from your watch and training log, not medical advice.</p><p>Body figure: original artwork for this planner.</p></footer></div><div id="tip" class="tip" hidden></div>';
+  };
+  /* Training, Rest, Food, Medical: new parts in #subPage, sections reused from the earlier page below them */
+  H.subShellHTML = function (M, tab, ui) {
+    var ribbon = M.sample ? '<div class="sample" role="note"><b>SAMPLE DATA</b> · no health data has been synced yet · nothing below is yours</div>' : "";
+    var legacy = tab === "training" ? H.sectionHTML("workouts", M, ui) : tab === "rest" ? H.sectionHTML("sleep", M, ui) + H.sectionHTML("readiness", M, ui) : "";
+    return ribbon + '<div class="wrap">' + header(M) + H.navHTML(tab) + '<div id="subPage" data-sub="' + tab + '"></div>' + (legacy ? '<div id="subLegacy" class="detail" data-d="' + (tab === "training" ? "workouts" : "sleep") + '">' + legacy + "</div>" : "") +
+      '<footer class="foot"><p>These are wellness signals from your watch and training log, not medical advice.</p>' + (tab === "training" ? '<p>Exercise pictures from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a>, public domain.</p>' : "") + '</footer></div><div id="tip" class="tip" hidden></div>';
   };
   H.layerControls = function () {
     return '<div class="controls"><div class="seg" role="group" aria-label="Body layer">' + [["recovery", "Recovery"], ["week", "Week"], ["vitals", "Vitals"], ["flags", "Pains"]].map(function (l) { return '<button class="chip-l" data-l="' + l[0] + '" aria-pressed="false">' + l[1] + "</button>"; }).join("") +

@@ -127,7 +127,7 @@
   var head = function (title, sub) { return '<div class="dhead"><button class="back" data-act="back" aria-label="Back to Health">← Health</button><div><p class="lab">' + esc(sub || "Health") + "</p><h1>" + esc(title) + "</h1></div></div>"; };
   var card = function (title, inner, extra) { return '<section class="card dsec"' + (extra || "") + "><h2 class=\"lab\">" + title + "</h2>" + inner + "</section>"; };
 
-  function workouts(M, ui) {
+  function workouts(M, ui, bare) {
     var now = M.now, key = H.iso, days = {};
     M.sessions.forEach(function (s) { (days[key(s.d)] = days[key(s.d)] || []).push(s); });
     var other = {}; M.acts.forEach(function (a) { if (!/walk|steps|commute/i.test((a.type || "") + " " + (a.name || ""))) other[key(a.d)] = 1; });
@@ -178,10 +178,10 @@
     var bal = '<div class="seg" role="group" aria-label="Period"><button data-act="mb" data-v="week" aria-pressed="' + (ui.mb !== "month") + '">Last 7 days</button><button data-act="mb" data-v="month" aria-pressed="' + (ui.mb === "month") + '">Last 30 days</button></div><div class="bal"><ul class="bars">' +
       keys.map(function (k) { var v = Math.round((mb[k] || 0) * 10) / 10; return "<li><span>" + H.MUSCLES[k] + '</span><i style="--w:' + Math.round(v / mx * 100) + '%"></i><b>' + v + "</b></li>"; }).join("") + '</ul><div class="mfig bal-fig" data-balance="1"><div class="mf">' + H.bodySVG("front", []) + '</div><div class="mf">' + H.bodySVG("back", []) + '</div></div></div><p class="fine">Sets per muscle; a secondary muscle counts as half a set. Deeper colour means more sets.</p>';
     var rot = M.cfg.rotation, rotLine = rot.length ? '<p class="sub">Rotation: ' + rot.map(function (r) { return r === M.next ? "<b>" + esc(r) + "</b>" : esc(r); }).join(" → ") + " · next up in bold</p>" : "";
-    return head("Workouts", n28 + (n28 === 1 ? " session" : " sessions") + " in the last 4 weeks") + rotLine + '<div class="dgrid">' + calSec + histSec + "</div>" + exSec + card("Muscle balance", bal) + card("Weeks and records", H.trainingHTML ? H.trainingHTML(M) : "");
+    return (bare ? "" : head("Workouts", n28 + (n28 === 1 ? " session" : " sessions") + " in the last 4 weeks") + rotLine) + '<div class="dgrid">' + calSec + histSec + "</div>" + exSec + card("Muscle balance", bal) + card("Weeks and records", H.trainingHTML ? H.trainingHTML(M) : "");
   }
 
-  function sleep(M, ui) {
+  function sleep(M, ui, bare) {
     var nights = M.days.slice(-14).reverse().map(function (x) {
       var r = x.r, k = x.iso; if (!r) return '<li><time>' + wday(x.d) + " " + dstr(x.d) + '</time><span class="mut">no data</span></li>';
       var editing = ui.fix === k, has = r.bed_time || r.wake_time || r.sleep_minutes != null;
@@ -190,16 +190,16 @@
     var none = !M.days.slice(-14).some(function (x) { return x.r; });
     if (ui.fix && !M.days.slice(-14).some(function (x) { return x.iso === ui.fix && x.r; })) nights = '<li><time>' + esc(ui.fix) + "</time><span>No watch data for this night.</span>" + fixForm(null, ui.fix) + "</li>" + nights;
     var P = H.pillarsHTML ? H.pillarsHTML(M) : null;
-    return head("Sleep", "7-night average " + hmin(M.sleep7) + (M.sleepNights7 < 7 ? " (" + M.sleepNights7 + " nights with data)" : "")) +
+    return (bare ? "" : head("Sleep", "7-night average " + hmin(M.sleep7) + (M.sleepNights7 < 7 ? " (" + M.sleepNights7 + " nights with data)" : ""))) +
       card("Nights", (none ? '<p class="empty">No nights recorded in the last two weeks.</p>' : "") + '<ul class="nights">' + nights + '</ul><p class="fine">The watch sometimes gets the bedtime wrong. A corrected night is used everywhere on this page; the watch’s own times stay listed for reference.</p>') +
-      (P ? '<div class="pillars solo">' + P.sleep + "</div>" : "");
+      (P && !bare ? '<div class="pillars solo">' + P.sleep + "</div>" : "");
   }
   function fixForm(r, k) {
     return '<form class="hform fix" id="fFix" data-date="' + k + '"><label class="f">Fell asleep<input type="time" name="bed" required value="' + esc(r ? clock(r.bed_time_corrected || r.bed_time).replace("–", "") : "") + '"></label><label class="f">Woke up<input type="time" name="wake" required value="' + esc(r ? clock(r.wake_time_corrected || r.wake_time).replace("–", "") : "") + '"></label><div class="acts"><button class="btn pri" type="submit">Save</button>' + (r && r.corrected ? '<button class="btn" type="button" data-act="unfix" data-date="' + k + '">Use the watch’s times</button>' : "") + '<button class="btn" type="button" data-act="fixnight" data-date="' + k + '">Cancel</button></div><p class="msg" role="status"></p></form>';
   }
-  function readiness(M) {
+  function readiness(M, ui, bare) {
     var series = [{ cls: "good", v: M.ready7.map(function (v, i) { var d = M.days[83 + i].d; return { y: v, t: wday(d) + " " + dstr(d) + ": " + (v == null ? "not enough readings" : v) }; }) }];
-    return head("Readiness", M.ready == null ? "Not scored today" : "Today " + M.ready + (M.readyTrend ? ", " + M.readyTrend + " over 7 days" : "")) +
+    return (bare ? "" : head("Readiness", M.ready == null ? "Not scored today" : "Today " + M.ready + (M.readyTrend ? ", " + M.readyTrend + " over 7 days" : ""))) +
       card("Last 7 days", lines(series, { w: 620, h: 170, label: "Readiness over the last 7 days", xl: [dstr(M.days[83].d), "today"], empty: "Not enough readings yet." }) + '<p class="sub">' + esc(M.verdict) + "</p>") +
       card("What goes into today’s score", H.contribHTML ? H.contribHTML(M) : "") + card("Today’s plan", H.planHTML ? H.planHTML(M) : "");
   }
@@ -219,7 +219,7 @@
   }
   /* general information, NHS Better Health (nhs.uk/better-health/quit-smoking/benefits-of-quitting-smoking) */
   var SF = [[0, "From day one", "Your body starts to repair itself."], [7, "Within days or weeks", "Taste and smell improve, breathing gets easier and energy rises."], [42, "Around 6 weeks", "Many people start to feel the mental health benefits."], [90, "In the months that follow", "Circulation and lung function improve, with less coughing and wheezing."], [365, "1 year", "Risk of a heart attack is about half of what it was."], [3652, "10 years", "Risk of dying from lung cancer is about half of what it was."], [5479, "15 years", "Risk of a heart attack is the same as for someone who never smoked."]];
-  function records(M, ui) {
+  function records(M, ui, bare) {
     var sf = M.smokeFree, now = M.now;
     var sfCard = sf ? '<div class="sf"><div><span class="big">' + fmt(sf.days) + '</span><small> days smoke-free</small><p class="sub">' + (sf.days >= 30 ? Math.floor(sf.days / 30.44) + " months" + (sf.days % 30 >= 7 ? ", " + Math.floor((sf.days % 30.44) / 7) + " weeks" : "") + " · " : "") + "since " + dstr(sf.since) + " " + sf.since.getFullYear() + '</p></div></div><ol class="ms">' +
       SF.map(function (m) { var done = sf.days >= m[0]; return '<li class="' + (done ? "done" : "") + '"><span class="mk" aria-hidden="true">' + (done ? "✓" : "○") + "</span><b>" + m[1] + "</b> " + m[2] + '<span class="sr">' + (done ? " (reached)" : " (ahead)") + "</span></li>"; }).join("") + '</ol><p class="fine">General information from the NHS, not a personal assessment.</p>' : '<p class="sub">Count the days from a date you choose.</p>';
@@ -228,6 +228,7 @@
       var editing = ui.cond === c.id;
       return '<li class="cond"><div><b>' + esc(c.name) + "</b>" + (c.note ? ' <span class="sub">' + esc(c.note) + "</span>" : "") + '<p class="sub">' + (c.next ? "Next check-up " + dstr(c.next) + " " + c.next.getFullYear() + " (in " + span(dd(c.next, now)) + ")" : "No check-up date") + (c.every ? " · every " + c.every + " months" : "") + (c.metrics.length ? " · watching " + c.metrics.map(function (m) { var x = METRICS.filter(function (y) { return y[0] === m; })[0]; return x ? x[1].toLowerCase() : m; }).join(", ") : "") + (c.actionId ? " · reminder in the Command Center" : "") + '</p></div><button class="btn-s" data-act="cond" data-id="' + esc(c.id) + '" aria-expanded="' + editing + '">Edit</button>' + (editing ? condForm(c) : "") + "</li>";
     }).join("");
+    if (bare) return card("Milestone", sfCard + sfForm);   // Medical shows the milestone; conditions live in body notes now
     return head("Records", "Private: stored only in your own database") +
       card("Milestone", sfCard + sfForm) +
       card("Monitored conditions", (conds ? '<ul class="conds">' + conds + "</ul>" : '<p class="empty">Nothing monitored yet.</p>') + (ui.cond === "new" ? condForm(null) : '<button class="btn" data-act="cond" data-id="new">Add a condition</button>') + '<p class="fine">A next check-up adds one reminder to the Command Center, titled only “Health check-up”. Names stay on this page.</p>');
@@ -266,6 +267,8 @@
       card(done + " of " + nb + " done", '<div class="dl">' + rows + '</div><p class="sub dl-key">The dots are the last 14 days. A hollow dot was filled in automatically.</p>') +
       card("Day summary", '<form data-form="logsum"><textarea name="s" rows="3" aria-label="Day summary" placeholder="One or two lines about the day">' + esc(sum) + '</textarea><div class="acts"><button class="chip">Save summary</button></div></form>');
   }
+  /* a detail section without its header, for the Health tabs (Planner V2) */
+  H.sectionHTML = function (key, M, ui) { return ({ workouts: workouts, sleep: sleep, readiness: readiness, records: records }[key])(M, ui || {}, true); };
   H.detailHTML = function (M, key, ui) {
     return '<div class="detail" data-d="' + key + '">' + ({ workouts: workouts, sleep: sleep, readiness: readiness, vitals: vitals, records: records, more: more, dailylog: dailylog }[key] || more)(M, ui) + "</div>";
   };
