@@ -35,3 +35,13 @@ Run newest first:
 Nothing is lost: new tables move into rollback_20261203 with their rows, added columns' values are copied there
 before the columns go, and durations that were only defaults become empty again. The full pre-migration copy of
 the planning tables stays in backup_20261203.
+
+## Six pillars (Planner V2 phase 1)
+
+Run newest first:
+
+    003200 pillar_links → 003100 pillars → 003000 pillars_backup (does nothing; the copies are kept)
+
+Nothing is lost: the pillar links are copied into rollback_20261204 before the columns go, the pillars table moves
+there, and the old area text was never changed. The full pre-migration copy of the five tables stays in
+backup_20261204.
