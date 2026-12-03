@@ -68,7 +68,7 @@
 
   /* ---------- shared bits ---------- */
   function card(title, inner, cls) { return '<section class="hs-card' + (cls ? " " + cls : "") + '"><h2>' + title + "</h2>" + inner + "</section>"; }
-  function msg(k) { return '<p class="hs-msg" role="status">' + esc(S.msg[k] || "") + "</p>"; }
+  function msg(k) { var t = S.msg[k] || ""; return '<p class="hs-msg' + (/^Couldn|^Could not|failed/i.test(t) ? " pp-bad" : "") + '" role="status">' + esc(t) + "</p>"; }
   function write(fn, key, ok, alsoReload) {
     var s = db(); if (!s) { S.msg[key] = "This is sample data, so nothing was saved."; return paint(); }
     Promise.resolve(fn(s)).then(function (r) {

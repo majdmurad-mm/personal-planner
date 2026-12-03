@@ -26,7 +26,7 @@
 .pp-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 10px;margin:0;
   border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);background:var(--ui-card);color:var(--ui-ink);
   font:500 12.5px/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;text-decoration:none;
-  box-shadow:var(--ui-lift);cursor:pointer;transition:box-shadow .15s ease,border-color .15s ease,transform .05s ease}
+  box-shadow:var(--ui-elev-1);cursor:pointer;transition:box-shadow .15s ease,border-color .15s ease,transform .05s ease}
 .pp-btn:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
 .pp-btn:active{box-shadow:var(--ui-press);transform:translateY(1px)}
 .pp-btn:focus-visible,.pp-tab:focus-visible,.pp-chip:focus-visible,.pp-door:focus-visible,.pp-stat:focus-visible,.pp-link:focus-visible{outline:none;box-shadow:var(--ui-focus)}
@@ -55,9 +55,10 @@
 
 /* ---------- chips: small toggles (layers, filters) ---------- */
 .pp-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 8px;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);
-  background:var(--ui-card);color:var(--ui-ink);font:500 12px/1 var(--ui-mono);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;cursor:pointer;box-shadow:var(--ui-lift)}
+  background:var(--ui-card);color:var(--ui-ink);font:500 12px/1 var(--ui-mono);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;cursor:pointer;box-shadow:var(--ui-elev-1)}
 .pp-chip:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
-.pp-chip[aria-pressed=true]{background:var(--ui-fill);border-color:var(--ui-fill);color:var(--ui-fill-ink)}
+.pp-chip[aria-pressed=true]{background:var(--ui-fill);border-color:var(--ui-fill);color:var(--ui-fill-ink);box-shadow:var(--ui-elev-1),0 0 10px var(--ui-glow)}
+.pp-chip:active{box-shadow:var(--ui-press);transform:translateY(1px)}
 
 /* ---------- inputs: pressed in ---------- */
 .pp-input{width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-sunk);color:var(--ui-ink);
@@ -65,8 +66,13 @@
 .pp-input::placeholder{color:var(--ui-muted)}
 .pp-input:focus{outline:none;border-color:var(--ui-accent);box-shadow:var(--ui-press),0 0 0 1px var(--ui-accent)}
 
+/* ---------- section frames: a thin 1 px outline, no fill, a small uppercase label in the top-left corner ----------
+   <section class="pp-frame"><span class="pp-frame-l">Stats</span>…</section>  (the label sits on the line) */
+.pp-frame{position:relative;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);background:transparent;padding:16px 10px 10px;min-width:0}
+.pp-frame-l{position:absolute;top:0;left:10px;transform:translateY(-50%);padding:0 6px;background:var(--ui-paper);font:500 var(--ui-fs-label)/1 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted);white-space:nowrap;z-index:1}
+
 /* ---------- cards with corner crop marks (PPUI.crop() adds the four marks) ---------- */
-.pp-card{position:relative;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-lift)}
+.pp-card{position:relative;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-elev-2)}
 .pp-crop{position:relative}
 .pp-cm{position:absolute;width:9px;height:9px;border:0 solid var(--ui-ink);opacity:.75;pointer-events:none}
 .pp-cm.tl{top:-4px;left:-4px;border-top-width:1px;border-left-width:1px}
@@ -76,7 +82,7 @@
 
 /* ---------- stat tile: label with leader, value, date when not today, "old" past 7 days, 30-day average ---------- */
 .pp-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--ui-s2)}
-.pp-stat{position:relative;display:grid;align-content:start;gap:1px;min-width:0;padding:6px 10px 7px;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-lift);text-align:left;color:inherit;font:inherit}
+.pp-stat{position:relative;display:grid;align-content:start;gap:1px;min-width:0;padding:6px 10px 7px;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-elev-2);text-align:left;color:inherit;font:inherit}
 button.pp-stat{cursor:pointer}
 button.pp-stat:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
 .pp-stat-v{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;min-width:0;font:500 var(--ui-fs-num)/1.15 var(--ui-mono)}
@@ -89,7 +95,7 @@ button.pp-stat:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
 /* ---------- door card: numbered title strip, framed line icon, one live line; fills with the accent on hover ---------- */
 .pp-doors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ui-s3)}
 .pp-door{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0;padding:0;margin:0;background:var(--ui-card);color:var(--ui-ink);
-  border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);box-shadow:var(--ui-lift);text-align:left;font:inherit;cursor:pointer;text-decoration:none;overflow:hidden;
+  border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);box-shadow:var(--ui-elev-2);text-align:left;font:inherit;cursor:pointer;text-decoration:none;overflow:hidden;
   transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
 .pp-door-h{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--ui-line);font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track)}
 .pp-door-h b{font-weight:600;padding:0 4px;border:1px solid currentColor;border-radius:2px;line-height:1.35}
@@ -116,12 +122,19 @@ button.pp-stat:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
 .pp-ramp{display:inline-flex;border:1px solid var(--ui-line-strong)}
 .pp-ramp i{display:block;width:9px;height:9px;background:color-mix(in srgb,var(--ui-accent) var(--p),var(--ui-ramp-from,var(--ui-card)))}
 
-/* ---------- status shapes: colour plus shape, never colour alone ---------- */
-.pp-st{display:inline-block;flex:none;width:10px;height:10px;vertical-align:middle}
-.pp-st.pain{border-radius:50%;background:var(--ui-pain)}                         /* filled dot */
-.pp-st.watch{border-radius:50%;border:2px solid var(--ui-watch)}                 /* ring */
-.pp-st.medical{border-radius:1px;background:var(--ui-medical)}                   /* square */
-.pp-st.cleared{height:2px;width:10px;background:var(--ui-cleared)}               /* dash */
+/* ---------- status badges: a small outlined circle in the status colour with its shape inside (PPUI.status):
+   pain = filled dot, watch = ring, recovering = half-filled dot, medical = square, cleared = check.
+   Colour plus shape, never colour alone; pain (a bad state) glows softly red. ---------- */
+.pp-st{display:inline-grid;place-items:center;flex:none;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;vertical-align:middle;background:transparent}
+.pp-st svg{width:10px;height:10px;display:block}
+.pp-st.pain{color:var(--ui-pain);box-shadow:0 0 6px rgba(178,58,38,.28)}
+.pp-st.watch{color:var(--ui-watch)}
+.pp-st.recovering{color:var(--ui-watch)}
+.pp-st.medical{color:var(--ui-medical)}
+.pp-st.cleared{color:var(--ui-cleared)}
+.ppui[data-theme=dark] .pp-st.pain{box-shadow:0 0 6px rgba(238,122,99,.32)}
+/* errors and bad states: a soft red glow (never instead of the text) */
+.pp-bad{box-shadow:var(--ui-bad-glow)!important;border-color:var(--ui-pain)!important}
 
 /* ---------- icons (PPUI.icon): 1.5 px line drawings in the text colour ---------- */
 .pp-icon{display:inline-block;width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}

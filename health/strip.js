@@ -52,7 +52,7 @@
     // weight: the latest reading; its average covers the 30 days before it
     var ws = (W.rows || []).filter(function (m) { return num(m.value) != null; }).sort(function (a, b) { return String(a.measured_at || a.date).localeCompare(String(b.measured_at || b.date)); }), lw = ws[ws.length - 1] || null, wl = null, wa = null;
     if (lw) { wl = { v: num(lw.value), d: H.pd(String(lw.date).slice(0, 10)) }; var from = H.iso(H.addDays(wl.d, -30)), prev = ws.filter(function (m) { return m.date < lw.date && m.date >= from; }).map(function (m) { return num(m.value); }); wa = prev.length >= 3 ? prev.reduce(function (a, b) { return a + b; }, 0) / prev.length : null; }
-    return '<section class="hx-strip' + (opts.compact ? " compact" : "") + '" aria-label="Status"><div class="pp-stats">' +
+    return '<section class="hx-strip pp-frame' + (opts.compact ? " compact" : "") + '" aria-label="Status"><span class="pp-frame-l" aria-hidden="true">Stats</span><div class="pp-stats">' +
       tile(ctx, { label: "Readiness", last: rd.last, avg: rd.avg }) +
       tile(ctx, { label: "Body battery", last: bb.last, avg: bb.avg }) +
       tile(ctx, { label: "Sleep", last: sl.last, avg: sl.avg }) +

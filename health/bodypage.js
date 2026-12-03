@@ -87,7 +87,8 @@
     var label = m.item_kind === "period" ? (({ sick: "Sick", injured: "Injured", "break": "Break" })[it.status] || "Period") + " from " + dlong(it.start_date) : it.title || ITEM_KINDS[m.item_kind];
     return Object.assign({ label: label }, it);
   }
-  function repaintPanel() { var pn = S.host && S.host.querySelector(".bp-panel"); if (pn) pn.innerHTML = panelHTML(muscleData()); return pn; }
+  function panelLabel() { return S.part3d ? (({ muscles: "Muscle", skeleton: "Bone or joint", organs: "Organ" })[S.part3d.layer] || "Part") : S.sel ? "Body area" : "Body notes"; }
+  function repaintPanel() { var pn = S.host && S.host.querySelector(".bp-panel"); if (pn) { pn.innerHTML = panelHTML(muscleData()); var lb = pn.parentNode.querySelector(".pp-frame-l"); if (lb) lb.textContent = panelLabel(); } return pn; }
 
   var LAYER_NAMES = { muscle: "Muscles", skeleton: "Skeleton", organ: "Organs", outer: "Outer body" };
   var KINDS = { pain: "Pain", injury: "Injury", condition: "Condition", checkup: "Check-up", result: "Test result", note: "Note" };
@@ -247,19 +248,19 @@
     if (!S.sel) {
       var active = notes.filter(function (n) { return n.state !== "cleared"; }), cleared = notes.filter(function (n) { return n.state === "cleared"; });
       var TONE_WORD = { pain: "Pain", watch: "Watch or recovering", cleared: "Cleared" };
-      var row = function (n) { var r = n.region ? R.byId[n.region] : null, t = noteTone(n); return '<li><button type="button" class="bp-jump" data-bp="jump" data-region="' + esc(n.region || "") + '" data-part="' + esc(n.part || "") + '" data-note="' + esc(n.id) + '">' + window.PPUI.status(SHAPE[t], TONE_WORD[t]) + '<b>' + esc(n.title) + "</b><span>" + esc(n.part_name || (r ? r.en : n.region)) + "</span></button></li>"; };
-      return '<div class="hx-nh"><h2 class="pp-rule"><span>Body notes</span></h2><button type="button" class="pp-btn sm br" data-bp="addhint">Add a note</button></div>' +
+      var row = function (n) { var r = n.region ? R.byId[n.region] : null, t = noteTone(n), k = t === "watch" && n.state === "recovering" ? "recovering" : SHAPE[t]; return '<li><button type="button" class="bp-jump" data-bp="jump" data-region="' + esc(n.region || "") + '" data-part="' + esc(n.part || "") + '" data-note="' + esc(n.id) + '">' + window.PPUI.status(k, k === "recovering" ? "Recovering" : TONE_WORD[t]) + '<b>' + esc(n.title) + "</b><span>" + esc(n.part_name || (r ? r.en : n.region)) + "</span></button></li>"; };
+      return '<div class="hx-nh"><h2 class="pp-sr">Body notes</h2><span class="hx-nc">' + (notes.length ? notes.filter(function (n) { return n.state !== "cleared"; }).length + " active" : "") + '</span><button type="button" class="pp-btn sm br" data-bp="addhint">Add a note</button></div>' +
         (S.loading ? '<p class="muted">Loading notes…</p>' : !notes.length ? '<p class="muted">No notes yet. Click a part of the body to add one, or tell Claude.</p>' :
         (active.length ? '<ul class="bp-list">' + active.map(row).join("") + "</ul>" : '<p class="muted">Nothing active.</p>') +
         (cleared.length ? '<details class="bp-cleared"><summary>Cleared (' + cleared.length + ")</summary><ul class=\"bp-list\">" + cleared.map(row).join("") + "</ul></details>" : "")) +
-        (S.msg ? '<p class="bp-msg" role="status">' + esc(S.msg) + "</p>" : "");
+        (S.msg ? '<p class="bp-msg' + (S.msgBad ? " pp-bad" : "") + '" role="status">' + esc(S.msg) + "</p>" : "");
     }
     var r = R.byId[S.sel], h = '<div class="bp-ph"><h2>' + esc(r.en) + '</h2><button type="button" class="ghost" data-bp="close" aria-label="Back to all notes">All notes</button></div>';
     if (r.layer === "muscle") h += muscleBlock(r.part, md);
     var mine = notes.filter(function (n) { return n.region === S.sel; }).sort(function (a, b) { return (a.state === "cleared") - (b.state === "cleared") || (b.created_at || "").localeCompare(a.created_at || ""); });
     h += mine.length ? "<h3>Notes</h3><ul class=\"bp-notes\">" + mine.map(function (n) { return noteHTML(n); }).join("") + "</ul>" : r.layer === "muscle" ? "" : '<p class="muted">No notes here yet.</p>';
     h += S.adding ? addForm(S.sel) : '<button type="button" class="primary bp-addbtn" data-bp="add">Add a note</button>';
-    if (S.msg) h += '<p class="bp-msg" role="status">' + esc(S.msg) + "</p>";
+    if (S.msg) h += '<p class="bp-msg' + (S.msgBad ? " pp-bad" : "") + '" role="status">' + esc(S.msg) + "</p>";
     return h;
   }
 
@@ -319,7 +320,7 @@
     else if (S.marking) h += markForm(p);
     else h += '<div class="bp-acts3"><button type="button" class="pp-btn primary" data-bp="add3d">' + (S.point3d ? "Add a note at this point" : "Add a note on this part") + '</button><button type="button" class="pp-btn" data-bp="mark3d">Mark a medical item</button></div>' +
       (S.point3d ? "" : '<p class="muted small">Tip: click the exact spot on the body first to pin the note there.</p>');
-    if (S.msg) h += '<p class="bp-msg" role="status">' + esc(S.msg) + "</p>";
+    if (S.msg) h += '<p class="bp-msg' + (S.msgBad ? " pp-bad" : "") + '" role="status">' + esc(S.msg) + "</p>";
     return h;
   }
 
@@ -383,7 +384,7 @@
     var sl = null; for (var i = (M.days || []).length - 1; i >= 0 && !sl; i--) { var r = M.days[i].r; if (r && num(r.sleep_score) != null) sl = { v: num(r.sleep_score), d: M.days[i].d }; }
     var rest = sl ? "Sleep " + Math.round(sl.v) + " · " + (H.dayDiff(now, sl.d) === 0 ? "last night" : sl.d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : "No sleep data yet";
     var d = [["training", "01", "Training", "training", train], ["rest", "02", "Rest", "rest", rest], ["food", "03", "Food", "food", sums.food || (window.PPHealthSub ? "…" : "")], ["medical", "04", "Medical", "medical", sums.medical || (window.PPHealthSub ? "…" : "")]];
-    return '<nav class="pp-doors hx-doors" aria-label="Health pages">' + d.map(function (x) { return U.door({ num: x[1], name: x[2], icon: x[3], summary: x[4], attrs: ' data-tab="' + x[0] + '" data-door="' + x[0] + '" aria-label="' + x[2] + ": " + esc(x[4]) + '"' }); }).join("") + "</nav>";
+    return '<nav class="pp-frame hx-doorsframe" aria-label="Health pages"><span class="pp-frame-l" aria-hidden="true">Areas</span><div class="pp-doors hx-doors">' + d.map(function (x) { return U.door({ num: x[1], name: x[2], icon: x[3], summary: x[4], attrs: ' data-tab="' + x[0] + '" data-door="' + x[0] + '" aria-label="' + x[2] + ": " + esc(x[4]) + '"' }); }).join("") + "</div></nav>";
   }
   function fillDoors() {
     var h = S.host; if (!h || !S.sums) return;
@@ -405,7 +406,7 @@
     host.innerHTML = (window.PPHStrip ? window.PPHStrip.html(c) : "") +
       '<section class="hx-main" aria-label="Body"><div class="hx-figcol' + (use3d() ? " is3d" : " is2d") + '"><div class="bp-ctrl"' + (use3d() ? ' hidden' : '') + '><div class="seg" role="group" aria-label="Layer">' + R.LAYERS.map(function (l) { return '<button type="button" data-bp="layer" data-v="' + l + '" aria-pressed="' + (S.layer === l) + '">' + LAYER_NAMES[l] + "</button>"; }).join("") + "</div>" +
       (S.layer === "muscle" ? '<div class="seg small" role="group" aria-label="Muscle view"><button type="button" data-bp="mode" data-v="load" aria-pressed="' + (S.mode === "load") + '">Load</button><button type="button" data-bp="mode" data-v="strength" aria-pressed="' + (S.mode === "strength") + '">Strength</button></div>' : "") +
-      '</div><div id="bpFig" class="hx-fig"></div>' + (use3d() ? "" : '<div class="bp-legendrow pp-legend">' + legend() + "</div>") + '</div><aside class="hx-side">' + doorsHTML() + '<div class="bp-panel hx-panel" aria-live="polite">' + panelHTML(md) + "</div></aside></section>" + footHTML();
+      '</div><div id="bpFig" class="hx-fig"></div>' + (use3d() ? "" : '<div class="bp-legendrow pp-legend">' + legend() + "</div>") + '</div><aside class="hx-side">' + doorsHTML() + '<div class="pp-frame hx-notesframe"><span class="pp-frame-l">' + panelLabel() + '</span><div class="bp-panel hx-panel" aria-live="polite">' + panelHTML(md) + "</div></div></aside></section>" + footHTML();
     if (use3d()) { mount3d(host.querySelector("#bpFig")); if (focusSel) { var el3 = host.querySelector(focusSel); if (el3) el3.focus({ preventScroll: true }); } return; }
     S.fig = F.render(host.querySelector("#bpFig"), { layer: S.layer, lang: "en", paint: paintMap(md), onSelect: function (id) { S.sel = id; S.adding = false; S.msg = ""; paint(); var p = host.querySelector(".bp-panel h2"); if (p) { p.setAttribute("tabindex", "-1"); if (window.innerWidth < 760) p.scrollIntoView({ behavior: "smooth", block: "start" }); } } });
     if (focusSel) { var el = host.querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
@@ -426,7 +427,7 @@
     var U = window.PPUI;
     return (S.load3d ? '<span class="hx-load"><span class="hx-grad" aria-hidden="true"></span><span class="hx-steps">' + LOAD_STEPS.map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join('<i aria-hidden="true">·</i>') + '</span><span class="pp-sr">working sets per muscle in the last 7 days</span></span>' : "") +
       '<span><button type="button" class="pp-link" data-bp="load3d" aria-pressed="' + S.load3d + '">Load colours ' + (S.load3d ? "on" : "off") + "</button></span>" +
-      "<span>" + U.status("pain") + "Pain</span><span>" + U.status("watch") + "Watch</span><span>" + U.status("medical") + "Medical</span>" +
+      "<span>" + U.status("pain") + "Pain</span><span>" + U.status("watch") + "Watch</span><span>" + U.status("recovering") + "Recovering</span><span>" + U.status("medical") + "Medical</span>" +
       '<span><button type="button" class="pp-link" data-bp="fig2d">Show the 2D figure</button></span>';
   }
   function legend2d() {
@@ -440,9 +441,10 @@
   /* ---------- actions ---------- */
   function noteById(id) { return (S.extra.notes || []).filter(function (n) { return n.id === id; })[0]; }
   function write(q, okMsg) {
+    S.msgBad = false;
     var s = db(); if (!s) { S.msg = "This is sample data, so nothing was saved."; paint(); return; }
     q(s).then(function (r) {
-      if (r && r.error) { S.msg = "Couldn’t save: " + r.error.message; paint(); return; }
+      if (r && r.error) { S.msg = "Couldn’t save: " + r.error.message; S.msgBad = true; paint(); return; }
       S.msg = okMsg || ""; fetchExtra(function () { paint(true); });
     });
   }

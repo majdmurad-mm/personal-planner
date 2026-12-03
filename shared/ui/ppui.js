@@ -7,7 +7,8 @@
    PPUI.stat(o)                 a stat tile:  { label, value, unit, date, old, avg, button, attrs, title }
    PPUI.rule(label)             a section rule with a dotted line
    PPUI.ramp()                  the accent ramp in five solid steps (legends)
-   PPUI.status(kind, label?)    a status shape: pain (filled dot), watch (ring), medical (square), cleared (dash)
+   PPUI.status(kind, label?)    a status badge: pain (filled dot), watch (ring), recovering (half), medical (square), cleared (check)
+   PPUI.frame(label, html)      a section frame with its label in the top-left corner
    PPUI.esc(text)               HTML-escape */
 (function (root) {
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
@@ -58,7 +59,12 @@
   }
   function rule(label) { return '<p class="pp-rule"><span>' + esc(label) + "</span></p>"; }
   function ramp() { return '<span class="pp-ramp" aria-hidden="true">' + [0, 25, 50, 75, 100].map(function (p) { return '<i style="--p:' + p + '%"></i>'; }).join("") + "</span>"; }
-  function status(kind, label) { return '<span class="pp-st ' + esc(kind) + '"' + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true"') + "></span>"; }
-  var api = { icon: icon, icons: Object.keys(D), crop: crop, door: door, stat: stat, rule: rule, ramp: ramp, status: status, esc: esc };
+  /* status badge: an outlined circle with the shape inside (pain dot, watch ring, recovering half, medical square, cleared check) */
+  var ST = { pain: '<circle cx="5" cy="5" r="3.2" fill="currentColor"/>', watch: '<circle cx="5" cy="5" r="2.9" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+    recovering: '<circle cx="5" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 2a3 3 0 0 1 0 6z" fill="currentColor"/>',
+    medical: '<rect x="2" y="2" width="6" height="6" fill="currentColor"/>', cleared: '<path d="M2 5.2l2 2 4-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' };
+  function status(kind, label) { return '<span class="pp-st ' + esc(kind) + '"' + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true"') + '><svg viewBox="0 0 10 10" aria-hidden="true">' + (ST[kind] || ST.watch) + "</svg></span>"; }
+  function frame(label, inner, attrs) { return '<section class="pp-frame"' + (attrs || "") + '><span class="pp-frame-l">' + esc(label) + "</span>" + inner + "</section>"; }
+  var api = { icon: icon, icons: Object.keys(D), crop: crop, door: door, stat: stat, rule: rule, ramp: ramp, status: status, frame: frame, esc: esc };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.PPUI = api;
 })(typeof self !== "undefined" ? self : this);

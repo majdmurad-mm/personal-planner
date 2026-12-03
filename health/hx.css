@@ -203,3 +203,32 @@
 .hp.ppui{--ui-load-lo:#3E9E58;--ui-load-mid:#E2B12A;--ui-load-hi:#C9402E}.hp.ppui[data-theme=dark]{--ui-load-lo:#5CCB89;--ui-load-mid:#EBC34B;--ui-load-hi:#EE6B56}
 /* the 2D fallback figure: the same scale on its muscle regions */
 .hp .bf-rg.t-load path{fill:color-mix(in srgb,var(--ui-load-hi) calc(clamp(0,(var(--lv,0) - .5) * 2,1) * 100%),color-mix(in srgb,var(--ui-load-mid) calc(clamp(0,var(--lv,0) * 2,1) * 100%),var(--ui-load-lo)));stroke:var(--ui-line-strong)}
+
+/* Health improvements 5: section frames, raised tiles, badges, glows (style from the dark UI styleguide reference) */
+/* the Body page: STATS, AREAS and BODY NOTES each in a thin outlined frame with a corner label; no filled boxes */
+.hx-strip.pp-frame{padding:14px 10px 10px}
+.hx-strip.pp-frame .hx-refresh{align-self:center}
+.hx-doorsframe{display:grid;min-height:0;padding:16px 10px 10px}
+.hx-doorsframe .hx-doors{min-height:0}
+.hx-notesframe{display:grid;min-height:0;padding:14px 4px 6px}
+.hp .hx-panel{background:transparent;border:0;box-shadow:none;border-radius:0;padding:4px 8px}
+.hx-side{grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+.hx-main{row-gap:16px}
+.hx-bp{gap:14px}
+.hx-nh{justify-content:space-between}
+.hx-nc{font:400 12.5px/1.3 var(--ui-mono);color:var(--ui-muted)}
+/* sub-page sections and the older detail views: frames, their title as the corner label */
+.hp .hs-card,.hp .card.dsec,.hp .sec{position:relative;background:transparent;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);box-shadow:none;padding-top:20px}
+.hp .hs-card>h2:first-child,.hp .card.dsec>h2:first-child,.hp .sec>.sec-h>h2{position:absolute;top:0;left:10px;transform:translateY(-50%);margin:0;padding:0 6px;background:var(--ui-paper);font:500 var(--ui-fs-label)/1 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted);white-space:nowrap}
+.hx-sub>#subPage,.hx-sub>#subLegacy{margin-top:8px}
+.hp .hs-grid2,.hp .hs-grid3{row-gap:18px}
+/* raised pieces inside the frames: tiles, list items and small cards sit slightly raised with their outline */
+.hp .tile,.hp .pcard,.hp .rec,.hp .pillar,.hp .comp,.hp .w,.hp .hs-rot li,.hp .hs-acts li,.hp .bp-note,.hp .bp-mk,.hp .bp-mx>div{background:var(--ui-card);border:1px solid var(--ui-line);box-shadow:var(--ui-elev-1)}
+.hp .hs-btn,.hp .btn,.hp .back,.hp .expand,.hp .dl-t,.hp .bp-acts button,.hp .seg button[aria-pressed=true],.hp .range button[aria-pressed=true]{box-shadow:var(--ui-elev-1)}
+.hp .hs-btn:not(.ghost),.hp .bp-panel .primary,.hp .bp-meas .primary,.hp .seg button[aria-pressed=true],.hp .hs-seg button[aria-pressed=true],.hp .range button[aria-pressed=true]{box-shadow:var(--ui-elev-1),0 0 10px var(--ui-glow)}
+.hp .b3-pop,.hp .b3-res,.hp .tip,.hp .pop,.hp .hs-tip{box-shadow:var(--ui-elev-3)}
+/* errors and bad states glow softly red */
+.hp .err,.hp .bp-warn,.hp .hs-msg.pp-bad,.hp .bp-msg.pp-bad{box-shadow:var(--ui-bad-glow);border:1px solid var(--ui-pain);border-radius:var(--ui-radius);padding:6px 10px;color:var(--ui-ink)}
+.hp .hs-msg:empty{display:none}
+/* the condition dot on Medical as the same outlined badge (watch: a ring with a dot) */
+.hp .hs-dot2{width:14px;height:14px;background:transparent;border:1.5px solid var(--ui-watch);border-radius:50%;box-shadow:inset 0 0 0 2.5px var(--ui-paper),inset 0 0 0 10px var(--ui-watch);vertical-align:-2px}

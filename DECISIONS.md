@@ -308,3 +308,32 @@ keyboard users need to see where they are; it is not a frame and disappears with
 
 **Controls** (search, view buttons, zoom, layer chips) float at the edges of the body area with no frame around the
 area; each control keeps its own small raised look.
+
+## 5. Style touches from the dark UI styleguide reference
+
+**Section frames.** On the Body page the stat strip ("STATS"), the door cards ("AREAS") and the notes ("BODY NOTES")
+each sit in a thin 1 px outlined frame with no fill and a small uppercase label sitting on the top-left of the line.
+While a part is open, the notes frame's label says what it is ("MUSCLE", "BONE OR JOINT", "ORGAN"). On the sub-pages
+and the older detail views every section becomes such a frame, with its own title as the corner label. Shared as
+`.pp-frame` / `PPUI.frame()`.
+
+**Raised pieces, three elevation levels** (shared tokens `--ui-elev-1/2/3`, light from the top-left, so shadows fall
+short and soft to the bottom-right, plus a faint top-left edge light and the 1 px outline): level 1 for buttons,
+chips, small tiles and list items; level 2 for stat tiles, door cards and cards; level 3 for pop-overs, search
+results and tips. Pressed buttons and chips sink in (`--ui-press`); inputs are sunk. *Other option:* one shadow for
+everything (the brief asks for two or three levels so other pillars can reuse them).
+
+**Surface.** Light: warm off-white paper `#F1EEE7`, tiles `#F4F1EB`, nearly the same tone so tiles and their shadows
+read as one continuous surface. Dark: deep slate-ink ground `#16191D`, slate tiles `#1F242A` with a slight inner
+shadow, text and lines in paper tones. Solid colours, no haze; the reference's peach-to-teal haze is left out. All
+text still passes 4.5:1 on both ground and tiles (numbers in `tokens.css`).
+
+**Glow.** Hovered and active controls (buttons, chips that are on, the current tab, primary buttons) glow softly
+green; error messages ("Couldn't save …") and a pain badge glow softly red. The glow is never the only cue: the text
+and the badge shape stay.
+
+**Status badges:** a small outlined circle in the status colour with the shape inside: pain a filled dot, watch a
+ring, recovering a half-filled dot (new, so recovering notes are told apart from watch), medical a square, cleared a
+check. Used in the notes list, the legend, the header's sick status, and the Medical conditions list.
+
+**The 3D body is the exception:** no tile, frame or raised panel; only its floor shadow anchors it (change 4).

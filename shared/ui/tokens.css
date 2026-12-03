@@ -4,12 +4,13 @@
    Set --ui-accent (and --ui-accent-ink, --ui-glow) per pillar; the default is Health green.
 
    Contrast (WCAG 2): ink on paper 14.9:1, muted 6.3:1, accent 4.8:1, pain 5.1:1, watch 5.1:1, medical 6.1:1, cleared 5.0:1 (light);
-   paper on ink 14.4:1, muted 7.2:1, accent 8.5:1, pain 6.2:1, watch 9.1:1, medical 7.0:1, cleared 6.0:1 (dark). */
+   dark (slate ground / slate tile): paper 14.7 / 13.0, muted 7.7 / 6.9, accent 8.7 / 7.7, pain 6.4 / 5.7, watch 9.3 / 8.3,
+   medical 7.2 / 6.3, cleared 6.1 / 5.4, paper on the filled green 5.1. */
 .ppui{
   /* ground and ink */
   --ui-paper:#F1EEE7;        /* page ground: warm paper */
-  --ui-card:#F7F5F0;         /* a card, raised a little */
-  --ui-sunk:#E7E3DA;         /* an input, pressed in */
+  --ui-card:#F4F1EB;         /* a raised tile: nearly the ground, so tiles and their shadows read as one surface */
+  --ui-sunk:#E8E4DC;         /* an input, sunk in */
   --ui-ink:#1B1B19;          /* text */
   --ui-muted:#58564F;        /* secondary text, labels */
   --ui-faint:#8A877E;        /* decoration only, never text */
@@ -41,22 +42,36 @@
   --ui-s1:4px;--ui-s2:8px;--ui-s3:12px;--ui-s4:16px;--ui-s5:24px;--ui-s6:32px;
   --ui-radius:4px;
   --ui-rule:1px dotted var(--ui-line-strong);
-  --ui-lift:0 1px 0 var(--ui-shadow),0 2px 5px var(--ui-shadow);           /* cards and buttons, slightly raised */
-  --ui-press:inset 0 1px 3px var(--ui-shadow),inset 0 0 0 1px var(--ui-line); /* inputs and pressed buttons */
-  --ui-hover:0 0 0 1px var(--ui-accent),0 0 12px var(--ui-glow);          /* soft accent glow */
+  /* elevation: three levels, light from the top-left, so shadows fall short and soft to the bottom-right (never a hard
+     drop). Each raised thing also has its 1 px outline (border) and a faint top-left edge light. */
+  --ui-edge:inset 1px 1px 0 rgba(255,255,255,.65);
+  --ui-elev-1:var(--ui-edge),1px 1px 1px rgba(27,27,25,.07),2px 3px 5px rgba(27,27,25,.08);     /* buttons, chips, icon tiles */
+  --ui-elev-2:var(--ui-edge),1px 2px 2px rgba(27,27,25,.06),3px 5px 12px rgba(27,27,25,.09);    /* stat tiles, door cards, cards */
+  --ui-elev-3:var(--ui-edge),2px 4px 6px rgba(27,27,25,.08),6px 12px 24px rgba(27,27,25,.12);   /* pop-overs and menus */
+  --ui-lift:var(--ui-elev-2);                                                                      /* (older name) */
+  --ui-press:inset 1px 2px 4px rgba(27,27,25,.16),inset 0 0 0 1px var(--ui-line);                  /* pressed buttons, sunk inputs */
+  --ui-hover:0 0 0 1px var(--ui-accent),0 0 12px var(--ui-glow);          /* soft accent glow: active and hovered */
+  --ui-bad-glow:0 0 0 1px var(--ui-pain),0 0 12px rgba(178,58,38,.28);    /* soft red glow: errors and bad states */
   --ui-focus:0 0 0 2px var(--ui-paper),0 0 0 4px var(--ui-accent);        /* keyboard focus ring */
   color-scheme:light;
 }
 .ppui[data-theme=dark]{
-  --ui-paper:#1B1B19;
-  --ui-card:#242421;
-  --ui-sunk:#131311;
-  --ui-ink:#EEEAE1;
-  --ui-muted:#ABA79B;
-  --ui-faint:#6F6C64;
-  --ui-line:rgba(238,234,225,.16);
-  --ui-line-strong:rgba(238,234,225,.38);
-  --ui-shadow:rgba(0,0,0,.45);
+  --ui-paper:#16191D;        /* deep slate-ink ground */
+  --ui-card:#1F242A;         /* deep slate tiles */
+  --ui-sunk:#111417;
+  --ui-ink:#EEEAE1;          /* paper tones for text and lines */
+  --ui-muted:#A9ADA7;
+  --ui-faint:#5F646B;
+  --ui-line:rgba(238,234,225,.15);
+  --ui-line-strong:rgba(238,234,225,.34);
+  --ui-shadow:rgba(0,0,0,.5);
+  /* slate tiles with a slight inner depth, and soft dark shadows */
+  --ui-edge:inset 1px 1px 0 rgba(255,255,255,.05),inset -1px -2px 6px rgba(0,0,0,.28);
+  --ui-elev-1:var(--ui-edge),1px 1px 1px rgba(0,0,0,.35),2px 3px 6px rgba(0,0,0,.35);
+  --ui-elev-2:var(--ui-edge),1px 2px 2px rgba(0,0,0,.3),3px 6px 14px rgba(0,0,0,.4);
+  --ui-elev-3:var(--ui-edge),2px 4px 8px rgba(0,0,0,.4),6px 12px 26px rgba(0,0,0,.5);
+  --ui-press:inset 1px 2px 5px rgba(0,0,0,.5),inset 0 0 0 1px var(--ui-line);
+  --ui-bad-glow:0 0 0 1px var(--ui-pain),0 0 12px rgba(238,122,99,.3);
   --ui-accent:#5CCB89;
   --ui-accent-ink:#11140F;
   --ui-accent-soft:#2A3D2F;
