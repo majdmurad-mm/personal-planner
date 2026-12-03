@@ -2,7 +2,7 @@
 
 The owner connector (`/mcp`) used to list 146 tools. Claude voice calls stopped loading it, probably because voice mode
 skips large connectors. Tools that share a pattern are now **merged into one tool with a `kind`, `action`, `mode` or `view`**,
-and a separate **voice edition** (`/mcp-voice`) serves 20 small tools.
+and a separate **voice edition** (`/mcp-voice`) serves 21 small tools.
 
 Nothing was dropped. Each merged route checks the arguments against the old tool's own schema and then runs the old tool's code,
 so results, permissions, privacy (items kept from Claude stay hidden), archive-never-delete and activity-log entries are unchanged.
@@ -11,8 +11,8 @@ A field that belongs to another kind is refused with a message naming the allowe
 | | Tools | tools/list size |
 |---|---|---|
 | Owner connector before | 146 | 130,939 bytes (≈ 36.4k tokens) |
-| Owner connector now | **115** | about 140,000 bytes (≈ 39k tokens) |
-| Voice edition (`/mcp-voice`) | **20** | about 4,800 bytes (≈ 1.3k tokens) |
+| Owner connector now | **119** | about 147,000 bytes (≈ 41k tokens) |
+| Voice edition (`/mcp-voice`) | **21** | about 5,000 bytes (≈ 1.4k tokens) |
 | Agent connector (agent token, unchanged) | 28 | 25,195 bytes |
 
 The size falls less than the count because every field the old tools took is still there. Most of the remaining weight sits in
@@ -155,7 +155,8 @@ Write tools take a name, not an id, and match it loosely. If nothing fits, they 
 | `body` (where, what, clear, recovering) | A quick body note: 'right knee, sore after squats'. Asks which side when unclear; clear or recovering updates it. |
 | `week` | How the week looks, in two short sentences: free hours left, the busiest day and the biggest block of time. |
 | `milestone` (title, when, kind) | Add a milestone to the life timeline. `when` is a date, a month (2014-09) or just a year. |
-| `character` | The six pillars in two sentences: the stats that exist, and which are still to come. |
+| `character` | The pillars in two sentences: the stats that exist, and which are still to come. |
+| `work` | Work in one or two sentences: deadlines this week, the next one, and work tasks due. |
 
 ### Add it in claude.ai as "Planner Voice"
 
@@ -330,3 +331,22 @@ Home uses the same file.
 - The old area text is never removed. Reading a row's pillar: its link first, else its area (`pillar_of()` in SQL,
   `PPPillars.of` in code).
 - The journal is the owner's: the instructions tell Claude never to write a note unless asked.
+
+## Work (Planner V2 step 4)
+
+Migrations `supabase/migrations/20261205*`. Work is the seventh pillar (order 4, orange). Career rows moved from Time
+to Work; Time keeps hours and admin. Shared code: `supabase/functions/_shared/work.js` (PPWork), used by the Work page.
+
+- `get_work`: both sides (Google, ArdForm Geo) with active projects (status, next deadline, open tasks), next deadlines
+  and tasks due this week; ArdForm Geo also has linked income and open invoices. Plus hours on work this week (from
+  Time) and the deadlines of the next 14 days. What each side is comes from the owner's goals, not from code.
+- `get_project` (project id or title): the standard template: header, info bar, and the tabs in short (overview,
+  tasks, linked emails with the mail sync state, documents, notes).
+- `project` (action add | edit | archive): title, side, status (active, waiting, paused, done), start_date, end_date,
+  due, client, aim, summary, key_links, info_fields, second_pillars, goal. `create_project` and `edit_project` accept
+  the same template fields.
+- `link_to_project` (kind, item, project, unlink): email, document, note, task, event, transaction or invoice, through
+  the shared `links` table. A task without a project becomes that project's task. Unlinking archives the link.
+- Google rule: titles, dates and status only. Transactions and invoices can't be linked to a Google project, its info
+  bar never offers money, and `project_stats` returns no amounts for it.
+- The journal is never changed: a note is only linked.

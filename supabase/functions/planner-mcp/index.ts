@@ -34,7 +34,8 @@ import "../_shared/freetime.js"; // sets globalThis.PPFree: the same free-time f
 import "../_shared/fin.js"; // sets globalThis.PPFin: finance by bank and account (the Finance page uses the same code)
 import "../_shared/day.js"; // sets globalThis.PPDay: one day built from the planner's tables (the Day page uses the same code)
 import "../_shared/time.js"; // sets globalThis.PPTime: hours per area, free hours and the life timeline (the Time page uses the same code)
-import "../_shared/pillars.js"; // sets globalThis.PPPillars: the six pillars, the area → pillar reading and the stat contract (Home uses the same code)
+import "../_shared/pillars.js"; // sets globalThis.PPPillars: the pillars, the area → pillar reading and the stat contract (Home uses the same code)
+import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
 
 // ---- Secrets / environment -------------------------------------------------
@@ -310,6 +311,29 @@ const FOLD = new Set([
 const LEGACY: Record<string, any> = {};   // folded owner tools, by old name
 // deno-lint-ignore no-explicit-any
 const ALL_DEFS: Record<string, any> = {}; // every tool, by name (the voice tools reuse them)
+// ---- Work project fields (Planner V2 step 4): the standard project template's fields, accepted by create_project,
+// edit_project and project. Defined here because tool() below extends those tools' schemas with them.
+const PROJECT_EXTRA = {
+  side: z.enum(["google", "ardform"]).nullable().optional().describe("which side of Work: google or ardform (null: not Work)"),
+  status: z.enum(["active", "waiting", "paused", "done"]).optional(),
+  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").nullable().optional(), end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").nullable().optional(),
+  client: z.string().max(120).nullable().optional().describe("client or partner"),
+  aim: z.string().max(600).nullable().optional().describe("the project's goal, in a sentence"),
+  summary: z.string().max(1500).nullable().optional().describe("short description"),
+  key_links: z.array(z.object({ label: z.string().max(80).optional(), url: z.string().url().max(500) })).max(20).optional(),
+  info_fields: z.array(z.enum(["status", "client", "hours", "money", "progress"])).max(5).optional().describe("which small fields the project's info bar shows (money is never shown for Google work)"),
+};
+// Clean the template fields of a project before they are written. Returns the patch and notes for the caller.
+// deno-lint-ignore no-explicit-any
+function projectPatch(a: any, side: string | null): { p: Record<string, unknown>; notes: string[] } {
+  const p: Record<string, unknown> = {}, notes: string[] = [];
+  for (const k of ["side", "status", "start_date", "end_date", "client", "aim", "summary", "key_links", "info_fields"]) if (a[k] !== undefined) p[k] = a[k];
+  const s = p.side !== undefined ? p.side : side;
+  if (Array.isArray(p.info_fields) && s === "google" && (p.info_fields as string[]).includes("money")) { p.info_fields = (p.info_fields as string[]).filter((x) => x !== "money"); notes.push("money is not shown for Google work, so it was left out of the info bar"); }
+  if (s === "google" && (a.client || a.aim || a.summary) && /\b(confidential|internal only|do not share)\b/i.test([a.client, a.aim, a.summary].join(" "))) notes.push("reminder: keep internal Google content out of the planner");
+  return { p, notes };
+}
+
 // ---- Pillars (Planner V2): goals, projects, tasks, events and notes carry a pillar link next to the old area text.
 // The create and edit tools below accept pillar and second_pillars; an old area name still works and the link
 // follows it. The tool itself is unchanged: the link is written after it has saved.
@@ -318,7 +342,7 @@ const PPPillars: any = (globalThis as any).PPPillars;
 const PILLAR_TOOLS: Record<string, string> = { create_goal: "goals", edit_goal: "goals", create_project: "projects", edit_project: "projects", create_action: "actions", edit_action: "actions",
   create_event: "events", edit_event: "events", save_note: "journal", edit_note: "journal", create_item: "item", edit_item: "item" };
 const PILLAR_FIELDS = {
-  pillar: z.string().max(20).optional().describe("health, money, time, people, spirit or skills (an old area name works too)"),
+  pillar: z.string().max(20).optional().describe("health, money, time, work, people, spirit or skills (an old area name works too)"),
   second_pillars: z.array(z.string().max(20)).max(5).optional().describe("other pillars this also feeds"),
 };
 // deno-lint-ignore no-explicit-any
@@ -326,19 +350,23 @@ function pillarWrap(name: string, inner: (args: any, ctx: any) => any, needArea 
   // deno-lint-ignore no-explicit-any
   return async (args: any, ctx: any) => {
     const P = PPPillars; let pillar: string | undefined, seconds: string[] | undefined, table = PILLAR_TOOLS[name];
+    // deno-lint-ignore no-explicit-any
+    const extra: Record<string, any> = {};
     if (args && typeof args === "object") {
-      if (args.pillar !== undefined && args.pillar !== null) { pillar = P.parse(args.pillar); if (!pillar) return fail("unknown pillar \"" + args.pillar + "\"; use health, money, time, people, spirit or skills"); }
-      if (Array.isArray(args.second_pillars)) { seconds = args.second_pillars.map((x: string) => P.parse(x)); if ((seconds as (string | null)[]).some((x) => !x)) return fail("unknown pillar in second_pillars; use health, money, time, people, spirit or skills"); }
+      if (args.pillar !== undefined && args.pillar !== null) { pillar = P.parse(args.pillar); if (!pillar) return fail("unknown pillar \"" + args.pillar + "\"; use health, money, time, work, people, spirit or skills"); }
+      if (Array.isArray(args.second_pillars)) { seconds = args.second_pillars.map((x: string) => P.parse(x)); if ((seconds as (string | null)[]).some((x) => !x)) return fail("unknown pillar in second_pillars; use health, money, time, work, people, spirit or skills"); }
       args = { ...args }; delete args.pillar; delete args.second_pillars;
+      if (table === "projects") { for (const k of Object.keys(PROJECT_EXTRA)) if (args[k] !== undefined) { extra[k] = args[k]; delete args[k]; } }
       const area = typeof args.area === "string" ? args.area : Array.isArray(args.areas) && args.areas.length ? args.areas[0] : undefined;
       if (pillar === undefined && area) pillar = P.fromArea(area) || undefined;                                   // the link follows the area
       else if (pillar && area === undefined && /^create_/.test(name)) args.area = P.areaFor(pillar);              // and a new row keeps an area text too
       if (needArea && args.area === undefined) return fail("give a pillar (health, money, time, people, spirit, skills) or an area");
     }
     // an edit that only changes the pillar link: nothing for the tool itself to do
-    const onlyLink = /^edit_/.test(name) && (pillar !== undefined || seconds !== undefined) && args && Object.keys(args).filter((k) => k !== "id" && args[k] !== undefined).length === 0;
+    const hasExtra = Object.keys(extra).length > 0;
+    const onlyLink = /^edit_/.test(name) && (pillar !== undefined || seconds !== undefined || hasExtra) && args && Object.keys(args).filter((k) => k !== "id" && args[k] !== undefined).length === 0;
     const res = onlyLink ? ok({ ok: true, id: args.id }) : await inner(args, ctx);
-    if (pillar === undefined && seconds === undefined) return res;
+    if (pillar === undefined && seconds === undefined && !hasExtra) return res;
     // deno-lint-ignore no-explicit-any
     let out: any; try { out = JSON.parse(res.content[0].text); } catch { return res; }
     if (!out || out.error) return res;
@@ -346,9 +374,10 @@ function pillarWrap(name: string, inner: (args: any, ctx: any) => any, needArea 
     if (!id) return res;
     if (table === "item") { if (out.item && out.item.kind) table = out.item.kind === "event" ? "events" : "actions"; else { const f = await itemFind(String(id)); if (!f) return onlyLink ? fail("no item with that id") : res; table = f.table; } }
     const p: Record<string, unknown> = {}; if (pillar !== undefined) p.pillar = pillar; if (seconds !== undefined) p.second_pillars = Array.from(new Set(seconds.filter((x) => x !== pillar)));
+    if (hasExtra) { const cur = (await db.from("projects").select("side,goal_id").eq("id", id).maybeSingle()).data || {}; const gl = cur.goal_id ? (await db.from("goals").select("side").eq("id", cur.goal_id).maybeSingle()).data : null; const pp = projectPatch(extra, cur.side || (gl && gl.side) || null); Object.assign(p, pp.p); if (pp.notes.length) out.notes = pp.notes; if (p.side && pillar === undefined) p.pillar = "work"; }
     const up = await db.from(table).update(p).eq("id", id).eq("user_id", OWNER).select("id");
     if (onlyLink && !up.error && !(up.data || []).length) return fail("nothing found with that id");
-    if (up.error) out.pillar_note = "saved, but the pillar link was not written: " + up.error.message; else { if (pillar !== undefined) out.pillar = pillar; if (seconds !== undefined) out.second_pillars = p.second_pillars; }
+    if (up.error) out.pillar_note = "saved, but the pillar link or project fields were not written: " + up.error.message; else { if (p.pillar !== undefined) out.pillar = p.pillar; if (seconds !== undefined) out.second_pillars = p.second_pillars; if (hasExtra) out.project_fields = Object.keys(extra); }
     return ok(out);
   };
 }
@@ -358,7 +387,8 @@ function tool(name: string, def: any, audience?: Audience) {
   if (PILLAR_TOOLS[name] && def.handler && def.inputSchema && typeof def.inputSchema.extend === "function") {
     // a required area becomes optional: a pillar alone is enough, and the wrapper refuses a call with neither
     const shape = def.inputSchema.shape || {}, needArea = !!shape.area && typeof shape.area.isOptional === "function" && !shape.area.isOptional();
-    def = { ...def, inputSchema: def.inputSchema.extend(needArea ? { ...PILLAR_FIELDS, area: shape.area.optional() } : PILLAR_FIELDS), handler: pillarWrap(name, def.handler, needArea) };
+    const fields = PILLAR_TOOLS[name] === "projects" ? { ...PILLAR_FIELDS, ...PROJECT_EXTRA } : PILLAR_FIELDS;
+    def = { ...def, inputSchema: def.inputSchema.extend(needArea ? { ...fields, area: shape.area.optional() } : fields), handler: pillarWrap(name, def.handler, needArea) };
   }
   const inner = def.handler;
   // deno-lint-ignore no-explicit-any
@@ -6220,6 +6250,174 @@ async function mirrorHealthMilestone(row: any) {
   } catch (_e) { /* the timeline copy is best effort; the Health counter is already saved */ }
 }
 
+// ============================ WORK V2: SIDES, PROJECTS, LINKS ============================
+// Planner V2 step 4 (supabase/migrations/20261205*). The numbers come from PPWork (_shared/work.js), the same code
+// as the Work page. Google work: titles, dates and status only; never amounts, never internal content.
+// deno-lint-ignore no-explicit-any
+const PPWork: any = (globalThis as any).PPWork;
+const WORK_HINT = " (have the Work V2 migrations in supabase/migrations been run?)";
+const PROJECT_LINK_KINDS = ["email", "document", "note", "task", "transaction", "event", "invoice"] as const;
+const LINK_TABLE: Record<string, string> = { email: "comm_messages", document: "knowledge_items", note: "journal", task: "actions", transaction: "fin_transactions", event: "events", invoice: "fin_invoices" };
+// deno-lint-ignore no-explicit-any
+async function workRaw(withHours = true): Promise<any> {
+  // deno-lint-ignore no-explicit-any
+  const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
+  const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
+  const [projects, goals, actions, events, stats, links, milestones, invoices, accounts] = await Promise.all([
+    rows(own("projects", "*").is("archived_at", null)), rows(own("goals", "id,title,category,pillar,side,archived_at")),
+    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md").is("archived_at", null)),
+    rows(own("events", "id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
+    rows(own("project_stats", "*")), rows(own("links", "id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
+    rows(own("milestones", "id,title,date,year,month,sort_date,project_id,archived_at").not("project_id", "is", null).is("archived_at", null)),
+    rows(own("fin_invoices", "id,project_id,title,client,due_on,due_precision,amount,status,archived_at").is("archived_at", null)),
+    rows(own("comm_accounts", "id,provider,label,status,last_error,last_sync_at,archived_at")),
+  ]);
+  // deno-lint-ignore no-explicit-any
+  const ids = (k: string) => links.filter((l: any) => l.to_kind === k).map((l: any) => l.to_id);
+  const [messages, documents, notes] = await Promise.all([
+    ids("email").length ? rows(own("comm_messages", "id,thread_key,thread_title,subject,from_name,from_addr,direction,sent_at,has_attachments").in("id", ids("email").slice(0, 300))) : Promise.resolve([]),
+    ids("document").length ? rows(own("knowledge_items", "id,title,type,source,provider,web_url,created_at,remote_modified_at,archived_at").in("id", ids("document").slice(0, 300))) : Promise.resolve([]),
+    rows(own("journal", "id,title,text,date,note_type,linked_objects,archived_at").is("archived_at", null)),
+  ]);
+  const today = berlinToday();
+  // deno-lint-ignore no-explicit-any
+  let hoursWeek: any = null;
+  if (withHours) {
+    try {
+      const raw = await timeRaw(), T = PPTime, mon = T.monday(raw.today), h = T.hoursByArea(raw, mon, T.add(mon, 6));
+      // deno-lint-ignore no-explicit-any
+      const a = h.areas.find((x: any) => x.area === "Career");
+      hoursWeek = { done: a ? a.hours : 0, planned: a ? a.planned_hours : 0, default_hours: a ? a.default_hours : 0 };
+    } catch (_e) { hoursWeek = null; }
+  }
+  // deno-lint-ignore no-explicit-any
+  const noteIds = ids("note"), linkedNotes = notes.filter((n: any) => noteIds.includes(n.id) || (Array.isArray(n.linked_objects) && n.linked_objects.some((o: any) => o && o.kind === "project")));
+  return { today, projects, goals, actions, events, stats, links, milestones, invoices, accounts, messages, documents, notes: linkedNotes, hoursWeek };
+}
+// A project by id or title (exact first, then the only one that contains the words).
+// deno-lint-ignore no-explicit-any
+async function projectFind(key: string | undefined): Promise<{ row?: any; error?: string }> {
+  if (!key) return { error: "say which project: its id or its title" };
+  const all = (await owned("projects").is("archived_at", null)).data || [];
+  // deno-lint-ignore no-explicit-any
+  const byId = all.filter((r: any) => r.id === key); if (byId.length) return { row: byId[0] };
+  const k = key.trim().toLowerCase();
+  // deno-lint-ignore no-explicit-any
+  let hit = all.filter((r: any) => String(r.title || "").toLowerCase() === k);
+  // deno-lint-ignore no-explicit-any
+  if (!hit.length) hit = all.filter((r: any) => String(r.title || "").toLowerCase().includes(k));
+  if (!hit.length) return { error: "no project called \"" + key + "\"" };
+  // deno-lint-ignore no-explicit-any
+  if (hit.length > 1) return { error: "more than one project matches \"" + key + "\": " + hit.slice(0, 6).map((r: any) => r.title).join(", ") + ". Use the full title or the id." };
+  return { row: hit[0] };
+}
+// deno-lint-ignore no-explicit-any
+function workSide(p: any, goals: any[]): string | null { if (p.side) return p.side; const g = goals.find((x) => x.id === p.goal_id); return g && g.side ? g.side : null; }
+
+tool("get_work", {
+  description: "Work in one call: both sides (Google and ArdForm Geo) with their active projects (status, next deadline, open tasks), the next deadlines in date order and tasks due this week; for ArdForm Geo also linked income and open invoices. Plus hours on work this week (from Time) and the deadlines of the next 14 days.",
+  inputSchema: z.object({}),
+  handler: async () => {
+    const raw = await workRaw();
+    if (!raw.projects.length && !raw.goals.length) return fail("no projects found" + WORK_HINT);
+    return ok(PPWork.overview(raw, raw.today, raw.hoursWeek));
+  },
+});
+tool("get_project", {
+  description: "One project in the standard template: header (side, status, dates, client, second pillars), info bar, and the tabs in short: overview (goal, description, milestones, key links), tasks (open, waiting, done; events), linked emails (with the mail sync state), documents and notes. Google projects never carry amounts.",
+  inputSchema: z.object({ project: z.string().max(200).describe("id or title") }),
+  handler: async (a: { project: string }) => {
+    const f = await projectFind(a.project); if (f.error) return fail(f.error);
+    const raw = await workRaw(false), M = PPWork.project(raw, f.row.id, raw.today);
+    if (!M) return fail("that project could not be read");
+    // deno-lint-ignore no-explicit-any
+    return ok({ ...M, tasks: { open: M.tasks.open, waiting: M.tasks.waiting, done_count: M.tasks.done.length, done_recent: M.tasks.done.slice(0, 5), events: M.tasks.events } });
+  },
+});
+tool("project", {
+  description: "Add, edit or archive a project with the standard template fields: title, side (google or ardform for Work), status (active, waiting, paused, done), start_date, end_date, due, client, aim, summary, key_links, info_fields, second_pillars, goal. Google work: titles, dates and status only, no internal content and no amounts.",
+  inputSchema: z.object({
+    action: z.enum(["add", "edit", "archive"]), project: z.string().max(200).optional().describe("for edit and archive: id or title"),
+    title: z.string().min(1).max(160).optional(), due: DAY.nullable().optional(), goal: z.string().max(200).optional().describe("goal id or title to file it under"),
+    pillar: z.string().max(20).optional(), second_pillars: z.array(z.string().max(20)).max(5).optional(), ...PROJECT_EXTRA,
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const goals = ((await owned("goals")).data || []) as any[];
+    // deno-lint-ignore no-explicit-any
+    let goal: any = null;
+    if (a.goal) { goal = goals.find((g) => g.id === a.goal) || goals.filter((g) => !g.archived_at && String(g.title).toLowerCase().includes(String(a.goal).toLowerCase()))[0]; if (!goal) return fail("no goal called \"" + a.goal + "\""); }
+    let pillar: string | null | undefined = a.pillar !== undefined ? PPPillars.parse(a.pillar) : undefined;
+    if (a.pillar !== undefined && !pillar) return fail("unknown pillar; use health, money, time, work, people, spirit or skills");
+    const seconds = Array.isArray(a.second_pillars) ? a.second_pillars.map((x: string) => PPPillars.parse(x)) : undefined;
+    if (seconds && seconds.some((x: string | null) => !x)) return fail("unknown pillar in second_pillars");
+    if (a.action === "add") {
+      if (!a.title) return fail("a new project needs a title");
+      if (!goal && a.side) goal = goals.find((g) => g.side === a.side && !g.archived_at) || null;
+      if (!pillar && (a.side || (goal && goal.pillar === "work"))) pillar = "work";
+      const dup = ((await owned("projects").is("archived_at", null).eq("title", a.title)).data || [])[0];
+      if (dup) return ok({ ok: true, result: "already there", id: dup.id, title: dup.title });
+      const { p, notes } = projectPatch(a, a.side || (goal && goal.side) || null);
+      const row = { ...p, user_id: OWNER, title: a.title, priority: "P2", goal_id: goal ? goal.id : null, due: a.due ?? null, pillar: pillar || (goal ? goal.pillar : null), second_pillars: seconds || [],
+        categories: [PPPillars.areaFor(pillar || (goal && goal.pillar)) || (goal && goal.category) || "Career"].filter(Boolean),
+        info_fields: p.info_fields || ((p.side || (goal && goal.side)) === "ardform" ? ["status", "client", "hours", "money", "progress"] : (p.side || (goal && goal.side)) === "google" ? ["status", "client", "hours", "progress"] : []) };
+      if (!row.side && goal && goal.side) row.side = goal.side;
+      const ins = await db.from("projects").insert(row).select().single();
+      if (ins.error) return fail(ins.error.message + WORK_HINT);
+      return ok({ ok: true, result: "added", id: ins.data.id, title: ins.data.title, side: ins.data.side, status: ins.data.status, notes: notes.length ? notes : undefined });
+    }
+    const f = await projectFind(a.project); if (f.error) return fail(f.error);
+    if (a.action === "archive") {
+      const up = await db.from("projects").update({ archived_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
+      return ok({ ok: true, result: "archived", project: f.row.title });
+    }
+    const { p, notes } = projectPatch(a, workSide(f.row, goals));
+    if (a.title !== undefined) p.title = a.title; if (a.due !== undefined) p.due = a.due; if (goal) p.goal_id = goal.id;
+    if (pillar !== undefined) p.pillar = pillar; if (seconds !== undefined) p.second_pillars = seconds.filter((x: string) => x !== (pillar || f.row.pillar));
+    if (p.side && !f.row.pillar && pillar === undefined) p.pillar = "work";
+    if (p.side === "google" && !Array.isArray(p.info_fields) && Array.isArray(f.row.info_fields) && f.row.info_fields.includes("money")) p.info_fields = f.row.info_fields.filter((x: string) => x !== "money");
+    if (!Object.keys(p).length) return fail("nothing to change");
+    const end = p.end_date !== undefined ? p.end_date : f.row.end_date, start = p.start_date !== undefined ? p.start_date : f.row.start_date;
+    if (end && start && String(end) < String(start)) return fail("the end is before the start");
+    const up = await db.from("projects").update(p).eq("id", f.row.id).eq("user_id", OWNER).select().single();
+    if (up.error) return fail(up.error.message + WORK_HINT);
+    return ok({ ok: true, result: "changed", id: up.data.id, title: up.data.title, side: up.data.side, status: up.data.status, changed: Object.keys(p), notes: notes.length ? notes : undefined });
+  },
+});
+tool("link_to_project", {
+  description: "Link an email, document, note, task, event, transaction or invoice to a project (or unlink: true). A task without a project becomes the project's task in the Command Center; a task that already has one is linked as a second project. Transactions and invoices cannot be linked to Google work. The journal is never changed: a note is only linked.",
+  inputSchema: z.object({ kind: z.enum(PROJECT_LINK_KINDS), item: z.string().uuid().describe("the item's id"), project: z.string().max(200).describe("project id or title"), unlink: z.boolean().optional() }),
+  handler: async (a: { kind: string; item: string; project: string; unlink?: boolean }) => {
+    const f = await projectFind(a.project); if (f.error) return fail(f.error);
+    const goals = ((await owned("goals").select("id,side")).data || []) as any[], side = workSide(f.row, goals);
+    if (side === "google" && (a.kind === "transaction" || a.kind === "invoice") && !a.unlink) return fail("Google work carries no amounts: transactions and invoices are not linked to Google projects");
+    const table = LINK_TABLE[a.kind], it = await db.from(table).select("*").eq("id", a.item).eq("user_id", OWNER).maybeSingle();
+    if (!it.data) return fail("no " + a.kind + " with that id");
+    if (a.unlink) {
+      const live = await db.from("links").select("id").eq("user_id", OWNER).eq("from_kind", "project").eq("from_id", f.row.id).eq("to_kind", a.kind).eq("to_id", a.item).is("archived_at", null);
+      if (live.error) return fail(live.error.message + WORK_HINT);
+      const gone = (live.data || []).map((x: { id: string }) => x.id);
+      if (gone.length) { const up = await db.from("links").update({ archived_at: new Date().toISOString() }).in("id", gone).eq("user_id", OWNER); if (up.error) return fail(up.error.message); }
+      const up = { data: gone };
+      if (a.kind === "task" && it.data.parent_type === "project" && it.data.parent_id === f.row.id) return ok({ ok: true, result: "kept", note: "this task belongs to the project in the Command Center; move it there to take it out" });
+      return ok({ ok: true, result: (up.data || []).length ? "unlinked (archived)" : "was not linked", project: f.row.title });
+    }
+    if (a.kind === "task" && (it.data.parent_type === "none" || !it.data.parent_id)) {
+      const up = await db.from("actions").update({ parent_type: "project", parent_id: f.row.id }).eq("id", a.item).eq("user_id", OWNER);
+      if (up.error) return fail(up.error.message);
+      return ok({ ok: true, result: "now a task of the project", project: f.row.title, task: it.data.title });
+    }
+    if (a.kind === "task" && it.data.parent_type === "project" && it.data.parent_id === f.row.id) return ok({ ok: true, result: "already the project's task", project: f.row.title });
+    if (a.kind === "invoice" && !it.data.project_id) await db.from("fin_invoices").update({ project_id: f.row.id }).eq("id", a.item).eq("user_id", OWNER);
+    const have = await db.from("links").select("id").eq("user_id", OWNER).eq("from_kind", "project").eq("from_id", f.row.id).eq("to_kind", a.kind).eq("to_id", a.item).is("archived_at", null).limit(1);
+    if ((have.data || []).length) return ok({ ok: true, result: "already linked", project: f.row.title });
+    const ins = await db.from("links").insert({ user_id: OWNER, from_kind: "project", from_id: f.row.id, to_kind: a.kind, to_id: a.item, added_by: whoAmI() }).select("id").single();
+    if (ins.error && /duplicate|unique/i.test(ins.error.message)) return ok({ ok: true, result: "already linked", project: f.row.title });
+    if (ins.error) return fail(ins.error.message + WORK_HINT);
+    return ok({ ok: true, result: "linked", project: f.row.title, kind: a.kind, title: it.data.subject || it.data.title || null });
+  },
+});
+
 // ============================ PILLARS V2: THE CHARACTER ============================
 // Six pillars, one stat each (supabase/functions/_shared/pillars.js holds the contract). get_character gives all
 // six in one call; a pillar that is not built yet says "coming" and never carries an invented value.
@@ -6897,11 +7095,16 @@ vtool("milestone", "Add a milestone to the life timeline: what happened and when
   if (res.error) return "I couldn't add that milestone: " + res.error;
   return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + ", " + PPTime.sayDate(w.date, w.precision) + ".";
 });
-vtool("character", "The six pillars in two sentences: the stats that exist, and which are still to come.", z.object({}), async () => {
+vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due.", z.object({}), async () => {
+  const raw = await workRaw(false);
+  return PPWork.say(PPWork.overview(raw, raw.today, null));
+});
+vtool("character", "The pillars in two sentences: the stats that exist, and which are still to come.", z.object({}), async () => {
   return PPPillars.say(await characterNow());
 });
 const SERVER_INSTRUCTIONS = [
-  "The planner has six pillars, what the owner has: Health, Money, Time (which includes work and admin projects), People, Spirit and Skills. Each has one stat; get_character gives all six, and People, Spirit and Skills are still to come, so never state a value for them. Goals, projects, tasks, events and notes take a pillar (and second_pillars); the old area names still work.",
+  "The planner has seven pillars, what the owner has: Health, Money, Time (hours: past, present, future, free hours; admin projects), Work, People, Spirit and Skills. Each has one stat; get_character gives them all, and Work, People, Spirit and Skills are still to come, so never state a value for them. Goals, projects, tasks, events and notes take a pillar (and second_pillars); the old area names still work (Career is Work).",
+  "Work has two sides, Google and ArdForm Geo: get_work for both, get_project for one project, project to add or change one, link_to_project to link an email, document, note, task, event, transaction or invoice. Google work is titles, dates and status only: never copy internal employer documents, data or work email into the planner, and never attach amounts to Google projects (that is salary, already in Money).",
   "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
   "The journal is the owner's. Never write a note to it unless the owner asks for that note; your own observations go to agent memory (From Claude) or a day summary.",
   "The user's personal planner (one person, Europe/Berlin time).",
