@@ -367,3 +367,24 @@ skeleton and organs show through the muscles. The opacity sliders open at those 
 hide pins behind them (only layers above 60 % count as "in front"), so a pin on a bone under a muscle shows solid.
 The muscle-load colours show at half strength through the see-through muscles; raise the muscle slider to see them
 fully.
+
+# Decisions: Money redesign (new look, plus trust fixes)
+
+No amounts anywhere in this file, the commits or the tests: counts only, and made-up values in tests.
+
+## Step 1: the action buttons
+
+**The bug was real.** After a status click the page re-sorted the list by status, so the card you had clicked moved
+and your next click landed on a different card; and while one save was running, every other click was ignored (in
+the test, 15 quick clicks saved only 1).
+
+**Fix:** the order of the cards is fixed when the page loads and kept while you click (it re-sorts on the next load
+only; a newly added action goes to the end until then). A click changes its own card at once and is saved by the
+card's id. One card's saves run one after another, in click order, so the database always ends on your last click;
+the page keeps showing your last click until that card's saves are done and the fresh data agrees. Clicks on other
+cards are never blocked. *Other option:* lock all buttons while a save runs (simple, but it is the "my click did
+nothing" problem).
+
+**Test** (`_Memory/tests/moneyactions.js`): five clicks on each of the three cards in a row; after every click only
+that card changed and the order did not move; after the saves came back every card shows its last click; all 15
+clicks were saved by id. The same test on the earlier code fails.

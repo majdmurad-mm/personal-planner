@@ -36,6 +36,15 @@
     try { var t0 = localStorage.getItem("pp.money.tab"); if (!o.tab && t0 && TABS.some(function (t) { return t[0] === t0; })) S.tab = t0; } catch (e) { /* private window */ }
     root.innerHTML = '<link rel="stylesheet" href="' + (o.areasCss || "shared/areas.css") + '"><link rel="stylesheet" href="' + (o.css || "finance/money.css") + '"><div class="mn"></div><div class="tip" role="tooltip" hidden></div>';
     var mn = root.querySelector(".mn"), tip = root.querySelector(".tip"), ro = null;
+    /* My actions: the order is fixed when the page loads and kept while you click (re-sorted on the next load only);
+       a status click changes only its own card, at once, and stays until its own save comes back */
+    var actOrder = null, actPend = {};
+    function actionList() {
+      var acts = (S.raw.actions || []).filter(function (a) { return !a.archived_at; }).map(function (a) { return actPend[a.id] ? Object.assign({}, a, { status: actPend[a.id] }) : a; }), ord = { open: 0, waiting: 1, done: 2 };
+      if (!actOrder) actOrder = acts.slice().sort(function (a, b) { return (ord[a.status] - ord[b.status]) || ((a.rank == null ? 99 : a.rank) - (b.rank == null ? 99 : b.rank)) || String(a.title).localeCompare(b.title); }).map(function (a) { return a.id; });
+      acts.forEach(function (a) { if (actOrder.indexOf(a.id) < 0) actOrder.push(a.id); });   // a new action goes to the end until the next load
+      return actOrder.map(function (id) { return acts.filter(function (a) { return a.id === id; })[0]; }).filter(Boolean);
+    }
 
     /* ---------- derived data ---------- */
     function model() {
@@ -137,8 +146,7 @@
       h += '<section class="card" aria-label="Net worth over time"><header class="sh"><h2>Net worth over time</h2><p class="leg"><span><i class="k as"></i>What you own</span><span><i class="k de"></i>What you owe</span><span><i class="k nl"></i>Net worth</span>' + (parts.length ? '<span><i class="k nl part"></i>Not every account read</span>' : "") + (anySnap ? '<span><i class="k snap"></i>From the monthly snapshot</span>' : "") + '</p></header><div class="chartbox" data-chart="nw"></div>' +
         (parts.length ? '<p class="quiet">On ' + parts.length + (parts.length === 1 ? " date" : " dates") + " not every account had a reading yet (dashed): net worth there leaves out what was not read, so it is not comparable with complete dates. Hover a date to see how many accounts are missing.</p>" : "") +
         (anySnap ? '<p class="quiet">Lighter bars come from the monthly snapshot, before balances were read from the banks.</p>' : "") + "</section>";
-      var acts = (S.raw.actions || []).filter(function (a) { return !a.archived_at; }), ord = { open: 0, waiting: 1, done: 2 };
-      acts.sort(function (a, b) { return (ord[a.status] - ord[b.status]) || ((a.rank == null ? 99 : a.rank) - (b.rank == null ? 99 : b.rank)) || String(a.title).localeCompare(b.title); });
+      var acts = actionList();
       h += '<section class="card" aria-label="Actions"><header class="sh"><h2>My actions</h2><p class="quiet">' + acts.filter(function (a) { return a.status !== "done"; }).length + " open or waiting</p></header>" +
         (acts.length ? '<ul class="acts">' + acts.map(function (a) {
           return '<li class="' + a.status + '"><span class="at">' + esc(a.title) + (a.note ? "<small>" + esc(a.note) + "</small>" : "") + '</span><span class="seg" role="group" aria-label="Status of ' + esc(a.title) + '">' + ["open", "waiting", "done"].map(function (st) { return '<button type="button" data-action-id="' + esc(a.id) + '" data-status="' + st + '" aria-pressed="' + (a.status === st) + '">' + st[0].toUpperCase() + st.slice(1) + "</button>"; }).join("") + "</span></li>";
@@ -293,17 +301,33 @@
     function run(p, msg) { S.busy = true; return Promise.resolve(p).then(function (d) { if (d) S.raw = d; S.msg = msg || ""; }, function (e) { S.msg = "That could not be saved. Check your connection and try again."; if (window.console) console.warn(e); }).then(function () { S.busy = false; draw(); }); }
     function showTip(el) { var t = el.getAttribute("data-tip"); if (!t) return; tip.textContent = t; tip.hidden = false; var r = el.getBoundingClientRect(), hr = host.getBoundingClientRect(); var x = r.left + r.width / 2 - hr.left, y = r.top - hr.top; tip.style.left = Math.max(8, Math.min(hr.width - 8 - tip.offsetWidth, x - tip.offsetWidth / 2)) + "px"; tip.style.top = Math.max(4, y - tip.offsetHeight - 8) + "px"; }
     function hideTip() { tip.hidden = true; }
+    /* one card's status: shown at once and saved by its id. One card's saves run one after another, in click order, so the
+       database ends on the last click; the page shows the last click until that card's saves are done and agree. */
+    var actChain = {}, actQueued = {};
+    function setAction(id, status, keyboard) {
+      actPend[id] = status; actQueued[id] = (actQueued[id] || 0) + 1;
+      draw(); if (keyboard) { var b = root.querySelector('[data-action-id="' + id + '"][data-status="' + status + '"]'); if (b) b.focus(); }
+      actChain[id] = (actChain[id] || Promise.resolve()).then(function () { return o.onAction ? o.onAction({ id: id, status: status }) : null; }).then(function (d) {
+        if (d) S.raw = d; S.msg = "Marked " + status + ".";
+      }, function (er) { S.msg = "That could not be saved. Check your connection and try again."; if (window.console) console.warn(er); }).then(function () {
+        actQueued[id]--;
+        if (!actQueued[id]) { var now = (S.raw.actions || []).filter(function (a) { return a.id === id; })[0]; if (!now || now.status === actPend[id]) delete actPend[id]; }
+        var f = root.activeElement && root.activeElement.dataset ? root.activeElement.dataset : null; draw();
+        if (f && f.actionId) { var b2 = root.querySelector('[data-action-id="' + f.actionId + '"][data-status="' + f.status + '"]'); if (b2) b2.focus(); }
+      });
+    }
     mn.addEventListener("pointerover", function (e) { var t = e.target.closest && e.target.closest("[data-tip]"); if (t) showTip(t); });
     mn.addEventListener("pointerout", function (e) { if (e.target.closest && e.target.closest("[data-tip]")) hideTip(); });
     mn.addEventListener("focusin", function (e) { if (e.target.getAttribute && e.target.getAttribute("data-tip")) showTip(e.target); });
     mn.addEventListener("focusout", hideTip);
     mn.addEventListener("click", function (e) {
-      var t = e.target.closest && e.target.closest("[data-tab],[data-acc],[data-act],[data-month],[data-action-id],[data-mine],[data-mine-all]"); if (!t || S.busy) return; var d = t.dataset;
+      var t = e.target.closest && e.target.closest("[data-tab],[data-acc],[data-act],[data-month],[data-action-id],[data-mine],[data-mine-all]"); if (!t) return; var d = t.dataset;
+      if (d.actionId) { setAction(d.actionId, d.status, e.detail === 0); return; }
+      if (S.busy) return;
       if (d.tab) { S.tab = d.tab; S.msg = ""; try { localStorage.setItem("pp.money.tab", d.tab); } catch (x) { /* ignore */ } draw(); var b = root.querySelector('[data-tab="' + d.tab + '"]'); if (b && e.detail === 0) b.focus(); }
       else if (d.acc) { S.open = S.open === d.acc ? null : d.acc; draw(); var a = root.querySelector('[data-acc="' + d.acc + '"]'); if (a && e.detail === 0) a.focus(); }
       else if (d.month) { S.month = d.month; draw(); var m = root.querySelector('[data-month="' + d.month + '"]'); if (m && e.detail === 0) m.focus(); }
       else if (d.act === "history") { if (o.onHistory) o.onHistory(); }
-      else if (d.actionId) run(o.onAction ? o.onAction({ id: d.actionId, status: d.status }) : null, "Marked " + d.status + ".");
       else if (d.mine) run(o.onFullyMine ? o.onFullyMine({ ids: [d.mine], value: d.val === "1" }) : null, "Saved.");
       else if (d.mineAll) run(o.onFullyMine ? o.onFullyMine({ ids: d.mineAll.split(","), value: true }) : null, "Marked as fully mine.");
     });
