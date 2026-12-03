@@ -728,3 +728,120 @@ The connector test `work7` passes too (icon, colour, waiting).
 
 **On your real data:** I added a test goal ("Test goal (temporary…)"). The map made room for it as a fourth branch
 in the next palette colour, with 0 overlapping nodes. I archived it right after. It is in the trash, not deleted.
+
+# Decisions: visual depth pass (shadows, 3D effect, luminosity)
+
+Looks only: no layout, content or behaviour was changed on purpose. The small side effects are listed at the end.
+
+## Step 1: what the reference does, and the tokens
+
+**Effects reproduced from the reference:**
+- raised slabs with a light top edge, a darker bottom edge and two shadows (a short key-light one and a wide ambient
+  one);
+- sunken wells for inputs, toggle and tab tracks and pressed buttons;
+- lit accent fills with a halo for the primary button, the active tab, the "On" toggle and selected chips;
+- softly glowing outline icons;
+- thin engraved frames with a small label on a notch;
+- a barely visible top-to-bottom falloff on surfaces.
+
+**Tokens** (in `shared/ui/tokens.css`, both themes):
+- **Elevation:** `--elev-0…3`, `--elev-list` (a lighter raise for long lists and big grids) and `--inset`.
+- **Surfaces:** `--surface-0` (the solid page ground), `--surface-1`, `--surface-2` and `--surface-well`.
+- **Light on surfaces:** `--sheen` (the 2–3 % falloff), `--lit` and `--lit-edge` (lit fills).
+- **Glow:** `--glow`, `--glow-soft`, `--glow-alert`, `--icon-glow`, `--icon-glow-strong`, `--text-glow`.
+- **Frames and motion:** `--frame`, `--frame-line`, `--depth-ms` (140 ms).
+
+The older names (`--ui-elev-*`, `--ui-press`, `--ui-hover`, `--ui-focus`) now point at these, so every page that
+already used them picked up the depth without edits.
+
+- **Glow colour:** glows follow `--glow-c`, which is the page accent by default. An element with its own colour (a
+  Work goal, a Home pillar tile, a sidebar link) gets the class `pp-glowc`, and the recipes are worked out again from
+  its `--g` / `--c` / `--ci`. *Other option:* one fixed glow per page. Rejected, because Work's goals and Home's
+  pillars each need their own.
+- **Lit fills darken toward the edges instead of brightening the middle,** so text on a fill never loses contrast.
+- **Light mode:** raised surfaces went from near-ground beige to near-white (#FAF8F3 / #FEFDFB), and glows use lower
+  alpha.
+- **Dark mode:** raised slabs are lighter slate (#222830 / #2A313A) with deeper shadows.
+- **Reduced transparency** turns glows into solid outlines and removes the sheen. **Reduced motion** sets the
+  transition to 0 and removes the 1 px hover lift.
+
+## Step 2: components
+
+Everything in `shared/ui/components.css`:
+- **Buttons:** raised; hover lifts one level and 1 px; pressed is inset; disabled is flat and dashed. Primary and
+  pressed buttons are lit with a halo.
+- **Tabs and segments:** a well as the track, with a lit pill for the current one.
+- **Chips, stat tiles, cards, door cards:** raised. Door cards are level 2, with an engraved icon frame, a glowing
+  icon, and a lit fill with a halo on hover or focus.
+- **Inputs:** wells with a glow ring on focus.
+- **Checkboxes and radios:** small wells, lit when on.
+- **New `pp-toggle`, `pp-seg`, `pp-row`, `pp-pop`:** added for later pages.
+- **Frames:** engraved. **Status badges:** small raised circles glowing in their colour.
+
+## Steps 3–7: pages
+
+- **Sidebar:** it now carries the tokens.
+  - An engraved panel on the solid ground.
+  - The active page is a raised pill with its pillar's glow.
+  - Icon squares are small raised tiles with glowing outline icons.
+  - The date is in the mono display face. The planner's head now loads the shared fonts and tokens.
+- **Home, and the plain pages that share its code (Spirit, Skills, Numbers, Settings):**
+  - Raised pillar tiles with glowing icons; "coming" tiles stay flat and dashed.
+  - Mono headings.
+  - "Today, from Things" is an engraved frame with raised rows.
+- **Health:**
+  - Segment tracks and the layer chips sit in wells; note rows are raised; frames are engraved.
+  - **3D body:** a stronger rim light from behind and above (plus a second, weaker one), a darker contact shadow,
+    and load colours that give off a little of their own light, more toward "high".
+- **Money:**
+  - The hero is a lit yellow slab with a halo. Its bars are capsules with a top highlight; snapshot bars keep their
+    hatching in the same shape. "INCOMPLETE" is an engraved badge.
+  - Status buttons sit in a well with a lit current one.
+  - Loan bars are wells with a lit fill; category circles and capsule bars have a soft shadow.
+- **Time:**
+  - **Life map (canvas):** lanes are faint engraved channels; lines have a short shadow and a 1 px highlight;
+    stations are raised discs; turning points have a luminous halo; label tags are raised; Today is a lit line.
+  - The assumed-hours notice is an engraved amber frame.
+  - **Year:** layer buttons sit in a well, and day cells have a light raise (the lighter level, because there are
+    365 of them).
+  - **Week:** cards and counters are raised, and ring gauges are lit.
+- **Work:**
+  - The canvas is an engraved surface with the dot grid.
+  - Goal nodes are level 2 with glowing badges; project nodes are level 1 with lit status rings.
+  - Cards are raised slabs whose coloured top edge glows; a dragged card is level 3.
+  - Lines are soft and glow on a hovered branch. The tray is a well.
+  - On the project page, the tabs sit in a well.
+
+## Step 8: People and Spirit
+
+- **Spirit** uses Home's page code, so it took the same treatment.
+- **People** hasn't been redesigned yet and doesn't use the shared tokens, so I left it as it is. It will inherit all
+  of this when its redesign loads the tokens. *Other option:* restyle the old People page now. Rejected, because it
+  would be redone anyway.
+
+## Step 9: checks
+
+- **Page test suites** (Health, Money, the action buttons, Time, Work) all pass after the pass. That covers 1280×720,
+  1570×585 and phone width, light and dark, keyboard, and no console errors.
+- **`_Memory/tests/depth9test.js`**, 13 checks passing:
+  - every token defined in both themes, and the page ground solid;
+  - raised, sunk, lit and engraved states present;
+  - the keyboard focus glow ring;
+  - reduced motion and reduced transparency;
+  - the Life map at about 8 ms a frame while panning and zooming.
+- **Before/after images:** `_Memory/tests/shots/depth/compare/` (git-ignored).
+
+## Side effects, and things I didn't do
+
+- **The Health "no gradients" check was relaxed.** The Health redesign brief said no gradients; this brief asks for a
+  few-percent light falloff. The check now allows gradients made only of white or ink overlays (the sheen and the lit
+  fill) and still forbids colour gradients, glass and blur.
+- **Small size changes:**
+  - a well's track adds 3 px around segmented controls;
+  - Home's title is smaller, because the mono display face replaced the large serif;
+  - the sidebar date is smaller for the same reason.
+- **Present** still embeds the Command Center's Today in its own look. It is shared with the Command Center page, so
+  restyling it belongs to that page's redesign.
+- **Older pages** not yet in the new look (People, Things, My words, Others' words, Knowledge, Day) are unchanged.
+- **Token names:** the older `shared/areas.css` also defines `--elev-1` for the old pages. Inside the new look ours
+  win, and the old pages keep theirs.
