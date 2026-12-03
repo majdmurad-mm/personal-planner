@@ -11,7 +11,7 @@ A field that belongs to another kind is refused with a message naming the allowe
 | | Tools | tools/list size |
 |---|---|---|
 | Owner connector before | 146 | 130,939 bytes (≈ 36.4k tokens) |
-| Owner connector now | **103** | about 114,900 bytes (≈ 32k tokens) |
+| Owner connector now | **107** | about 118,500 bytes (≈ 33k tokens) |
 | Voice edition (`/mcp-voice`) | **17** | about 4,000 bytes (≈ 1.1k tokens) |
 | Agent connector (agent token, unchanged) | 28 | 25,195 bytes |
 
@@ -122,7 +122,7 @@ The agent connector still serves its tools under their old names, so the Agent P
 - `memory_read`: get, search, overview, topics
 - `place`: create, edit
 - `scenario`: create, edit
-- `get_finance`: summary, snapshot
+- `get_finance`: net_worth, spending, loans, investments, accounts, freshness, summary, snapshot
 - `comm_status`: sources, whatsapp
 
 ## Tools that stayed as they were (74)
@@ -240,7 +240,14 @@ what it read. No bank API, no stored login, read-only; nothing is clicked that m
 - Only the last 4 IBAN characters are ever stored; IBANs and card numbers inside a counterparty or purpose are cut to their last 4.
 - A shared account counts with "my share" (50% by default) in net worth. Loans, the credit card and a Bauspar contract in its loan phase are
   debts; "Reach Net 0" follows the real loan balances (not the credit card) once accounts exist.
-- Voice: `money` says net worth, cash against the floor, loan debt and which banks need a fresh read.
+- Money V2 tools: `get_money_stat` (net worth, change since last month, cash against the floor, debt, last updated);
+  `get_finance` views `net_worth` (own, owe and net per date, incomplete and snapshot-only dates marked), `spending` (by month, fixed
+  and flexible against the average, subscriptions, how many to check), `loans` (sorted by rate, payoff date, interest still to pay;
+  `payoffDate` gives an early-payoff estimate) and `investments` (value, put in, earned, Sparplan, holdings); `finance_to_check` and
+  `categorise` (with `make_rule`); `update_balance`.
+- Every `push_finance` and snapshot import is logged in `fin_imports` with rows added, skipped and to check, what it covered, and the
+  known accounts or months it missed (reported, never filled in).
+- Voice: `money` says net worth, cash against the floor and debt in one or two sentences.
 - The model is `supabase/functions/_shared/fin.js`, shared with the Finance page. Tables: `fin_accounts`, `fin_balances`, `fin_transactions`,
   `fin_rules`, `fin_settings`, `fin_categories`, `fin_imports`, `fin_loans`, `fin_holdings`, `fin_actions` and the view `fin_net_worth`.
 

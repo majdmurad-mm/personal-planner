@@ -301,6 +301,7 @@ const FOLD = new Set([
   "memory_get", "memory_search", "memory_overview", "memory_topics",
   "create_place", "edit_place", "create_scenario", "edit_scenario",
   "get_finance", "get_finance_snapshot", "get_finance_accounts", "finance_freshness",
+  "get_finance_net_worth", "get_finance_spending", "get_finance_loans", "get_finance_investments",
   "get_communication_status", "get_whatsapp_sync_state",
 ]);
 // deno-lint-ignore no-explicit-any
@@ -924,12 +925,16 @@ async function finRaw(months = 12) {
   // deno-lint-ignore no-explicit-any
   const rows = async (q: any) => { const r = await q; if (r.error) throw new Error(r.error.message + FIN2_HINT); return r.data || []; };
   const from = new Date(Date.now() - months * 31 * 86400000).toISOString().slice(0, 10);
-  const [accounts, balances, transactions, rules, settings] = await Promise.all([
+  // deno-lint-ignore no-explicit-any
+  const opt = async (q: any) => { try { const r = await q; return r.error ? [] : r.data || []; } catch { return []; } };   // V2 tables
+  const [accounts, balances, transactions, rules, settings, categories, loans, holdings, imports, actions] = await Promise.all([
     rows(owned("fin_accounts").is("archived_at", null).order("position")), rows(owned("fin_balances").order("as_of")),
     rows(owned("fin_transactions").is("archived_at", null).gte("date", from).order("date", { ascending: false }).limit(5000)),
     rows(owned("fin_rules").is("archived_at", null)), rows(owned("fin_settings")),
+    opt(owned("fin_categories").is("archived_at", null).order("position")), opt(owned("fin_loans")), opt(owned("fin_holdings").is("archived_at", null).order("as_of")),
+    opt(owned("fin_imports").order("created_at", { ascending: false }).limit(20)), opt(owned("fin_actions").is("archived_at", null)),
   ]);
-  return { accounts, balances, transactions, rules, settings: settings[0] || null };
+  return { accounts, balances, transactions, rules, settings: settings[0] || null, categories, loans, holdings, imports, actions };
 }
 async function finLoanDebt(): Promise<number | null> {
   try { const raw = await finRaw(1); if (!raw.accounts.length) return null; const M = PPFin.model(raw, berlinToday()); return M.loanDebt; } catch { return null; }
@@ -1111,6 +1116,161 @@ tool("finance_freshness", {
     // deno-lint-ignore no-explicit-any
     return ok({ today: M.today, staleAfterDays: PPFin.STALE_DAYS, needsRefresh: byBank, upToDate: M.accounts.filter((x: any) => !x.stale).map((x: any) => PPFin.bankName(x.bank) + ": " + x.name), knownAccounts: M.accounts.map((x: any) => x.bank + "/" + x.key), guide: FIN_GUIDE });
   },
+});
+
+// ---- Money V2: views for get_finance, the stat, To check, categorise, update_balance ----
+const eurR = (v: number | null) => v == null ? null : Math.round(v * 100) / 100;
+tool("get_finance_net_worth", {
+  description: "Net worth over time: per date what you own, what you owe and net worth (my share of a shared account; debts as owed), how many accounts had a reading on that date, and whether the date came only from the monthly snapshot. Plus today's net worth and its change since last month.",
+  inputSchema: z.object({}),
+  handler: async () => {
+    // deno-lint-ignore no-explicit-any
+    let raw: any; try { raw = await finRaw(1); } catch (e) { return fail(String((e as Error).message)); }
+    const nw = await db.from("fin_net_worth").select("as_of,assets,debts,net_worth,accounts_with_value,accounts").eq("user_id", OWNER).order("as_of");
+    if (nw.error) return fail(nw.error.message + " (the fin_net_worth view comes with supabase/migrations/20261202001700_fin_net_worth.sql)");
+    const src: Record<string, { snap: number; other: number }> = {};
+    // deno-lint-ignore no-explicit-any
+    for (const b of raw.balances as any[]) { const d = String(b.as_of).slice(0, 10); src[d] = src[d] || { snap: 0, other: 0 }; src[d][b.source === "snapshot" ? "snap" : "other"]++; }
+    const M = PPFin.model(raw, berlinToday());
+    return ok({
+      ...PPFin.stat(M),
+      // deno-lint-ignore no-explicit-any
+      history: (nw.data || []).map((r: any) => { const d = String(r.as_of).slice(0, 10); return { date: d, own: eurR(Number(r.assets)), owe: eurR(Number(r.debts)), netWorth: eurR(Number(r.net_worth)), accountsRead: r.accounts_with_value, accounts: r.accounts, complete: r.accounts_with_value >= r.accounts, fromSnapshot: !!(src[d] && src[d].snap && !src[d].other) }; }),
+      note: "A date where not every account was read leaves those accounts out; it is not comparable with a complete date.",
+    });
+  },
+});
+tool("get_finance_spending", {
+  description: "Spending by month from the ledger: income, spending, fixed costs and flexible spending, each category with its group, against the average of the months before. Moves between own accounts (and to and from the shared account) and money put into savings are not counted; on a shared account my share counts unless the category is marked fully mine. Also subscriptions (repeating fixed charges) and how many transactions are in 'To check'. Before transactions exist it says so and gives the snapshot months.",
+  inputSchema: z.object({ months: z.number().int().min(1).max(24).optional().describe("how many months (default 6)"), month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe("one month in detail, YYYY-MM") }),
+  handler: async (a: { months?: number; month?: string }) => {
+    const n = a.months || 6;
+    // deno-lint-ignore no-explicit-any
+    let raw: any; try { raw = await finRaw(n + 1); } catch (e) { return fail(String((e as Error).message)); }
+    const Sp = PPFin.spending(raw.transactions, raw.accounts, raw.categories, raw.rules);
+    // deno-lint-ignore no-explicit-any
+    const shape = (m: any) => ({ month: m.month, income: m.income, spending: m.spend, fixed: m.fixed, flexible: m.flexible, net: m.net, notCounted: { betweenMyAccounts: m.internal, intoSavings: m.invested }, transactions: m.count,
+      // deno-lint-ignore no-explicit-any
+      categories: Object.values(m.categories).sort((x: any, y: any) => y.amount - x.amount).map((c: any) => ({ name: c.name, group: c.group, amount: c.amount, average: Sp.average.categories[c.name] ?? null })) });
+    if (!Sp.months.length) {
+      const snap = await db.from("finance_snapshots").select("snapshot").eq("user_id", OWNER).order("as_of", { ascending: false }).limit(1);
+      const mo = !snap.error && snap.data && snap.data[0] ? (snap.data[0].snapshot.monthly || []).slice(-n) : [];
+      // deno-lint-ignore no-explicit-any
+      return ok({ fromSnapshot: true, note: "No transactions have been read from the banks yet. These monthly totals come from the older snapshot.", months: mo.map((m: any) => ({ month: m.month, income: m.income ?? null, spending: m.spend ?? null })) });
+    }
+    const pick = a.month ? Sp.months.find((m: { month: string }) => m.month === a.month) : null;
+    if (a.month && !pick) return fail("no transactions for " + a.month + "; months with data: " + Sp.months.map((m: { month: string }) => m.month).join(", "));
+    return ok({
+      average: { income: Sp.average.income, spending: Sp.average.spend, fixed: Sp.average.fixed, flexible: Sp.average.flexible },
+      months: pick ? [shape(pick)] : Sp.months.slice(-n).map(shape),
+      subscriptions: PPFin.subscriptions(raw.transactions, berlinToday(), raw.categories).map((x: { name: string; monthly: number; lastCharge: string }) => ({ name: x.name, monthly: x.monthly, lastCharge: x.lastCharge })),
+      toCheck: Sp.toCheck.length,
+      // deno-lint-ignore no-explicit-any
+      fullyMine: raw.categories.filter((c: any) => c.fully_mine).map((c: any) => c.name),
+    });
+  },
+});
+tool("get_finance_loans", {
+  description: "Every loan, sorted by interest rate (highest first): what is left, rate, monthly payment, payoff date, interest still to pay and how much is paid off. Each loan appears once, whatever name its bank uses. Pass payoffDate for an early-payoff estimate on each loan (the balance left on that date and the interest saved); it is an estimate, the bank's payoff quote is the real number.",
+  inputSchema: z.object({ payoffDate: z.string().regex(FIN_DAY, "use YYYY-MM-DD").optional() }),
+  handler: async (a: { payoffDate?: string }) => {
+    // deno-lint-ignore no-explicit-any
+    let raw: any; try { raw = await finRaw(1); } catch (e) { return fail(String((e as Error).message)); }
+    const M = PPFin.model(raw, berlinToday()), today = berlinToday();
+    if (a.payoffDate && a.payoffDate <= today) return fail("payoffDate must be in the future");
+    return ok({
+      totalOwed: M.loanDebt, note: "The credit card counts in net worth but is not a loan here. 'Reach Net 0' follows these balances.",
+      // deno-lint-ignore no-explicit-any
+      loans: M.loans.map((x: any) => {
+        const l = x.loan, o: Record<string, unknown> = { name: x.name, bank: PPFin.bankName(x.bank), lender: l.lender, left: x.balance, ratePct: l.rate, monthlyPayment: l.payment, payoffDate: l.payoffDate, interestStillToPay: l.futureInterest, paidOffPct: l.progress == null ? null : Math.round(l.progress * 100), lastRead: x.asOf };
+        if (x.never) o.note = "No reading yet: read it at the next bank read.";
+        if (a.payoffDate) o.earlyPayoff = PPFin.earlyPayoff(x.balance, l.rate, l.payment, today, a.payoffDate) || "needs the balance, rate and monthly payment";
+        return o;
+      }),
+    });
+  },
+});
+tool("get_finance_investments", {
+  description: "Savings and investments: each savings, investment, building-savings (saving phase) and membership-share account with its value, what was put in, what it earned in EUR and %, the monthly Sparplan, value over time, and holdings when a read included them.",
+  inputSchema: z.object({}),
+  handler: async () => {
+    // deno-lint-ignore no-explicit-any
+    let raw: any; try { raw = await finRaw(1); } catch (e) { return fail(String((e as Error).message)); }
+    const M = PPFin.model(raw, berlinToday());
+    // deno-lint-ignore no-explicit-any
+    const H: Record<string, any> = {}; for (const h of raw.holdings) { const k = h.account_id; if (!H[k] || h.as_of > H[k].d) H[k] = { d: h.as_of, rows: [] }; if (h.as_of === H[k].d) H[k].rows.push({ name: h.name, isin: h.isin, quantity: h.quantity, value: h.value }); }
+    // deno-lint-ignore no-explicit-any
+    const list = M.accounts.filter((x: any) => !x.debt && ["savings", "investment", "share", "building_savings"].includes(x.type));
+    // deno-lint-ignore no-explicit-any
+    return ok({ total: eurR(list.filter((x: any) => x.mine != null).reduce((s: number, x: any) => s + x.mine, 0)), accounts: list.map((x: any) => {
+      const d = x.details || {}, val = d.value != null ? Number(d.value) : x.balance, gain = d.gainEur != null ? Number(d.gainEur) : null;
+      return { name: x.name, bank: PPFin.bankName(x.bank), type: x.typeName, value: val, putIn: val != null && gain != null ? eurR(val - gain) : null, earnedEur: gain, earnedPct: d.gainPct ?? null, sparplanMonthly: d.sparplan ?? null, asOf: x.asOf,
+        history: x.history.map((h: { d: string; v: number }) => [h.d, h.v]), holdings: H[x.id] ? H[x.id].rows : (Array.isArray(d.holdings) ? d.holdings : []) };
+    }) });
+  },
+});
+tool("get_money_stat", {
+  description: "The Money stat in short: net worth, its change since last month, cash against the cash floor, total debt and loan debt, and when the data was last updated.",
+  inputSchema: z.object({}),
+  handler: async () => {
+    // deno-lint-ignore no-explicit-any
+    let raw: any; try { raw = await finRaw(1); } catch (e) { return fail(String((e as Error).message)); }
+    if (!raw.accounts.length) return ok({ netWorth: null, note: "No accounts yet." });
+    return ok(PPFin.stat(PPFin.model(raw, berlinToday())));
+  },
+});
+tool("finance_to_check", {
+  description: "Transactions the rules could not place ('To check'), newest first, with their id, account, date, amount, counterparty and purpose, plus the category names to choose from. File one with categorise.",
+  inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional().describe("default 30") }),
+  handler: async (a: { limit?: number }) => {
+    const [tx, acc, cats] = await Promise.all([
+      owned("fin_transactions").is("archived_at", null).is("category", null).order("date", { ascending: false }).limit(a.limit || 30),
+      owned("fin_accounts").select("id,name,bank"), owned("fin_categories").is("archived_at", null).order("position"),
+    ]);
+    if (tx.error) return fail(tx.error.message + FIN2_HINT);
+    // deno-lint-ignore no-explicit-any
+    const names: Record<string, string> = {}; for (const x of (acc.data || []) as any[]) names[x.id] = x.name;
+    // deno-lint-ignore no-explicit-any
+    const list = (tx.data || []).filter((t: any) => !t.internal && t.kind !== "internal");
+    // deno-lint-ignore no-explicit-any
+    return ok({ count: list.length, transactions: list.map((t: any) => ({ id: t.id, account: names[t.account_id] || null, date: t.date, amount: Number(t.amount), counterparty: t.counterparty, purpose: t.purpose })), categories: (cats.error ? [] : cats.data || []).map((c: any) => c.name) });
+  },
+});
+tool("categorise", {
+  description: "File a transaction under a category (from finance_to_check, or to correct one). make_rule: true also files every other uncategorised transaction from the same counterparty and adds a rule so future ones are filed automatically. A category name that does not exist yet is created (flexible for spending, income for money in). The category's group decides whether it counts as spending, income, a move between own accounts, savings or a loan payment.",
+  inputSchema: z.object({ transaction: z.string().describe("the transaction id from finance_to_check"), category: z.string().min(2).max(80), make_rule: z.boolean().optional() }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const t = await owned("fin_transactions").eq("id", a.transaction).maybeSingle();
+    if (t.error) return fail(t.error.message + FIN2_HINT); if (!t.data) return fail("no transaction with that id");
+    const cats = await owned("fin_categories").is("archived_at", null);
+    // deno-lint-ignore no-explicit-any
+    let cat = (cats.error ? [] : cats.data || []).find((c: any) => c.name.toLowerCase() === String(a.category).trim().toLowerCase()), created = false;
+    if (!cat && !cats.error) {
+      const ins = await db.from("fin_categories").insert({ user_id: OWNER, name: String(a.category).trim(), category_group: Number(t.data.amount) > 0 ? "income" : "flexible", position: 150 }).select("*").single();
+      if (ins.error) return fail(ins.error.message); cat = ins.data; created = true;
+    }
+    const name = cat ? cat.name : String(a.category).trim(), grp = cat ? cat.category_group : null;
+    const kind = grp === "internal" ? "internal" : grp === "investment" ? "investment" : grp === "loan" ? "loan_payment" : grp === "income" || Number(t.data.amount) > 0 ? "income" : "spending";
+    let ids = [t.data.id], rule = null;
+    if (a.make_rule && t.data.counterparty) {
+      // deno-lint-ignore no-explicit-any
+      const same = await owned("fin_transactions").is("archived_at", null).is("category", null).limit(1000);
+      // deno-lint-ignore no-explicit-any
+      ids = ids.concat((same.data || []).filter((x: any) => x.id !== t.data.id && PPFin.norm(x.counterparty) === PPFin.norm(t.data.counterparty)).map((x: any) => x.id));
+      const r = await db.from("fin_rules").insert({ user_id: OWNER, match: String(t.data.counterparty).slice(0, 80), category: name }).select("id").single();
+      if (!r.error) rule = String(t.data.counterparty).slice(0, 80);
+    }
+    const u = await db.from("fin_transactions").update({ category: name, kind, internal: kind === "internal", updated_at: new Date().toISOString() }).in("id", ids).eq("user_id", OWNER);
+    if (u.error) return fail(u.error.message);
+    return ok({ ok: true, category: name, group: grp, createdCategory: created || undefined, filed: ids.length, rule: rule ? "future transactions from '" + rule + "' go to " + name : undefined });
+  },
+});
+tool("update_balance", {
+  description: "Set one account's balance for a date, for a number the owner tells you (or one read from a bank page outside a full read). account is its key, name, other name or id. For loans and credit cards give what is owed. It is kept as a dated reading and logged as a manual import.",
+  inputSchema: z.object({ account: z.string().min(1).max(120), amount: z.number(), date: z.string().regex(FIN_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)") }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => ALL_DEFS.push_finance.handler({ kind: "balance", account: a.account, amount: a.amount, date: a.date }),
 });
 
 // ---- Finance snapshots (the Finance page) ------------------------------------
@@ -5892,7 +6052,9 @@ merged("place", "Places on the Location page. actions: create, edit.", ["action"
 merged("scenario", "Scenarios for a decision. actions: create (under an action, optionally under another scenario), edit.", ["action"], [
   { when: { action: "create" }, tool: "create_scenario" }, { when: { action: "edit" }, tool: "edit_scenario" },
 ]);
-merged("get_finance", "Money. views: accounts (banks and their accounts, net worth, cash against the floor, loans, cash flow; pass account for its transactions), freshness (which accounts need a new read, with the reading guide for each bank), snapshot (the older imported monthly snapshot, or as of a date), summary (the legacy account list).", ["view"], [
+merged("get_finance", "Money. views: net_worth (net worth over time: own, owe, net, with incomplete and snapshot dates marked), spending (by month: income, fixed and flexible against the average, categories, subscriptions, how many to check; pass month for one), loans (sorted by rate with payoff date and interest; pass payoffDate for an early-payoff estimate), investments (savings and investments: value, put in, earned, holdings), accounts (banks and their accounts, cash against the floor, cash flow; pass account for its transactions), freshness (which accounts need a new read, with the reading guide for each bank), summary (every ledger account with its latest balance, and transactions in a date range), snapshot (the older imported monthly snapshot, or as of a date).", ["view"], [
+  { when: { view: "net_worth" }, tool: "get_finance_net_worth" }, { when: { view: "spending" }, tool: "get_finance_spending" },
+  { when: { view: "loans" }, tool: "get_finance_loans" }, { when: { view: "investments" }, tool: "get_finance_investments" },
   { when: { view: "accounts" }, tool: "get_finance_accounts" }, { when: { view: "freshness" }, tool: "finance_freshness" },
   { when: { view: "summary" }, tool: "get_finance" }, { when: { view: "snapshot" }, tool: "get_finance_snapshot" },
 ]);
@@ -6085,12 +6247,10 @@ vtool("day", "How one day went, in a sentence: sleep score, mood, stress, workou
 vtool("save_summary", "Save a short summary of this voice conversation to today's Day page: 3 to 8 short points, and a few topics. Use it at the end of a conversation or when asked to remember what was discussed.", z.object({ summary: z.array(z.string().min(3).max(300)).min(3).max(8), topics: z.array(z.string().max(40)).max(8).optional(), date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional() }), async (a) => {
   const r = await saveDaySummary(a, "voice"); return r.error ? "I couldn't save the summary: " + r.error : "Saved a summary with " + r.bullets + " points to your day page.";
 });
-vtool("money", "Money in a sentence: net worth, cash against the floor, loan debt, and which banks need a fresh read.", z.object({}), async () => {
+vtool("money", "Money in a sentence or two: net worth, cash against the floor and debt.", z.object({}), async () => {
   const raw = await finRaw(1); if (!raw.accounts.length) return "There are no bank accounts in the planner yet.";
   const M = PPFin.model(raw, berlinToday()), eur = (v: number | null) => v == null ? "unknown" : Math.round(v).toLocaleString("en-GB") + " euros";
-  // deno-lint-ignore no-explicit-any
-  const banks = Array.from(new Set(M.needsRefresh.map((x: any) => PPFin.bankName(x.bank))));
-  return "Net worth " + eur(M.netWorth) + (M.change != null ? ", " + (M.change >= 0 ? "up " : "down ") + eur(Math.abs(M.change)) + " since last month" : "") + ". Cash " + eur(M.cash) + " against a floor of " + eur(M.cashFloor) + ". Loans " + eur(M.loanDebt) + "." + (banks.length ? " Needs a fresh read: " + banks.join(", ") + "." : "");
+  return "Net worth " + eur(M.netWorth) + (M.change != null ? ", " + (M.change >= 0 ? "up " : "down ") + eur(Math.abs(M.change)) + " since last month" : "") + ". Cash " + eur(M.cash) + (M.cash == null ? "" : M.cash >= M.cashFloor ? ", above your floor of " + eur(M.cashFloor) : ", below your floor of " + eur(M.cashFloor)) + ", and debt " + eur(M.debts) + ".";
 });
 vtool("checkin", "Log how you feel today: energy and mood from 1 to 5, and an optional note.", z.object({ energy: z.number().int().min(1).max(5), mood: z.number().int().min(1).max(5), note: z.string().max(300).optional() }), async (a) => {
   const res = vOut(await ALL_DEFS.log_checkin.handler({ energy: a.energy, note: ("Mood " + a.mood + "/5" + (a.note ? ". " + a.note.trim() : "")).slice(0, 400), source: "claude" }));
@@ -6386,6 +6546,7 @@ const SERVER_INSTRUCTIONS = [
   "Archive, never delete. Health notes and notes about other people are private: summarise them, and only read details aloud when asked.",
   "Health: what the owner ate goes to log_meal (you estimate each item, with how sure you are), aches, injuries and conditions to body_note (it asks which side when unclear), weight, waist and blood pressure to log_measurement. get_body and get_food read them back.",
   "For money from the banks, the owner signs in to each bank in the browser and approves 2FA; you read balances and transactions and send them with push_finance (get_finance view freshness lists what to read and how). Read-only: never click anything that moves money, and never keep a full IBAN or card number.",
+  "Money: get_money_stat for the stat, get_finance views net_worth, spending, loans and investments for detail; finance_to_check and categorise for transactions the rules could not place; update_balance or log_transaction for a number the owner tells you. If a read missed an account or a month, say so rather than guessing.",
 ].join(" ");
 async function withInstructions(res: Response, instructions = SERVER_INSTRUCTIONS): Promise<Response> {
   try {
