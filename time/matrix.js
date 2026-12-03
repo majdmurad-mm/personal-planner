@@ -4,7 +4,9 @@
    strength the day's score (full = good, faded = quiet), red = a bad day, hatched = no data (never "bad"). Money runs
    from yellow (received) to red (spent). Mood and Energy are extra views on the same grid.
    Hover and focus show the numbers, so colour is never the only cue. Arrow keys move between days; Enter opens the day.
-   Narrow screens show one month at a time (‹ › or swipe). */
+   Narrow screens show one month at a time (‹ › or swipe).
+   Other pages reuse the grid (Spirit's Mood year): o.cell(day, info) may return { cls, style, label, inner } for a
+   day, and o.afterMonth(year, month) may return one extra row drawn under that month (a thin band). */
 (function () {
   var X = window.PPMatrix = {};
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
@@ -22,6 +24,7 @@
     function dayOf(y, m, d) { return y + "-" + PAD(m + 1) + "-" + PAD(d); }
     function cellStyle(day) {
       var L = S.layer, info = S.data.days[day];
+      if (o.cell) { var cx = o.cell(day, info); if (cx) return cx; }
       if (!info || info.future) return { cls: "plain" };
       if (L === "all") return { cls: info.total ? "mix" : "plain" };
       var sc = info.scores[L];
@@ -37,6 +40,7 @@
       return '<span class="st" style="height:' + Math.round(18 + full * 82) + '%">' + keys.map(function (k) { return '<i style="flex:' + hrs[k] + ";background:var(--p-" + k + ')"></i>'; }).join("") + "</span>";
     }
     function label(day) {
+      if (o.cell) { var lc = o.cell(day, S.data.days[day]); if (lc && lc.label) return lc.label; }
       var info = S.data.days[day], d = new Date(day + "T12:00:00"), head = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
       if (!info || info.future) return head + (info && info.future ? ": ahead" : ": no data");
       var parts = [];
@@ -68,6 +72,7 @@
           h += '<div class="mx-row" role="row"><span class="mx-mlab" role="rowheader">' + MON[m].slice(0, 3) + "</span>";
           for (var dd = 1; dd <= 31; dd++) h += dd <= dim(y, m) ? cell(dayOf(y, m, dd), dd) : '<span class="mx-pad" aria-hidden="true"></span>';
           h += "</div>";
+          if (o.afterMonth) h += o.afterMonth(y, m) || "";
         });
         h += "</div>";
       }
@@ -76,7 +81,7 @@
     }
     function cell(day, n) {
       var st = cellStyle(day), info = S.data.days[day], isT = day === S.today;
-      return '<button type="button" role="gridcell" tabindex="-1" class="mx-d ' + st.cls + (isT ? " today" : "") + '" data-day="' + day + '"' + (st.style ? ' style="' + st.style + '"' : "") + ' aria-label="' + esc(label(day)) + '">' + (S.layer === "all" && info && !info.future ? strips(info) : "") + (S.narrow ? '<span class="mx-dn">' + n + "</span>" : "") + "</button>";
+      return '<button type="button" role="gridcell" tabindex="-1" class="mx-d ' + st.cls + (isT ? " today" : "") + '" data-day="' + day + '"' + (st.style ? ' style="' + st.style + '"' : "") + ' aria-label="' + esc(label(day)) + '">' + (S.layer === "all" && info && !info.future ? strips(info) : "") + (st.inner || "") + (S.narrow ? '<span class="mx-dn">' + n + "</span>" : "") + "</button>";
     }
     function showTip(b) {
       tip.textContent = b.getAttribute("aria-label"); tip.hidden = false;

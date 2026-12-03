@@ -1100,3 +1100,69 @@ an emotion or a score. Tests use made-up rows, and screenshots are blurred.
 - **Connector version 2.2.0.** It deploys from master only, so these tools go live at the merge.
 - **Tests:** `mcptest/spirit7.mjs`, 25 checks on made-up rows. The Work, People and Day connector tests pass, the Day
   test updated for one summary per day.
+
+## Step 3: the Spirit page
+
+- **Files:** `spirit/spirit.js` and `spirit/spirit.css`, on the shared look in a shadow root. The host
+  (`renderSpirit` in index.html) loads the shared `spirit.js`, the matrix and the page. The old placeholder model is
+  kept, unused. Version: SPIRIT_VER 1.
+- **Spirit's own colour is a neutral:** dark grey `#3F3A33` in light mode, white `#F4F1EA` in dark mode. It is used
+  for frames, focus, glow, the filled battery cells and the travel pins.
+- **Emotion tokens:**
+
+  | Emotion | Light | Dark |
+  |---|---|---|
+  | happy | #B07D0C | #B4881F |
+  | calm | #1F8C6A | #33A47F |
+  | sad | #3E66B8 | #6A8CDE |
+  | angry | #A8452F | #C9684F |
+  | anxious | #7B5BA8 | #9C80CF |
+  | tired | #857561 | #9E8C70 |
+  | overwhelmed | #8A3574 | #C254A8 |
+
+  - Checked with the palette validator: lightness, CVD separation, normal-vision separation and contrast all pass.
+    The one failure is low colourfulness for tired, which is a deliberate grey-brown as the brief asks.
+  - Each emotion has a thin-line symbol: sun, two waves, drop, zigzag, spiral, crescent, three lines. Colour is never
+    the only cue.
+  - Angry uses a brick colour, but low days are drawn calmly: a low amplitude only fades the colour toward grey,
+    never toward red.
+- **Mood hero:**
+  - Seven day buttons, each a disc in its emotion colour. Strength follows amplitude (−2 → 42 %, … +2 → 100 %); a
+    guess has a dashed outline; a day with no data is hatched.
+  - The week in words ("mostly calm, one tired day"), a trend arrow, and a context line with the watch's average
+    sleep and stress, labelled "not part of mood".
+- **Life force hero:**
+  - A 10-cell battery, the value, a trend arrow and the one-sentence explanation.
+  - A six-month line with experience pins: travel big and filled, concerts and events medium, small moments small.
+    Each pin is focusable and opens the experience.
+  - `[ Tune ]` edits the half-life and every boost, or puts the defaults back.
+- **Mood year reuses the Time matrix.** `time/matrix.js` gained two optional hooks that Time does not use:
+  `cell(day)` returns the cell's look and label, and `afterMonth()` draws an extra row. So the grid, keyboard, phone
+  month view and tooltips are the same component. TIME_VER is now 9 so Time also gets the new file.
+  - Under each month there can be a thin band for life force or sleep; the default is nothing.
+  - Clicking a day opens it in Days.
+- **Days:** a feed, newest first, 30 at a time.
+  - Each day: the mood button (click to correct with five feeling chips and seven emotion chips; "Forget my setting"
+    archives the correction), then personal cards first, then "Practical (n)" folded, with links to their pillar.
+  - Journal entries are folded with a title line only. A pending suggestion has `[ Add to journal ]` and
+    `[ Dismiss ]`.
+  - `[ Hide text ]` blurs every summary, journal line, place and name on the page, remembered per device
+    (`pp_spirit_hide`).
+- **Experiences:** "Upcoming" (planned or future) first, then a grid filtered by type and year.
+  - Cards show a type icon (plane, sound wave, calendar, star, spark), title, dates, place, people as initials, a
+    1–3 dot size marker, and the first photo if any.
+  - `[ Log an experience ]` and Edit share one form. A photo is resized to 1600 px and stored in the private bucket.
+  - Archiving can be undone.
+- **What lifts you:** for each experience type, and for each person in the Inner or Close band who shares
+  experiences, the average mood in the three days after, against the usual mood.
+  - Shown as bars around a centre line, with the number of examples.
+  - Labelled "a pattern, not a cause". Anything with fewer than five examples is hidden and counted.
+  - *Other option:* correlation scores. Rejected, because they read as causes.
+- **Gentle by design:** no red, no streaks, no warnings. Empty sections say one short line.
+- **Phone:** the hero cards stack, the views are full-width lists, and Mood year shows one month at a time (the
+  matrix's own phone mode).
+
+## Step 4: Character tile
+
+- **`window.PPStats.get_spirit_stat`** reads the same tables as the connector and returns `PPPillars.spiritStat`. The
+  tile shows "good · calm · life force 62" instead of "coming". HOME_VER is now 11, for the new pillars.js.
