@@ -1,5 +1,5 @@
-/* Work (Planner V2): the overview (Google and ArdForm Geo side by side, then one strip for the whole pillar) and the
-   standard project template (header, info bar, five tabs). Every number comes from PPWork
+/* Work (Planner V2): the mind map (a slim strip, then goals, projects and task cards on a canvas, loose tasks in a tray:
+   work/map.js) and the standard project template (header with the project icon and goal badge, info bar, five tabs). Every number comes from PPWork
    (supabase/functions/_shared/work.js), the same code the connector uses. The page draws; every save goes through
    the callbacks the host passes in. Google work: titles, dates and status only, never amounts.
    Notes are read-only here: nothing is written to the journal from this page. */
@@ -20,12 +20,22 @@
   P.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light";
-    var S = { raw: null, view: o.project ? "project" : "overview", id: o.project || null, tab: o.tab || "overview", msg: "", edit: false, fields: false, finder: null, unblur: false, err: "" };
-    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + esc(o.css || "work/work.css") + '"><div class="wk" data-theme="' + theme + '"><div class="wrap"><p class="none" style="padding:40px 0">Reading your work…</p></div></div>';
+    var S = { raw: null, view: o.project ? "project" : "overview", id: o.project || null, tab: o.tab || "overview", msg: "", edit: false, fields: false, finder: null, unblur: false, err: "", toast: null, picker: false };
+    var ui = o.uiBase || "shared/ui/", q = o.ver ? "?v=" + o.ver : "", map = null;
+    if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + q; document.head.appendChild(fl); }
+    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.css || "work/work.css") + '"><div class="wk ppui" data-theme="' + theme + '"><div class="wrap"><p class="none" style="padding:40px 0">Reading your work…</p></div></div><div class="wk-toast" role="status" hidden></div>';
     var wk = root.querySelector(".wk"), $ = function (q) { return root.querySelector(q); };
     var call = function (name) { var a = [].slice.call(arguments, 1); return Promise.resolve(o[name] ? o[name].apply(null, a) : null); };
 
     /* ---------------- overview ---------------- */
+    function mapPage() {
+      var ov = W.overview(S.raw, S.raw.today, S.raw.hoursWeek), h = S.raw.hoursWeek, d14 = ov.strip.deadlines_14_days, m = ov.sides[1] ? ov.sides[1].money : null;
+      var hours = S.raw.workHoursSet && h ? '<b>' + String(h.done).replace(".", ",") + ' h</b><small>' + (h.planned ? String(h.planned).replace(".", ",") + " h more planned" : "nothing more planned") + "</small>" : '<b>—</b><button type="button" class="pp-btn br sm" data-act="myweek">Set work hours</button>';
+      var chips = d14.length ? d14.map(function (d) { return '<button type="button" class="pp-chip wk-dchip" data-fly="' + esc(d.project_id) + '" title="' + esc(wdm(d.date) + ": " + (d.kind === "project due" ? d.project + " due" : d.title + " (" + d.project + ")")) + '"><time>' + esc(dm(d.date)) + "</time> " + esc(d.kind === "project due" ? d.project : d.title) + "</button>"; }).join("") : '<span class="none">none</span>';
+      var money = m ? '<b class="' + (m.earned == null || S.unblur ? "" : "blur") + '"' + (m.earned == null ? "" : ' data-blur="1" tabindex="0" role="button" aria-label="Income hidden: show"') + ">" + esc(m.earned == null ? "—" : Math.round(m.earned).toLocaleString("de-DE") + " €") + "</b><small>" + (m.open_invoices.length ? m.open_invoices.length + (m.open_invoices.length === 1 ? " open invoice" : " open invoices") + (m.open_invoices[0].due_on ? ", next " + (m.open_invoices[0].due_about ? "~" : "") + esc(dm(m.open_invoices[0].due_on)) : "") : "no open invoice") + "</small>" : '<b>—</b>';
+      return '<header class="wk-strip"><h1 class="wk-t" tabindex="-1">Work</h1><div class="wk-s"><span class="lab">Hours on work this week</span>' + hours + '</div><div class="wk-s wk-dl"><span class="lab">Deadlines, next 14 days</span><div class="wk-chips">' + chips + '</div></div><div class="wk-s"><span class="lab">' + esc((ov.sides[1] && ov.sides[1].name) || "Side work") + ' income · from Money</span>' + money + '</div><button type="button" class="pp-btn br sm" data-act="new-project" data-side="">+ Project</button></header>' +
+        (S.form ? formHTML() : "") + '<div id="wmap" class="wk-map"></div>';
+    }
     function overview() {
       var ov = W.overview(S.raw, S.raw.today, S.raw.hoursWeek), T = S.raw.today;
       var sideHTML = function (s) {
@@ -57,9 +67,11 @@
     function project() {
       var M = W.project(S.raw, S.id, S.raw.today); if (!M) return '<p class="none">That project is not here any more. <button class="link" data-act="back">Back to Work</button></p>';
       var H = M.header;
-      var head = '<header class="phead"><button class="link back" data-act="back">← Work</button><div class="ptitle"><p class="eyebrow ar">' + esc(H.side_name ? "Work · " + H.side_name : PILLAR_NAME[H.pillar] || "Project") + "</p><h1>" + esc(H.title) + '</h1><p class="subt">' + status(H.status) +
+      var I = window.PPWorkIcons, praw = (S.raw.projects || []).filter(function (x) { return x.id === H.id; })[0] || {}, graw = H.goal ? (S.raw.goals || []).filter(function (x) { return x.id === H.goal.id; })[0] : null;
+      var gi = graw ? W.map(S.raw, S.raw.today).goals.map(function (x) { return x.id; }).indexOf(graw.id) : 0, gcol = graw ? I.colourOf(graw, Math.max(0, gi)) : "var(--ui-accent)", gcolT = graw && theme === "dark" ? I.darkOf(gcol) : gcol;
+      var head = '<header class="phead wk-ph" style="--g:' + gcolT + '"><span class="wk-band" aria-hidden="true"></span><button class="pp-btn br sm back" data-act="back">Work</button><div class="wk-phrow"><button type="button" class="wk-picon" data-act="picker" aria-expanded="' + S.picker + '" aria-label="Change the project icon" title="Change the project icon">' + I.projectIcon(praw, S.raw.iconUrls) + '</button>' + (S.picker ? I.picker("project", H.id, praw.map_icon) : "") + '<div class="ptitle"><p class="eyebrow ar">' + (graw ? '<span class="wk-gb">' + I.badge(graw, S.raw.iconUrls) + "</span>" : "") + esc(H.side_name ? "Work · " + (H.goal ? H.goal.title : H.side_name) : PILLAR_NAME[H.pillar] || "Project") + '</p><h1 tabindex="-1">' + esc(H.title) + '</h1><p class="subt">' + status(H.status) +
         "<span>" + (H.start_date || H.end_date ? esc(dmy(H.start_date)) + " – " + esc(H.end_date ? dmy(H.end_date) : "open") : "No dates set") + "</span>" + (H.due ? "<span>due " + esc(dmy(H.due)) + "</span>" : "") +
-        (H.second_pillars.length ? '<span class="also">also feeds ' + H.second_pillars.map(chip).join("") + "</span>" : "") + (H.goal ? '<span>goal: <button class="link" data-goal="' + esc(H.goal.id) + '">' + esc(H.goal.title) + "</button></span>" : "") + '</p></div><div class="acts"><button class="btn" data-act="edit">Edit</button></div></header>';
+        (H.second_pillars.length ? '<span class="also">also feeds ' + H.second_pillars.map(chip).join("") + "</span>" : "") + (H.goal ? '<span>goal: <button class="link" data-goal="' + esc(H.goal.id) + '">' + esc(H.goal.title) + "</button></span>" : "") + '</p></div><div class="acts"><button class="pp-btn br" data-act="edit">Edit</button></div></div></header>';
       var info = '<section class="info" aria-label="Info bar">' + M.info.map(function (f) { return '<div class="f" data-f="' + esc(f.key) + '"><span class="lab">' + esc(f.label) + '</span><b class="' + (f.blur && f.value != null && !S.unblur ? "blur" : "") + '"' + (f.blur && f.value != null ? ' data-blur="1"' : "") + ">" + esc(f.display) + "</b>" + (f.note || f.date ? "<small>" + esc((f.date ? dm(f.date) + " · " : "") + (f.note || "")) + "</small>" : "") + "</div>"; }).join("") +
         '<button class="btn sm ghost" data-act="fields" aria-expanded="' + S.fields + '">Choose fields</button></section>' + (S.fields ? fieldsHTML(M) : "");
       var tabs = '<nav class="tabs" role="tablist">' + TABS.map(function (t) { var n = t[0] === "tasks" ? M.tasks.open.length + M.tasks.waiting.length : t[0] === "comm" ? M.communication.emails.length : t[0] === "docs" ? M.documents.length : t[0] === "notes" ? M.notes.length : null; return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + (n ? " <i>" + n + "</i>" : "") + "</button>"; }).join("") + "</nav>";
@@ -120,22 +132,51 @@
         '<div class="acts"><button class="btn pri">Save</button><button type="button" class="btn" data-act="archive">Archive project</button></div></form>';
     }
     function formHTML() {
-      return '<form class="card form" data-form="new"><div class="sh"><h2>New ' + esc(W.sideName(S.form.side)) + ' project</h2><button type="button" class="btn sm ghost" data-act="cancel-new">Cancel</button></div><div class="row"><label class="grow">Name<input name="title" required maxlength="160"></label><label>Status<select name="status">' + W.STATUS.slice(0, 3).map(function (s) { return '<option value="' + s + '">' + W.STATUS_NAME[s] + "</option>"; }).join("") + '</select></label><label>Due<input type="date" name="due"></label></div><div class="acts"><button class="btn pri">Create</button></div></form>';
+      return '<form class="card form" data-form="new"><div class="sh"><h2>New ' + esc(W.sideName(S.form.side) || "Work") + ' project</h2>' + (S.form.side ? "" : '<label>Side<select name="side">' + W.SIDES.map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + "</option>"; }).join("") + "</select></label>") + '<button type="button" class="btn sm ghost" data-act="cancel-new">Cancel</button></div><div class="row"><label class="grow">Name<input name="title" required maxlength="160"></label><label>Status<select name="status">' + W.STATUS.slice(0, 3).map(function (s) { return '<option value="' + s + '">' + W.STATUS_NAME[s] + "</option>"; }).join("") + '</select></label><label>Due<input type="date" name="due"></label></div><div class="acts"><button class="btn pri">Create</button></div></form>';
     }
 
     /* ---------------- render and events ---------------- */
-    function render() {
+    function render(keepMap) {
       wk.dataset.theme = theme;
       if (!S.raw) { wk.innerHTML = '<div class="wrap">' + (S.err ? '<section class="card"><h2>Work could not be read</h2><p class="none">' + esc(S.err) + '</p><button class="btn" data-act="reload">Try again</button></section>' : '<p class="none" style="padding:40px 0">Reading your work…</p>') + "</div>"; return; }
-      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : overview()) + "</div>";
+      if (S.view !== "project" && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); return; }
+      if (map) { map.destroy(); map = null; }
+      wk.classList.toggle("onmap", S.view !== "project");
+      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : mapPage()) + "</div>";
+      if (S.view !== "project") mountMap();
     }
-    function load() { return call("load").then(function (raw) { S.raw = raw; S.err = ""; render(); }).catch(function (e) { S.err = (e && e.message) || "Check your connection."; render(); }); }
+    function fitMap() { var m = root.querySelector("#wmap"); if (!m) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY); m.style.height = Math.max(420, (document.documentElement.clientHeight || window.innerHeight) - top - 12) + "px"; }
+    window.addEventListener("resize", fitMap);
+    [].forEach.call(root.querySelectorAll("link"), function (l) { l.addEventListener("load", function () { fitMap(); }); });
+    function mountMap() {
+      fitMap(); requestAnimationFrame(fitMap);
+      map = window.PPWorkMap.mount(root.querySelector("#wmap"), { theme: theme,
+        onOpenProject: function (id) { go("project", id); }, onOpenGoal: function (id) { call("onOpenGoal", id); }, onOpenTask: function (id) { call("onOpenTask", id); },
+        onSavePos: function (kind, id, pos) { return call("onSavePos", kind, id, pos); },
+        onTidy: function () { return refresh(call("onTidy"), "Back to the automatic layout.", true); },
+        onMoveTask: function (id, to) { return refresh(call("onMoveTask", id, to), to.none ? "Unlinked from its project." : to.goal ? "Filed under the goal." : "Linked to the project.", to.none); },
+        onSaveTask: function (id, p) { return refresh(call("onSaveTask", id, p), "Saved."); },
+        onSetStatus: function (id, st) { return refresh(call("onSaveTask", id, { status: st }), "Marked " + st + ".", true); },
+        onSetIcon: function (kind, id, key) { return refresh(call("onSetIcon", kind, id, key), "Icon changed."); },
+        onUploadIcon: function (kind, id, file) { return refresh(call("onUploadIcon", kind, id, file), "Icon uploaded."); },
+        onMsg: function () {} });
+      map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme);
+    }
+    /* a save, then fresh data with the map kept as it is; a small toast says what happened, with Undo when it can */
+    function refresh(p, msg, undo) {
+      return Promise.resolve(p).then(function () { showToast(msg, undo); return call("load").then(function (raw) { S.raw = raw; render(true); }); }, function (e) { showToast((e && e.message) || "That could not be saved.", false, true); });
+    }
+    var toastT = null;
+    function showToast(msg, undo, bad) { var t = root.querySelector(".wk-toast"); t.innerHTML = '<span>' + esc(msg) + "</span>" + (undo ? '<button type="button" class="pp-btn br sm" data-act="undo">Undo</button>' : ""); t.classList.toggle("pp-bad", !!bad); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 6000); }
+    function load() { return call("load").then(function (raw) { S.raw = raw; S.err = ""; render(true); }).catch(function (e) { S.err = (e && e.message) || "Check your connection."; render(); }); }
     function go(view, id, tab) { S.view = view; S.id = id || null; S.tab = tab || "overview"; S.edit = false; S.fields = false; S.finder = null; S.msg = ""; S.form = null; render(); call("onRoute", view, id); window.scrollTo && window.scrollTo(0, 0); var h = $("h1"); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
     function saved(p, msg) { return Promise.resolve(p).then(function () { S.msg = msg || ""; return load(); }).catch(function (e) { S.msg = (e && e.message) || "That could not be saved."; render(); }); }
     root.addEventListener("click", function (e) {
       var b = e.target.closest("[data-blur]"); if (b && !S.unblur) { S.unblur = true; [].forEach.call(root.querySelectorAll(".blur"), function (x) { x.classList.remove("blur"); }); e.preventDefault(); e.stopPropagation(); return; }
       var t = e.target.closest("button"); if (!t) return; var d = t.dataset;
       if (d.project) return go("project", d.project);
+      if (d.fly) { if (map) map.fly(d.fly); return; }
+      if (d.pickIcon != null && d.pickKind === "project") { S.picker = false; return void saved(call("onSetIcon", "project", d.pickId, d.pickIcon || null), "Icon changed."); }
       if (d.tab) { S.tab = d.tab; S.finder = null; render(); return; }
       if (d.task) return void call("onOpenTask", d.task);
       if (d.mail != null && d.mailid) return void call("onOpenEmail", d.mail, d.mailid);
@@ -154,13 +195,18 @@
       else if (a === "cancel-new") { S.form = null; render(); }
       else if (a === "archive") saved(call("onArchiveProject", S.id).then(function () { S.view = "overview"; S.id = null; S.edit = false; call("onRoute", "overview"); }), "Archived. It can be restored from the trash.");
       else if (a === "reload") load();
+      else if (a === "myweek") call("onGo", "time/myweek");
+      else if (a === "picker" || a === "close-picker") { if (S.view === "project") { S.picker = a === "picker" ? !S.picker : false; render(); var pb = root.querySelector(S.picker ? ".wpick button" : ".wk-picon"); if (pb) pb.focus(); } }
+      else if (a === "undo") { root.querySelector(".wk-toast").hidden = true; Promise.resolve(call("onUndo")).then(function () { return call("load"); }).then(function (raw) { if (raw) { S.raw = raw; render(true); } }); }
     });
+    root.addEventListener("change", function (e) { var f = e.target; if (S.view === "project" && f.dataset && f.dataset.pickUpload && f.files && f.files[0]) { S.picker = false; saved(call("onUploadIcon", "project", f.dataset.pickId, f.files[0]), "Icon uploaded."); } });
+    root.addEventListener("keydown", function (e) { var t = e.target; if (t.dataset && t.dataset.blur && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); t.click(); } });
     root.addEventListener("submit", function (e) {
       var f = e.target.closest("form"); if (!f) return; e.preventDefault(); var k = f.dataset.form, val = function (n) { return f.elements[n] ? String(f.elements[n].value || "").trim() : ""; };
       if (k === "task") { if (!val("title")) return; return void saved(call("onAddTask", S.id, { title: val("title"), date: val("date") || null }), "Added to Things."); }
       if (k === "fields") { var fs = [].map.call(f.querySelectorAll('input[name="f"]:checked'), function (x) { return x.value; }); S.fields = false; return void saved(call("onSaveProject", S.id, { info_fields: fs }), "Info bar saved."); }
       if (k === "find") { var q = val("q"); S.finder = { kind: f.dataset.kind, q: q, busy: true }; render(); call("onSearch", f.dataset.kind, q, S.id).then(function (r) { if (!S.finder) return; S.finder.busy = false; S.finder.results = r || []; render(); }); return; }
-      if (k === "new") { var side = S.form.side; return void Promise.resolve(call("onCreateProject", { title: val("title"), side: side, status: val("status"), due: val("due") || null })).then(function (row) { S.form = null; return load().then(function () { if (row && row.id) go("project", row.id); }); }).catch(function (x) { S.msg = (x && x.message) || "That could not be created."; render(); }); }
+      if (k === "new") { var side = S.form.side || (f.elements.side ? f.elements.side.value : ""); return void Promise.resolve(call("onCreateProject", { title: val("title"), side: side, status: val("status"), due: val("due") || null })).then(function (row) { S.form = null; return load().then(function () { if (row && row.id) go("project", row.id); }); }).catch(function (x) { S.msg = (x && x.message) || "That could not be created."; render(); }); }
       if (k === "edit") {
         if (val("end_date") && val("start_date") && val("end_date") < val("start_date")) { S.msg = "The end is before the start."; render(); return; }
         var links = val("key_links").split("\n").map(function (l) { l = l.trim(); if (!l) return null; var p = l.split("|"); return p.length > 1 ? { label: p[0].trim(), url: p.slice(1).join("|").trim() } : { label: "", url: l }; }).filter(Boolean);
@@ -171,8 +217,8 @@
     });
     load();
     return {
-      update: function (d) { d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; render(); } if (d.project !== undefined) { if (d.project) go("project", d.project, d.tab); else go("overview"); } if (d.refresh) load(); },
-      state: function () { return { view: S.view, id: S.id, tab: S.tab, hasRaw: !!S.raw }; }
+      update: function (d) { d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; render(); if (map && S.raw) map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); } if (d.project !== undefined) { if (d.project) go("project", d.project, d.tab); else go("overview"); } if (d.refresh) load(); },
+      state: function () { return { view: S.view, id: S.id, tab: S.tab, hasRaw: !!S.raw, map: map ? map.state() : null }; }, map: function () { return map; }
     };
   };
 })();

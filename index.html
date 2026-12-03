@@ -21789,12 +21789,12 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "3", workLoading = null, workHandle = null;
+  var WORK_VER = "4", workLoading = null, workHandle = null;
   function workLoadScripts(){
-    if(window.PPWorkPage && window.PPWork && window.PPWorkIcons) return Promise.resolve();
+    if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap) return Promise.resolve();
     if(workLoading) return workLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("work/work.js?v=" + WORK_VER); });
+    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("work/map.js?v=" + WORK_VER); }).then(function(){ return one("work/work.js?v=" + WORK_VER); });
     workLoading.catch(function(){ workLoading = null; });
     return workLoading;
   }
@@ -21887,6 +21887,45 @@
     if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("The icon could not be saved."); }
     if(was.data) pushUndo("change an icon", async function(){ await sb.from(table).update({ map_icon:was.data.map_icon }).eq("id", id); if(workHandle) workHandle.update({ refresh:true }); });
   }
+  async function workSavePos(kind, id, pos){
+    var table = kind === "goal" ? "goals" : "projects", was = await sb.from(table).select("map_pos").eq("id", id).single();
+    var r = await sb.from(table).update({ map_pos:pos }).eq("id", id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't save the position"); return; }
+    if(was.data) pushUndo("move a node on the Work map", async function(){ await sb.from(table).update({ map_pos:was.data.map_pos }).eq("id", id); if(workHandle) workHandle.update({ refresh:true }); });
+  }
+  // [ Tidy ]: every dragged position goes back to the automatic layout (the old positions can be brought back with Undo)
+  async function workTidy(){
+    var g = await sb.from("goals").select("id,map_pos").not("map_pos", "is", null), p = await sb.from("projects").select("id,map_pos").not("map_pos", "is", null);
+    var gs = g.data || [], ps = p.data || [];
+    if(gs.length){ var r1 = await sb.from("goals").update({ map_pos:null }).in("id", gs.map(function(x){ return x.id; })); if(r1.error) throw new Error("The layout could not be reset."); }
+    if(ps.length){ var r2 = await sb.from("projects").update({ map_pos:null }).in("id", ps.map(function(x){ return x.id; })); if(r2.error) throw new Error("The layout could not be reset."); }
+    pushUndo("tidy the Work map", async function(){ for(var i = 0; i < gs.length; i++) await sb.from("goals").update({ map_pos:gs[i].map_pos }).eq("id", gs[i].id); for(var j = 0; j < ps.length; j++) await sb.from("projects").update({ map_pos:ps[j].map_pos }).eq("id", ps[j].id); if(workHandle) workHandle.update({ refresh:true }); });
+  }
+  // a task to a project, under a goal, or loose (no project); archive-free: only the link changes
+  async function workMoveTask(id, to){
+    var was = await sb.from("actions").select("parent_type,parent_id,pillar").eq("id", id).single();
+    var p = to.project ? { parent_type:"project", parent_id:to.project } : to.goal ? { parent_type:"goal", parent_id:to.goal } : { parent_type:"none", parent_id:null };
+    if(was.data && !was.data.pillar) p.pillar = "work";
+    var r = await sb.from("actions").update(p).eq("id", id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't move"); throw new Error("The task could not be moved."); }
+    if(was.data) pushUndo(to.none ? "unlink a task from its project" : "move a task", async function(){ await sb.from("actions").update({ parent_type:was.data.parent_type, parent_id:was.data.parent_id }).eq("id", id); if(workHandle) workHandle.update({ refresh:true }); });
+    loadAll().then(renderStats).catch(function(){});
+  }
+  // edit a task from the map: title, due date and time, minutes (empty = the default), status open | waiting | done
+  async function workSaveTask(id, t){
+    var was = await sb.from("actions").select("title,date,time_of_day,duration_minutes,duration_source,done,done_at,status").eq("id", id).single(), p = {};
+    if(t.title !== undefined) p.title = t.title;
+    if(t.date !== undefined) p.date = t.date;
+    if(t.time !== undefined) p.time_of_day = t.time ? t.time + ":00" : null;
+    if(t.minutes !== undefined){ if(t.minutes){ p.duration_minutes = t.minutes; p.duration_source = "set"; } else if(was.data && was.data.duration_source !== "default"){ p.duration_minutes = null; p.duration_source = "default"; } }
+    if(t.status === "done"){ p.done = true; if(!(was.data && was.data.done)) p.done_at = new Date().toISOString(); }
+    else if(t.status === "waiting"){ p.done = false; p.status = "waiting"; }
+    else if(t.status === "open"){ p.done = false; p.status = "open"; }
+    var r = await sb.from("actions").update(p).eq("id", id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("The task could not be saved."); }
+    if(was.data){ var back = {}; Object.keys(p).forEach(function(k){ back[k] = was.data[k]; }); pushUndo("change a task", async function(){ await sb.from("actions").update(back).eq("id", id); if(workHandle) workHandle.update({ refresh:true }); }); }
+    loadAll().then(renderStats).catch(function(){});
+  }
   async function workUploadIcon(kind, id, file){
     if(!file) return; var type = file.type === "image/svg+xml" || /\.svg$/i.test(file.name) ? "image/svg+xml" : file.type === "image/png" || /\.png$/i.test(file.name) ? "image/png" : null;
     if(!type) throw new Error("Only SVG or PNG images can be used as icons.");
@@ -21906,7 +21945,9 @@
       if(activeSection !== "work") return;
       if(workHandle){ workHandle.update(Object.assign({ theme:currentTheme(), refresh:true }, want ? { project:want.project || null } : {})); if(want) setHash(want.project ? "project" : "overview", want.project); return; }
       workHandle = window.PPWorkPage.mount(host, {
-        css:"work/work.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), project:want && want.project || null, load:workFetch,
+        css:"work/work.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=3", uiBase:"shared/ui/", ver:WORK_VER, theme:currentTheme(), project:want && want.project || null, load:workFetch,
+        onSavePos:workSavePos, onTidy:workTidy, onMoveTask:workMoveTask, onSaveTask:workSaveTask, onSetIcon:workSetIcon, onUploadIcon:workUploadIcon, onUndo:performUndo,
+        onGo:function(where){ pillarPageAct("go", where); },
         onRoute:setHash, onSaveProject:workSaveProject, onCreateProject:workCreateProject, onArchiveProject:workArchiveProject, onAddTask:workAddTask,
         onLink:workLink, onUnlink:workUnlink, onSearch:workSearch,
         onOpenTask:function(id){ homeOpenItem(id); }, onOpenEmail:workOpenEmail, onOpenDoc:workOpenDoc,

@@ -163,6 +163,44 @@
     }
     return { key: k, label: k, value: null, display: dash };
   };
+  /* ---------- the mind map (Work page) ----------
+     Level 1: Work goals (pillar work or a side), oldest first, so a new goal joins at the end and the layout makes room.
+     Level 2: their projects (done ones folded per goal). Level 3: open tasks as cards; done tasks folded per project.
+     Loose: Work tasks with no project and no goal. A card's code is its project's initials plus a number (in the order
+     the tasks were made). Waiting and paused projects show no deadline. */
+  W.initials = function (t) { var w = String(t || "").replace(/\([^)]*\)/g, " ").split(/[^A-Za-z0-9À-ɏ]+/).filter(Boolean); var s = w.slice(0, 3).map(function (x) { return x.charAt(0); }).join(""); return (s || "T").toUpperCase(); };
+  W.isWorkGoal = function (gl) { return !!gl && !gl.archived_at && (gl.pillar === "work" || !!gl.side); };
+  W.map = function (raw, today) {
+    var ix = W.index(raw), goals = (raw.goals || []).filter(W.isWorkGoal).slice().sort(function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.title).localeCompare(b.title); });
+    var gById = {}, out = goals.map(function (gl, i) { var o = { id: gl.id, title: gl.title, colour: gl.colour || null, index: i, map_icon: gl.map_icon || null, map_pos: gl.map_pos || null, side: gl.side || null, projects: [], done: [], tasks: [], doneTasks: 0 }; gById[gl.id] = o; return o; });
+    var bySide = {}; out.forEach(function (o) { if (o.side && !bySide[o.side]) bySide[o.side] = o; });
+    var card = function (a, code, colourOf) { var d = day10(a.date); return { id: a.id, title: a.title, code: code, date: d, time: a.time_of_day ? String(a.time_of_day).slice(0, 5) : null, minutes: num(a.duration_minutes), default_duration: a.duration_source === "default" || a.duration_minutes == null, status: W.taskStatus(a), overdue: !a.done && !!d && d < today, kind: a.kind || "task", project_id: a.parent_type === "project" ? a.parent_id : null, goal_id: a.parent_type === "goal" ? a.parent_id : null }; };
+    var byDue = function (x, y) { return (x.overdue === y.overdue ? 0 : x.overdue ? -1 : 1) || String(x.date || "9999").localeCompare(String(y.date || "9999")) || String(x.title).localeCompare(y.title); };
+    var pById = {};
+    (raw.projects || []).forEach(function (p) {
+      if (p.archived_at) return; var o = gById[p.goal_id] || (p.side ? bySide[p.side] : null); if (!o) return;
+      var status = p.status || (p.done ? "done" : "active"), tasks = W.tasksOf(raw, ix, p.id).slice().sort(function (x, y) { return String(x.created_at || "").localeCompare(String(y.created_at || "")) || String(x.id).localeCompare(y.id); });
+      var pre = W.initials(p.title), cards = tasks.map(function (a, k) { return card(a, pre + "-" + (k + 1)); });
+      var dl = status === "active" ? W.deadlinesOf(raw, ix, p, today)[0] || null : null;
+      var po = { id: p.id, title: p.title, goal_id: o.id, status: status, map_icon: p.map_icon || null, map_pos: p.map_pos || null, deadline: dl ? { date: dl.date, title: dl.title, kind: dl.kind } : null, initials: pre,
+        open: cards.filter(function (c) { return c.status !== "done"; }).sort(byDue), doneTasks: cards.filter(function (c) { return c.status === "done"; }) };
+      pById[p.id] = po; (status === "done" ? o.done : o.projects).push(po);
+    });
+    var SO = { active: 0, waiting: 1, paused: 2 };
+    out.forEach(function (o) { o.projects.sort(function (a, b) { return SO[a.status] - SO[b.status] || String((a.deadline || {}).date || "9999").localeCompare(String((b.deadline || {}).date || "9999")) || a.title.localeCompare(b.title); }); });
+    var loose = [], n = 0;
+    (raw.actions || []).filter(function (a) { return !a.archived_at; }).sort(function (x, y) { return String(x.created_at || "").localeCompare(String(y.created_at || "")); }).forEach(function (a) {
+      if (a.parent_type === "project") return;
+      var gl = a.parent_type === "goal" ? gById[a.parent_id] : null;
+      if (gl) { var c = card(a, W.initials(gl.title) + "-" + (gl.tasks.length + gl.doneTasks + 1)); if (c.status === "done") gl.doneTasks++; else gl.tasks.push(c); return; }
+      if (a.done || a.someday || a.pillar !== "work") return;
+      loose.push(card(a, "W-" + (++n)));
+    });
+    out.forEach(function (o) { o.tasks.sort(byDue); });
+    loose.sort(byDue);
+    return { today: today, goals: out, loose: loose, projects: pById };
+  };
+
   /* Voice: one or two sentences. */
   W.say = function (ov) {
     var DAYN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], today = ov.today, sun = ov.week.to;
