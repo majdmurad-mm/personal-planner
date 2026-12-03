@@ -108,3 +108,14 @@ Time redesign step 1 ("My week": from when the work block counts).
 |---|---|---|
 | 20261208007000_time_redesign_backup | 2026-12-03 | Supabase SQL editor (counts: 1 settings row live, 1 in backup_20261208) |
 | 20261208007100_work_since | 2026-12-03 | same run (0 rows with work_since: the owner has not set it) |
+
+Work redesign step 1 (mind map fields, waiting status, icon bucket). Dry run with the rollbacks in a rolled-back
+transaction first (after the rollback: 0 new columns left).
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261209008000_work_map_backup | 2026-12-03 | Supabase SQL editor (goals, projects, actions copied to backup_20261209) |
+| 20261209008100_work_map_fields | 2026-12-03 | same run (0 tasks had a "Waiting…" title, so 0 moved) |
+| 20261209008200_work_icons_bucket | 2026-12-03 | same run (private bucket work-icons, per-user folder policy) |
+
+Owner data (colours for 3 goals, icons for 10 projects) was set by a gitignored data script, not a migration.

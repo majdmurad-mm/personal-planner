@@ -55,7 +55,9 @@
     var linked = {}; (ix.links[pid] || []).forEach(function (l) { if (l.to_kind === "task") linked[l.to_id] = 1; });
     return (raw.actions || []).filter(function (a) { return !a.archived_at && ((a.parent_type === "project" && a.parent_id === pid) || linked[a.id]); });
   };
-  W.isWaiting = function (a) { return /^\s*waiting/i.test(a.title || "") || /^\s*waiting/i.test(a.notes_md || ""); };
+  /* Waiting is a real status (actions.status = "waiting"); the old "title starts with Waiting" rule was migrated. */
+  W.isWaiting = function (a) { return !a.done && a.status === "waiting"; };
+  W.taskStatus = function (a) { return a.done ? "done" : a.status === "waiting" ? "waiting" : "open"; };
   var msDate = function (m) { return day10(m.date) || (m.year ? m.year + "-" + String(m.month || 1).padStart(2, "0") + "-01" : day10(m.sort_date)); };
 
   /* Every dated thing a project is heading for, from today on: its own due date, open deadline tasks, its milestones. */

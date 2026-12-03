@@ -322,12 +322,20 @@ const PROJECT_EXTRA = {
   summary: z.string().max(1500).nullable().optional().describe("short description"),
   key_links: z.array(z.object({ label: z.string().max(80).optional(), url: z.string().url().max(500) })).max(20).optional(),
   info_fields: z.array(z.enum(["status", "client", "hours", "money", "progress"])).max(5).optional().describe("which small fields the project's info bar shows (money is never shown for Google work)"),
+  icon: z.string().max(40).nullable().optional().describe("the project's icon on the Work map, a key: ticket, signal, mapsect, merge, enter, citygrid, browser, parcel, layers, briefcase, flag, chart, doc, code, people, globe, gear, star, box, pen (null: the default icon)"),
+};
+// The Work map's icon keys (work/icons.js draws them; an uploaded image is set on the page).
+const WORK_ICON_KEYS = ["ticket", "signal", "mapsect", "merge", "enter", "citygrid", "browser", "parcel", "layers", "briefcase", "flag", "chart", "doc", "code", "people", "globe", "gear", "star", "box", "pen", "ardform"];
+const GOAL_MAP_FIELDS = {
+  icon: z.string().max(40).nullable().optional().describe("the goal's badge on the Work map: an icon key (as for projects, or ardform), null for an automatic monogram"),
+  colour: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #RRGGBB").nullable().optional().describe("the goal's identity colour on the Work map (its projects and task cards share it); an orange-family colour"),
 };
 // Clean the template fields of a project before they are written. Returns the patch and notes for the caller.
 // deno-lint-ignore no-explicit-any
 function projectPatch(a: any, side: string | null): { p: Record<string, unknown>; notes: string[] } {
   const p: Record<string, unknown> = {}, notes: string[] = [];
   for (const k of ["side", "status", "start_date", "end_date", "client", "aim", "summary", "key_links", "info_fields"]) if (a[k] !== undefined) p[k] = a[k];
+  if (a.icon !== undefined) { if (a.icon === null || a.icon === "") p.map_icon = null; else if (WORK_ICON_KEYS.includes(a.icon)) p.map_icon = a.icon; else notes.push("unknown icon \"" + a.icon + "\"; keys: " + WORK_ICON_KEYS.join(", ")); }
   const s = p.side !== undefined ? p.side : side;
   if (Array.isArray(p.info_fields) && s === "google" && (p.info_fields as string[]).includes("money")) { p.info_fields = (p.info_fields as string[]).filter((x) => x !== "money"); notes.push("money is not shown for Google work, so it was left out of the info bar"); }
   if (s === "google" && (a.client || a.aim || a.summary) && /\b(confidential|internal only|do not share)\b/i.test([a.client, a.aim, a.summary].join(" "))) notes.push("reminder: keep internal Google content out of the planner");
@@ -2239,14 +2247,17 @@ tool("create_goal", {
     score_mode: z.enum(SCORE_MODES).optional().describe("how the 0-100 score is worked out; default tasks"),
     score: z.number().min(0).max(100).nullable().optional().describe("for score_mode manual (8.5/10 = 85)"),
     secondary_areas: z.array(z.enum(AREA_INPUT)).max(3).optional(),
+    ...GOAL_MAP_FIELDS,
   }),
-  handler: async (args: { title: string; priority: string; area: string; due?: string; ongoing?: boolean; score_mode?: string; score?: number | null; secondary_areas?: string[] }) => {
+  handler: async (args: { title: string; priority: string; area: string; due?: string; ongoing?: boolean; score_mode?: string; score?: number | null; secondary_areas?: string[]; icon?: string | null; colour?: string | null }) => {
+    if (args.icon && !WORK_ICON_KEYS.includes(args.icon)) return fail("unknown icon; keys: " + WORK_ICON_KEYS.join(", "));
     const ongoing = !!args.ongoing, mode = args.score_mode || (args.score != null ? "manual" : undefined);
     const { data, error } = await safeWrite((p) => db.from("goals").insert(p).select().single(), {
       user_id: OWNER, title: args.title, priority: args.priority, category: args.area,
       due: ongoing ? null : (args.due || null), ongoing,
       ...(mode ? { score_mode: mode } : {}), ...(args.score !== undefined ? { score: args.score, score_history: scoreHist([], berlinToday(), args.score), score_updated_at: new Date().toISOString() } : {}),
       ...(args.secondary_areas ? { secondary_categories: args.secondary_areas.map(normArea) } : {}),
+      ...(args.icon !== undefined ? { map_icon: args.icon || null } : {}), ...(args.colour !== undefined ? { colour: args.colour || null } : {}),
     });
     if (error) return fail(error.message);
     if (mode && mode !== "manual") await refreshGoalScores();
@@ -2255,7 +2266,7 @@ tool("create_goal", {
 });
 
 tool("edit_goal", {
-  description: "Edit an existing goal by id: title, priority, area, secondary areas, due date, or its score (score_mode manual | sleep | workout | net_zero | tasks; score for manual). Only the fields you pass are changed.",
+  description: "Edit an existing goal by id: title, priority, area, secondary areas, due date, its score (score_mode manual | sleep | workout | net_zero | tasks; score for manual), or its Work map badge (icon) and identity colour (colour). Only the fields you pass are changed.",
   inputSchema: z.object({
     id: z.string(),
     title: z.string().optional(),
@@ -2266,9 +2277,12 @@ tool("edit_goal", {
     score_mode: z.enum(SCORE_MODES).optional().describe("manual | sleep | workout | net_zero | tasks"),
     score: z.number().min(0).max(100).nullable().optional().describe("sets a manual score (8.5/10 = 85); switches the goal to manual"),
     secondary_areas: z.array(z.enum(AREA_INPUT)).max(3).optional(),
+    ...GOAL_MAP_FIELDS,
   }),
   handler: async (args: any) => {
     const patch: Record<string, unknown> = {};
+    if (args.icon !== undefined) { if (args.icon && !WORK_ICON_KEYS.includes(args.icon)) return fail("unknown icon; keys: " + WORK_ICON_KEYS.join(", ")); patch.map_icon = args.icon || null; }
+    if (args.colour !== undefined) patch.colour = args.colour || null;
     if (args.title !== undefined) patch.title = args.title;
     if (args.priority !== undefined) patch.priority = args.priority;
     if (args.area !== undefined) patch.category = args.area;
@@ -4672,6 +4686,7 @@ tool("memory_archive", {
 // log records them with author "claude" and Today's "What Claude changed" feed shows them.
 const ITEM_KINDS = ["task", "event", "deadline", "block"] as const;
 const ITEM_STATUS = ["open", "done", "archived", "someday"] as const;
+const ITEM_EDIT_STATUS = ["open", "waiting", "done", "archived", "someday"] as const;   // waiting: a real status (Work redesign)
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hhmm = (t: string | null | undefined) => t ? String(t).slice(0, 5) : null;
 const minsToHHMM = (m: number) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
@@ -4695,7 +4710,7 @@ function itemOut(row: any, table: string, openDeps?: Set<string>) {
   const kind = ccKind(row, table), hasDone = kind === "task" || kind === "deadline";
   const start = hhmm(row.time_of_day), dur = row.duration_minutes || null, deps = table === "actions" ? (row.dependencies || []).map((d: { id: string }) => d.id) : [];
   return {
-    id: row.id, kind, title: row.title, notes: row.notes_md || "",
+    id: row.id, kind, title: row.title, notes: row.notes_md || "", ...(table === "actions" && row.status === "waiting" ? { waiting: true } : {}),
     area: row.category || null, secondaryAreas: row.secondary_categories || [],
     goalId: table === "actions" && row.parent_type === "goal" ? row.parent_id : null,
     projectId: table === "actions" && row.parent_type === "project" ? row.parent_id : null,
@@ -4797,7 +4812,8 @@ function statusPatch(status: string, row: any, table: string): Record<string, un
   if (table === "events") { if (status === "done" || status === "someday") return "an event has no " + status + " state"; return p; }
   if (status === "someday") { p.someday = true; p.date = null; p.time_of_day = null; }
   else if (status === "done") { if (row.recurrence) return "a repeating task is ticked off per date: use set_done (kind item) with the date"; p.done = true; p.someday = false; }
-  else { p.done = false; p.someday = false; }
+  else if (status === "waiting") { p.done = false; p.someday = false; p.status = "waiting"; }
+  else { p.done = false; p.someday = false; if (table === "actions") p.status = "open"; }
   return p;
 }
 // deno-lint-ignore no-explicit-any
@@ -4846,7 +4862,7 @@ tool("create_item", {
 });
 tool("edit_item", {
   description: "Change any field of an item (task, event, deadline or block). Only the fields you pass change. status: open | done | archived | someday (done for a repeating task needs set_done (kind item) with a date). To move one date of a repeating item use recurrence (action edit_occurrence) or recurrence (action skip). Returns the full item.",
-  inputSchema: z.object({ id: ITEM_ID, kind: z.enum(ITEM_KINDS).optional().describe("task, deadline and block can switch between each other; event cannot"), status: z.enum(ITEM_STATUS).optional(), ...ITEM_FIELDS }),
+  inputSchema: z.object({ id: ITEM_ID, kind: z.enum(ITEM_KINDS).optional().describe("task, deadline and block can switch between each other; event cannot"), status: z.enum(ITEM_EDIT_STATUS).optional().describe("waiting: open, but waiting on someone or something"), ...ITEM_FIELDS }),
   handler: async (a: Record<string, unknown>) => { const { id, ...rest } = a; return itemResult(await itemEdit(String(id), rest)); },
 });
 tool("get_item", {
@@ -6312,8 +6328,8 @@ async function workRaw(withHours = true): Promise<any> {
   const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
   const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
   const [projects, goals, actions, events, stats, links, milestones, invoices, accounts] = await Promise.all([
-    rows(own("projects", "*").is("archived_at", null)), rows(own("goals", "id,title,category,pillar,side,archived_at")),
-    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md").is("archived_at", null)),
+    rows(own("projects", "*").is("archived_at", null)), rows(own("goals", "id,title,category,pillar,side,archived_at,colour,map_icon,map_pos,created_at")),
+    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at").is("archived_at", null)),
     rows(own("events", "id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
     rows(own("project_stats", "*")), rows(own("links", "id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
     rows(own("milestones", "id,title,date,year,month,sort_date,project_id,archived_at").not("project_id", "is", null).is("archived_at", null)),

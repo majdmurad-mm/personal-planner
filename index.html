@@ -21802,8 +21802,8 @@
     var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
     var got = await Promise.all([
       rows(sb.from("projects").select("*").is("archived_at", null)),
-      rows(sb.from("goals").select("id,title,category,pillar,side,archived_at")),
-      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md").is("archived_at", null)),
+      rows(sb.from("goals").select("id,title,category,pillar,side,archived_at,colour,map_icon,map_pos,created_at")),
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at").is("archived_at", null)),
       rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
       rows(sb.from("project_stats").select("*")),
       rows(sb.from("links").select("id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
