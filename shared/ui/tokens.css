@@ -21,6 +21,8 @@
   --ui-accent-ink:#F1EEE7;   /* text on a filled accent */
   --ui-accent-soft:#D3E5D7;  /* a quiet tint of the accent (selected rows) */
   --ui-glow:rgba(0,121,61,.30);
+  --ui-fill:#00793D;         /* a filled accent surface (hovered card, pressed chip, current tab, primary button) */
+  --ui-fill-ink:#F1EEE7;     /* paper-white text and icons on it: 5.0:1 */
   /* status: always with a second cue (filled dot = pain, ring = watch, square = medical) */
   --ui-pain:#B23A26;
   --ui-watch:#875C00;
@@ -59,6 +61,8 @@
   --ui-accent-ink:#11140F;
   --ui-accent-soft:#2A3D2F;
   --ui-glow:rgba(92,203,137,.32);
+  --ui-fill:#1C7043;         /* deeper green, so paper-white text and icons stay readable on it: 5.1:1 */
+  --ui-fill-ink:#EEEAE1;
   --ui-pain:#EE7A63;
   --ui-watch:#E6B54E;
   --ui-medical:#93A0F0;

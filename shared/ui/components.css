@@ -33,12 +33,12 @@
 .pp-btn[disabled]{opacity:.5;cursor:default;box-shadow:none}
 .pp-btn.br::before,.pp-tab::before{content:"[";color:var(--ui-muted);margin-right:3px}
 .pp-btn.br::after,.pp-tab::after{content:"]";color:var(--ui-muted);margin-left:3px}
-.pp-btn.primary{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.pp-btn.primary{background:var(--ui-fill);border-color:var(--ui-fill);color:var(--ui-fill-ink)}
 .pp-btn.primary.br::before,.pp-btn.primary.br::after{color:inherit}
 .pp-btn.quiet{background:transparent;box-shadow:none;border-color:var(--ui-line)}
 .pp-btn.icon{width:32px;padding:0}
 .pp-btn.sm{min-height:28px;padding:2px 8px;font-size:12px}
-.pp-btn[aria-pressed=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.pp-btn[aria-pressed=true]{background:var(--ui-fill);border-color:var(--ui-fill);color:var(--ui-fill-ink)}
 .pp-btn[aria-pressed=true].br::before,.pp-btn[aria-pressed=true].br::after{color:inherit}
 
 /* a text link in the mono voice */
@@ -50,14 +50,14 @@
 .pp-tab{display:inline-flex;align-items:center;min-height:32px;padding:4px 8px;border:1px solid transparent;border-radius:var(--ui-radius);background:none;color:var(--ui-ink);
   font:500 12.5px/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;cursor:pointer;text-decoration:none}
 .pp-tab:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
-.pp-tab[aria-current=page],.pp-tab[aria-selected=true],.pp-tab[aria-pressed=true]{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
+.pp-tab[aria-current=page],.pp-tab[aria-selected=true],.pp-tab[aria-pressed=true]{background:var(--ui-fill);color:var(--ui-fill-ink);border-color:var(--ui-fill)}
 .pp-tab[aria-current=page]::before,.pp-tab[aria-current=page]::after,.pp-tab[aria-selected=true]::before,.pp-tab[aria-selected=true]::after,.pp-tab[aria-pressed=true]::before,.pp-tab[aria-pressed=true]::after{color:inherit}
 
 /* ---------- chips: small toggles (layers, filters) ---------- */
 .pp-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 8px;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);
   background:var(--ui-card);color:var(--ui-ink);font:500 12px/1 var(--ui-mono);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;cursor:pointer;box-shadow:var(--ui-lift)}
 .pp-chip:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
-.pp-chip[aria-pressed=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.pp-chip[aria-pressed=true]{background:var(--ui-fill);border-color:var(--ui-fill);color:var(--ui-fill-ink)}
 
 /* ---------- inputs: pressed in ---------- */
 .pp-input{width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-sunk);color:var(--ui-ink);
@@ -98,10 +98,15 @@ button.pp-stat:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
 .pp-door-f{position:relative;display:grid;place-items:center;width:min(var(--door-icon,64px),calc(100cqh - 20px),calc(100cqw - 20px));height:min(var(--door-icon,64px),calc(100cqh - 20px),calc(100cqw - 20px))}
 .pp-door-f svg{width:78%;height:78%}
 .pp-door-s{padding:6px 10px 8px;border-top:1px dotted var(--ui-line-strong);font:400 14px/1.35 var(--ui-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pp-door:hover,.pp-door:focus-visible{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
+.pp-door:hover,.pp-door:focus-visible{background:var(--ui-fill);color:var(--ui-fill-ink);border-color:var(--ui-fill)}
 .pp-door:hover{box-shadow:var(--ui-hover)}
-.pp-door:hover .pp-cm,.pp-door:focus-visible .pp-cm{border-color:var(--ui-accent-ink)}
-.pp-door:hover .pp-door-h,.pp-door:focus-visible .pp-door-h,.pp-door:hover .pp-door-s,.pp-door:focus-visible .pp-door-s{border-color:color-mix(in srgb,var(--ui-accent-ink) 45%,transparent)}
+.pp-door:hover .pp-cm,.pp-door:focus-visible .pp-cm{border-color:var(--ui-fill-ink)}
+/* the section icon: drawn in the accent with a soft glow; paper-white on a filled (hovered or focused) card */
+.pp-door-f{color:var(--ui-accent)}
+.pp-door-f .pp-icon{filter:drop-shadow(0 0 3px var(--ui-glow))}
+.pp-door:hover .pp-door-f,.pp-door:focus-visible .pp-door-f,.pp-door[aria-current=page] .pp-door-f{color:var(--ui-fill-ink)}
+.pp-door:hover .pp-door-f .pp-icon,.pp-door:focus-visible .pp-door-f .pp-icon{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--ui-fill-ink) 55%,transparent))}
+.pp-door:hover .pp-door-h,.pp-door:focus-visible .pp-door-h,.pp-door:hover .pp-door-s,.pp-door:focus-visible .pp-door-s{border-color:color-mix(in srgb,var(--ui-fill-ink) 45%,transparent)}
 .pp-door:active{box-shadow:var(--ui-press)}
 
 /* ---------- legend line ---------- */

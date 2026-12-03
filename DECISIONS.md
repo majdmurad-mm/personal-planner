@@ -230,3 +230,17 @@ page in the owner's browser.
   browser (clicking it changes the stored preference).
 - The database change from step 4 (outer regions → inner parts) is already live, because the database is shared;
   the live site's older Body page keeps working with it (a note on a skin place now pins to the part under the skin).
+
+# Decisions: Health improvements (after the redesign)
+
+## 1. Door card icons in green
+
+**Icons** are drawn in Health green (`#00793D` light, `#5CCB89` dark) with a 3 px soft glow in the same green. On a
+hovered or focused card, which fills green, the icon and the text turn paper-white and keep a faint paper glow.
+
+**A deeper green for filled surfaces in dark mode** (new shared tokens `--ui-fill` / `--ui-fill-ink`). *Why:* the
+dark-mode accent `#5CCB89` is light, so paper-white on it reads at about 2:1; the brief asks for a paper-white icon
+on the filled card and the rules ask for 4.5:1. `#1C7043` carries paper-white at 5.1:1. Light mode keeps `#00793D`
+(paper on it 5.0:1). The same tokens now fill pressed chips, current tabs and primary buttons, so every filled
+green element follows one rule. *Other options:* dark icons on the bright green (what dark mode did before; the
+brief asks for paper-white), or a lighter paper (still under 4.5:1).
