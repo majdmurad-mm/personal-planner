@@ -84,3 +84,84 @@
   --ui-cleared:#9C988D;
   color-scheme:dark;
 }
+
+/* ===================== Depth pass: elevation, inset, surfaces, glow, frames =====================
+   Elements are physical: raised slabs (a light top edge, a darker bottom edge, a short key-light shadow and a wide
+   ambient one), sunken wells (inputs, tracks, pressed buttons), engraved frames, and accent things that glow.
+   Light comes from above everywhere; shadows always fall down. Every component takes its depth from these tokens.
+   Glows follow --glow-c (the page's accent by default); an element with its own colour gets class pp-glowc and sets
+   --glow-c (or --g / --c), and the recipes are worked out again for it.
+   The older names (--ui-elev-*, --ui-press, --ui-hover, --ui-lift, --ui-edge) point at the new ones. */
+.ppui{
+  --surface-0:#F1EEE7;                 /* the page ground: solid, never a gradient */
+  --surface-1:#FAF8F3;                 /* raised: a step whiter */
+  --surface-2:#FEFDFB;                 /* raised higher (hover, hero, door cards) */
+  --surface-well:#E7E3DA;              /* sunk in: inputs, tracks */
+  --hi:rgba(255,255,255,.75);          /* the light top edge */
+  --lo:rgba(27,27,25,.07);             /* the darker bottom edge */
+  --sh-key:27,27,25;                   /* shadow colour (r,g,b) */
+  --elev-0:none;
+  --elev-1:inset 0 1px 0 var(--hi),inset 0 -1px 0 var(--lo),0 1px 2px rgba(var(--sh-key),.12),0 4px 12px rgba(var(--sh-key),.08);
+  --elev-2:inset 0 1px 0 var(--hi),inset 0 -1px 0 var(--lo),0 2px 4px rgba(var(--sh-key),.14),0 10px 24px rgba(var(--sh-key),.10);
+  --elev-3:inset 0 1px 0 var(--hi),inset 0 -1px 0 var(--lo),0 6px 12px rgba(var(--sh-key),.16),0 20px 40px rgba(var(--sh-key),.14);
+  --elev-list:inset 0 1px 0 var(--hi),0 1px 2px rgba(var(--sh-key),.10);          /* long lists and big grids: a lighter raise */
+  --inset:inset 0 1px 3px rgba(var(--sh-key),.16),inset 0 -1px 0 rgba(255,255,255,.55);
+  /* a slab's surface: a 2–3 % falloff from top to bottom, read as light, never as a gradient */
+  --sheen:linear-gradient(180deg,rgba(255,255,255,.5) 0%,rgba(255,255,255,0) 45%,rgba(27,27,25,.025) 100%);
+  /* a lit accent fill: brighter in the middle, a touch darker toward the edges (contrast only goes up) */
+  --lit:radial-gradient(120% 150% at 50% 35%,rgba(255,255,255,.07) 0%,rgba(255,255,255,0) 45%,rgba(0,0,0,.10) 100%);
+  --lit-edge:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(0,0,0,.18);
+  /* engraved frames: a low-contrast line, a faint shadow inside the top, a light line under the bottom */
+  --frame-line:rgba(27,27,25,.20);
+  --frame:inset 0 1px 2px rgba(var(--sh-key),.07),0 1px 0 rgba(255,255,255,.6);
+  --glow-alert-c:#C62F1E;
+  --glow-a1:42%;--glow-a2:24%;--glow-a3:10%;   /* light mode: glows present, but quieter */
+  --depth-ms:140ms;
+  --ui-card:var(--surface-1);--ui-sunk:var(--surface-well);
+}
+.ppui[data-theme=dark],html[data-theme=dark] .ppui:not([data-theme]){
+  --surface-0:#16191D;                 /* deep slate */
+  --surface-1:#222830;                 /* raised slabs are lighter slate */
+  --surface-2:#2A313A;
+  --surface-well:#101316;
+  --hi:rgba(255,255,255,.09);
+  --lo:rgba(0,0,0,.32);
+  --sh-key:0,0,0;
+  --elev-1:inset 0 1px 0 var(--hi),inset 0 -1px 0 var(--lo),0 1px 2px rgba(0,0,0,.42),0 4px 12px rgba(0,0,0,.30);
+  --elev-2:inset 0 1px 0 var(--hi),inset 0 -1px 0 var(--lo),0 2px 4px rgba(0,0,0,.46),0 10px 24px rgba(0,0,0,.36);
+  --elev-3:inset 0 1px 0 var(--hi),inset 0 -1px 0 var(--lo),0 6px 12px rgba(0,0,0,.50),0 20px 40px rgba(0,0,0,.46);
+  --elev-list:inset 0 1px 0 var(--hi),0 1px 2px rgba(0,0,0,.36);
+  --inset:inset 0 1px 3px rgba(0,0,0,.6),inset 0 -1px 0 rgba(255,255,255,.06);
+  --sheen:linear-gradient(180deg,rgba(255,255,255,.035) 0%,rgba(255,255,255,0) 50%,rgba(0,0,0,.05) 100%);
+  --lit:radial-gradient(120% 150% at 50% 35%,rgba(255,255,255,.10) 0%,rgba(255,255,255,0) 45%,rgba(0,0,0,.14) 100%);
+  --lit-edge:inset 0 1px 0 rgba(255,255,255,.30),inset 0 -1px 0 rgba(0,0,0,.28);
+  --frame-line:rgba(238,234,225,.14);
+  --frame:inset 0 1px 3px rgba(0,0,0,.38),0 1px 0 rgba(255,255,255,.045);
+  --glow-alert-c:#F0634F;
+  --glow-a1:60%;--glow-a2:35%;--glow-a3:15%;
+  --ui-paper:var(--surface-0);--ui-card:var(--surface-1);--ui-sunk:var(--surface-well);
+}
+/* glow recipes: worked out where the colour is known (the page, or an element with its own colour) */
+.ppui{--glow-c:var(--ui-accent)}
+.ppui .pp-glowc{--glow-c:var(--g,var(--c,var(--ui-accent)))}
+.ppui,.ppui .pp-glowc{
+  --glow:0 0 0 1px color-mix(in srgb,var(--glow-c) var(--glow-a1),transparent),0 0 14px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent),0 0 28px color-mix(in srgb,var(--glow-c) var(--glow-a3),transparent);
+  --glow-soft:0 0 0 1px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent),0 0 12px color-mix(in srgb,var(--glow-c) var(--glow-a3),transparent);
+  --glow-alert:0 0 0 1px color-mix(in srgb,var(--glow-alert-c) var(--glow-a1),transparent),0 0 14px color-mix(in srgb,var(--glow-alert-c) var(--glow-a2),transparent);
+  --icon-glow:drop-shadow(0 0 3px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent));
+  --icon-glow-strong:drop-shadow(0 0 5px color-mix(in srgb,var(--glow-c) var(--glow-a1),transparent));
+  --text-glow:0 0 12px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent);
+  /* the older names */
+  --ui-edge:inset 0 1px 0 var(--hi);
+  --ui-elev-1:var(--elev-1);--ui-elev-2:var(--elev-2);--ui-elev-3:var(--elev-3);--ui-lift:var(--elev-2);
+  --ui-press:var(--inset);
+  --ui-hover:var(--elev-2),var(--glow-soft);
+  --ui-bad-glow:var(--glow-alert);
+  --ui-focus:0 0 0 2px var(--surface-0),0 0 0 4px var(--glow-c),0 0 16px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent);
+}
+/* reduced transparency: glows become solid outlines */
+@media (prefers-reduced-transparency:reduce){
+  .ppui,.ppui .pp-glowc{--glow:0 0 0 2px var(--glow-c);--glow-soft:0 0 0 1px var(--glow-c);--glow-alert:0 0 0 2px var(--glow-alert-c);--icon-glow:none;--icon-glow-strong:none;--text-glow:none;
+    --ui-focus:0 0 0 2px var(--surface-0),0 0 0 4px var(--glow-c);--sheen:none;--lit:none}
+}
+@media (prefers-reduced-motion:reduce){.ppui{--depth-ms:0ms}}

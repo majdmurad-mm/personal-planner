@@ -142,3 +142,74 @@ button.pp-stat:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
 .pp-icon *{vector-effect:non-scaling-stroke}
 
 @media (prefers-reduced-motion:reduce){.pp-btn,.pp-door,.pp-chip{transition:none}}
+
+/* ===================== Depth pass: every component is raised, sunk or engraved (tokens.css) =====================
+   Raised at rest (--elev-1), one level up and 1 px higher on hover, sunk when pressed (--inset). Accent states are lit
+   fills with a halo (--lit, --glow). Wells are sunk. Frames are engraved, their label on a notch in the line. */
+.pp-btn,.pp-chip,.pp-tab,.pp-door,.pp-stat,.pp-card{transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease,background-color var(--depth-ms) ease,border-color var(--depth-ms) ease,color var(--depth-ms) ease}
+/* buttons */
+.pp-btn{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+.pp-btn:hover{border-color:color-mix(in srgb,var(--glow-c) 55%,var(--frame-line));box-shadow:var(--elev-2),var(--glow-soft);transform:translateY(-1px);background-color:var(--surface-2)}
+.pp-btn:active{box-shadow:var(--inset);transform:translateY(0);background:var(--surface-well)}
+.pp-btn:focus-visible{box-shadow:var(--elev-2),var(--ui-focus)}
+.pp-btn[disabled],.pp-btn[disabled]:hover{opacity:.5;box-shadow:none;transform:none;background:transparent;border-style:dashed}
+.pp-btn.primary,.pp-btn[aria-pressed=true]{background:var(--ui-fill) var(--lit);border-color:var(--ui-fill);color:var(--ui-fill-ink);box-shadow:var(--lit-edge),var(--elev-1),var(--glow)}
+.pp-btn.primary:hover,.pp-btn[aria-pressed=true]:hover{background-color:var(--ui-fill);box-shadow:var(--lit-edge),var(--elev-2),var(--glow),0 0 22px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent)}
+.pp-btn.primary:active,.pp-btn[aria-pressed=true]:active{box-shadow:var(--inset);background:var(--ui-fill)}
+.pp-btn.quiet{background:transparent;box-shadow:none;border-color:var(--frame-line)}
+.pp-btn.quiet:hover{background:var(--surface-1);box-shadow:var(--elev-1)}
+/* tabs and segmented controls: the track is a well, the current one a raised, lit pill */
+.pp-tabs,.pp-seg{display:inline-flex;flex-wrap:wrap;gap:3px;padding:3px;border-radius:calc(var(--ui-radius) + 3px);background:var(--surface-well);box-shadow:var(--inset)}
+.pp-tab{border-color:transparent}
+.pp-tab:hover{border-color:transparent;background:var(--surface-1);box-shadow:var(--elev-1)}
+.pp-tab[aria-current=page],.pp-tab[aria-selected=true],.pp-tab[aria-pressed=true]{background:var(--ui-fill) var(--lit);border-color:var(--ui-fill);box-shadow:var(--lit-edge),var(--elev-1),var(--glow)}
+.pp-tab:active{box-shadow:var(--inset)}
+.pp-tab:focus-visible{box-shadow:var(--ui-focus)}
+/* chips */
+.pp-chip{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+.pp-chip:hover{border-color:color-mix(in srgb,var(--glow-c) 55%,var(--frame-line));box-shadow:var(--elev-2),var(--glow-soft);transform:translateY(-1px)}
+.pp-chip[aria-pressed=true]{background:var(--ui-fill) var(--lit);border-color:var(--ui-fill);box-shadow:var(--lit-edge),var(--elev-1),var(--glow)}
+.pp-chip:active{box-shadow:var(--inset);transform:none}
+i.pp-chip,span.pp-chip{cursor:default}
+/* inputs: wells; focus keeps the well and adds the glow ring */
+.pp-input{background:var(--surface-well);border-color:var(--frame-line);box-shadow:var(--inset)}
+.pp-input:focus,.pp-input:focus-visible{outline:none;border-color:var(--glow-c);box-shadow:var(--inset),var(--glow)}
+/* checkboxes and radios inside the new look: a small well, lit when on */
+.ppui input[type=checkbox],.ppui input[type=radio]{appearance:none;-webkit-appearance:none;width:16px;height:16px;margin:0;flex:none;border:1px solid var(--frame-line);background:var(--surface-well);box-shadow:var(--inset);border-radius:3px;display:inline-grid;place-content:center;cursor:pointer;vertical-align:-3px}
+.ppui input[type=radio]{border-radius:50%}
+.ppui input[type=checkbox]:checked,.ppui input[type=radio]:checked{background:var(--ui-fill) var(--lit);border-color:var(--ui-fill);box-shadow:var(--lit-edge),var(--glow)}
+.ppui input[type=checkbox]:checked::after{content:"";width:8px;height:4px;border:2px solid var(--ui-fill-ink);border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.ppui input[type=radio]:checked::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--ui-fill-ink)}
+.ppui input[type=checkbox]:focus-visible,.ppui input[type=radio]:focus-visible{outline:none;box-shadow:var(--ui-focus)}
+/* a toggle: <button class="pp-toggle" role="switch" aria-checked="true"> */
+.pp-toggle{position:relative;width:38px;height:22px;border-radius:11px;border:1px solid var(--frame-line);background:var(--surface-well);box-shadow:var(--inset);cursor:pointer;padding:0}
+.pp-toggle::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--surface-2);box-shadow:var(--elev-1);transition:transform var(--depth-ms) ease}
+.pp-toggle[aria-checked=true]{background:var(--ui-fill) var(--lit);border-color:var(--ui-fill);box-shadow:var(--inset),var(--glow)}
+.pp-toggle[aria-checked=true]::after{transform:translateX(16px)}
+/* frames: engraved, the label on a notch */
+.pp-frame{border-color:var(--frame-line);box-shadow:var(--frame)}
+.pp-frame-l{background:var(--surface-0);box-shadow:none}
+/* cards, stat tiles */
+.pp-card{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-2)}
+.pp-stat{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+button.pp-stat:hover{border-color:color-mix(in srgb,var(--glow-c) 55%,var(--frame-line));box-shadow:var(--elev-2),var(--glow-soft);transform:translateY(-1px)}
+button.pp-stat:active{box-shadow:var(--inset);transform:none}
+/* door cards: level 2; the icon frame engraved, the icon glowing; hover lifts and glows; filled = a lit fill with a halo */
+.pp-door{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-2)}
+.pp-door-h{border-bottom-color:var(--frame-line)}
+.pp-door-f{box-shadow:var(--frame);border-radius:2px}
+.pp-door-f .pp-icon,.pp-door-f svg{filter:var(--icon-glow)}
+.pp-door:hover,.pp-door:focus-visible,.pp-door[aria-current=page]{background:var(--ui-fill) var(--lit);border-color:var(--ui-fill);box-shadow:var(--lit-edge),var(--elev-3),var(--glow);transform:translateY(-1px)}
+.pp-door[aria-current=page]{transform:none}
+.pp-door:hover .pp-door-f,.pp-door:focus-visible .pp-door-f{box-shadow:none}
+.pp-door:hover .pp-door-f .pp-icon,.pp-door:focus-visible .pp-door-f .pp-icon,.pp-door:hover .pp-door-f svg,.pp-door:focus-visible .pp-door-f svg{filter:drop-shadow(0 0 4px color-mix(in srgb,var(--ui-fill-ink) 50%,transparent))}
+.pp-door:active{box-shadow:var(--inset);transform:none}
+/* list rows and popovers */
+.pp-row{background:var(--surface-1) var(--sheen);border:1px solid var(--frame-line);border-radius:var(--ui-radius);box-shadow:var(--elev-list)}
+.pp-pop{background:var(--surface-2);border:1px solid var(--frame-line);border-radius:var(--ui-radius);box-shadow:var(--elev-3)}
+/* status badges: small raised circles with a faint glow in their colour */
+.pp-st{background:var(--surface-1);box-shadow:inset 0 1px 0 var(--hi),0 1px 2px rgba(var(--sh-key),.18),0 0 7px color-mix(in srgb,currentColor var(--glow-a2),transparent)}
+.pp-st.pain,.ppui[data-theme=dark] .pp-st.pain{box-shadow:inset 0 1px 0 var(--hi),0 1px 2px rgba(var(--sh-key),.18),0 0 9px color-mix(in srgb,currentColor var(--glow-a1),transparent)}
+/* accent line icons glow softly */
+.pp-icon.glow,.pp-glow-icon{filter:var(--icon-glow)}
+@media (prefers-reduced-motion:reduce){.pp-btn,.pp-chip,.pp-tab,.pp-door,.pp-stat,.pp-card,.pp-toggle::after{transition:none}.pp-btn:hover,.pp-chip:hover,.pp-door:hover,button.pp-stat:hover{transform:none}}
