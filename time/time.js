@@ -313,7 +313,7 @@
 
     load();
     return {
-      update: function (d) { d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; tm.dataset.theme = theme; if (tl) setTimeout(function () { tl.theme(); }, 30); } if (d.tab && d.tab !== S.tab) setTab(d.tab); if (d.refresh) load(true); else if (d.todayData && todayHandle && todayHandle.update) todayHandle.update(d.todayData); },
+      update: function (d) { d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; tm.dataset.theme = theme; if (tl) setTimeout(function () { tl.theme(); }, 30); } if (d.tab && d.tab !== S.tab) setTab(d.tab); if (d.todayData && todayHandle && todayHandle.update) todayHandle.update(d.todayData); if (d.refresh) load(true); },
       show: function (tab) { if (tab) setTab(tab); },
       state: function () { return { tab: S.tab, level: S.level, sel: S.sel, loading: S.loading, form: S.form && S.form.type, timeline: tl ? tl.state() : null, hasRaw: !!S.raw }; },
       timeline: function () { return tl; }, today: function () { return todayHandle; },

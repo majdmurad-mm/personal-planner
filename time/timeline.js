@@ -86,7 +86,7 @@
     function level(name, around) {
       if (name === "life") return fit(true);
       var c = around != null ? around : dayAt(S.W / 2), t = dn(D.today), ppd = name === "week" ? S.W / 9 : S.W / 380, half = S.W / 2 / ppd;
-      var whole = P.levelOf(S.ppd) === "life" && S.ppd <= minPpd() * 1.5;                              // from the whole view, a level button goes to today
+      var whole = S.mode === "past" ? dayAt(S.W) >= t : dayAt(0) <= t + 1;                             // today is in view: a level button keeps it there
       if (around == null && S.mode === "past" && (whole || c + half > t)) c = t + 1 + 14 / ppd - half;       // keep today at the right edge instead of empty future
       if (around == null && S.mode === "future" && (whole || c - half < t)) c = t + half - 14 / ppd;
       go({ ppd: ppd, center: c }, true);
@@ -108,7 +108,7 @@
     /* ----- drawing ----- */
     function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); }
     function fitText(t, w) { if (w < 14) return ""; if (ctx.measureText(t).width <= w) return t; var n = t.length; while (n > 1 && ctx.measureText(t.slice(0, n) + "…").width > w) n--; return n > 1 ? t.slice(0, n) + "…" : ""; }
-    function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+    function rr(x, y, w, h, r) { w = Math.max(0.5, w); h = Math.max(0.5, h); r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
     function paint() {
       if (!D || !S.W) return;
       var W = S.W, H = S.H, a = Math.floor(dayAt(0)) - 1, b = Math.ceil(dayAt(W)) + 1, t = dn(D.today), lv = P.levelOf(S.ppd);

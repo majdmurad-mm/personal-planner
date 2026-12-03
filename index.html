@@ -4547,6 +4547,7 @@
     if(activeSection === "knowledge") renderKnowledge();
     if(activeSection === "comm") renderComm();
     if(activeSection === "day" && dayHandle) dayHandle.update({ theme:next });
+    if(activeSection === "time") renderTime();
   });
 
   // Sidebar hide/show. The data-sidebar-collapsed attribute (if saved) is already applied pre-paint
@@ -21446,7 +21447,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "1", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "3", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future))?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? { tab:m[1] || null } : null; }
   function timeLoadScripts(){
     if(window.PPTimePage && window.PPTime && window.PPTimeline) return Promise.resolve();

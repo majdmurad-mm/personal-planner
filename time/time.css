@@ -179,3 +179,6 @@ button.tile:hover{border-color:var(--c)}
   .weekbar{grid-template-columns:repeat(7,24px)}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+/* a heading that receives focus from a script (after opening a chapter) needs no ring */
+h2[tabindex="-1"]:focus{outline:none}
