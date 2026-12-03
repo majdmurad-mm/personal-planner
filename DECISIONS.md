@@ -631,3 +631,29 @@ No health values, amounts, names or places in this file: counts only.
 Also passing: `timelib.test.js` (63, now with work block and pillar checks), and the connector tests `time7.mjs` (now
 with confirm and My week), `pillars7`, `money7`, `fintool` and `body6`. The real page was checked in Chrome on your
 data: the Life map has 24 proposed items, and labels showed no overlap.
+
+# Decisions: Work redesign (mind map) — steps 1–2 done, steps 3–7 not started yet
+
+## Step 1: data
+- **New fields, not the old `icon` column.** Goals and projects already had an `icon` column, which older views use
+  for their own pictures (one Work goal holds an image there). So that it keeps working, the map uses new fields:
+  - `map_icon`: an icon key, or `upload:<path>` for an uploaded image;
+  - `map_pos`: dragged positions;
+  - `goals.colour`: the goal's identity colour.
+  The connector's `icon` argument writes to `map_icon`. *Other option:* reuse `icon`. Rejected, because it would
+  break the older views.
+- **Waiting is `actions.status` ('open' or 'waiting'); done stays the done flag.** 0 tasks had a "Waiting…" title, so
+  0 moved. The rule stays in the migration. `edit_item` takes `status: waiting`.
+- **Uploads go to a private bucket, `work-icons`** (SVG or PNG, 512 KB at most, a per-user folder). Images are shown
+  through signed links.
+- **Colours and icons for your goals and projects** were set by a git-ignored data script, so project names stay out
+  of the public repo.
+- **Palette:** Work orange (Google goal), deep brick (ArdForm), terracotta (Syria), then amber, copper and rust for new
+  goals.
+
+## Step 2: icons
+- The 20 project icons follow your suggestions, plus generic ones, all in the thin-line style.
+- **Goal badges:**
+  - Google gets an automatic "G" monogram (the first letter after the colon in the goal title).
+  - ArdForm gets a **placeholder** mark: a parcel grid with one parcel lifted, over contour lines. No logo file was
+    found in this repo, OneDrive or Drive. Upload the real one in the picker.
