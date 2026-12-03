@@ -1,15 +1,19 @@
-/* People page, part 1 of 2: the data model and the constellation geometry. No DOM in here.
-   The planner hands over its people plus the actions, events and notes that mention them;
-   build() turns that into what the page draws. Signed out, or with nobody yet, sample() supplies
-   invented people so the page can be seen. Every sample name is made up. */
+/* People page, part 1: the data model and the constellation geometry. No DOM in here.
+   The planner hands over its people plus the actions, events, notes and situation notes that mention them;
+   build() turns that into what the page draws. Where someone sits comes from the connection score in
+   supabase/functions/_shared/people.js (PPPeopleScore), the same code the connector uses.
+   Signed out, or with nobody yet, sample() supplies invented people so the page can be seen. Every sample name is made up. */
 (function () {
   "use strict";
+  var SC = window.PPPeopleScore;
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  var RINGS = ["", "Inner", "Close", "Good", "Wider", "Outer"];
+  var BANDS = ["", "Inner", "Close", "Good", "Wider"], RINGS = BANDS;
   var QL = { strong: "Strong", ok: "Steady", weak: "Faint", strained: "Strained", conflict: "In conflict", cut_off: "Cut off" };
   var EN = { nourishing: "Gives energy", neutral: "Even", draining: "Takes energy" };
   var KIND = { call: "Talked", met: "Met", message: "Messaged", other: "In touch" };
   var RHYTHMS = [[0, "No rhythm"], [7, "Weekly"], [14, "Every 2 weeks"], [30, "Monthly"], [60, "Every 2 months"], [90, "Every 3 months"], [180, "Twice a year"], [365, "Yearly"]];
+  /* group colours: calm tokens (people.css --grp-1 … --grp-7, --grp-o for Other), one per sector, biggest group first */
+  var NGRP = 7;
 
   function dayNum(s) { if (!s) return null; var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s)); return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5) : null; }
   function fmtDay(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); return m ? (+m[3]) + " " + MON[+m[2] - 1] : ""; }
@@ -20,45 +24,18 @@
   function bare(name) { return String(name || "").replace(/^\s*[\[(][^\])]*[\])]\s*/, "").trim() || String(name || "?").replace(/[\[\]()]/g, "").trim() || "?"; }
   function shortName(name) { var m = /^\s*[\[(]([^\])]+)[\])]/.exec(String(name || "")); return m ? m[1].trim() : bare(name).split(/\s+/)[0]; }
   function initials(name) { return bare(name).split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2).toUpperCase(); }
-  /* group colours: the same rule as the Clusters view (alphabetical walk through one palette, a chosen colour wins) */
-  // shades of the people blue (shared/areas.js); a group is told apart by its shade and its labelled arc
-  var PALETTE = ["#4ADE80", "#5FA8FF", "#F15A22", "#A78BFA", "#FDE047", "#FB7185", "#2DD4BF", "#FB923C"];
-  function groupColors(names, custom) { var o = {}; names.slice().sort().forEach(function (g, i) { o[g] = (custom && custom[g]) || PALETTE[i % PALETTE.length]; }); return o; }
   /* family roles for the Tree view; "side" only matters for the roles marked true */
   var KIN = { father: "Father", mother: "Mother", brother: "Brother", sister: "Sister", grandfather: "Grandfather", grandmother: "Grandmother", uncle: "Uncle", aunt: "Aunt", cousin: "Cousin",
     partner: "Partner", ex: "Ex-partner", son: "Son", daughter: "Daughter", nephew: "Nephew", niece: "Niece", inlaw: "In-law", relative: "Relative" };
   var KIN_SIDED = { grandfather: 1, grandmother: 1, uncle: 1, aunt: 1, cousin: 1 }, SIDE = { paternal: "Father's side", maternal: "Mother's side" };
   function isoAdd(today, n) { var d = new Date(dayNum(today) * 864e5 + n * 864e5); return d.toISOString().slice(0, 10); }
 
-  /* The relation score, 0-100, from what is already known about a person:
-       closeness circle 35, quality 30, contact 25 (in touch within your rhythm = full; overdue fades to 0 at
-       three times the rhythm; with no rhythm it fades over 8 months; never logged = 8), energy 10.
-       Works on a raw person row (circle, quality, energy, lastContactAt, rhythmDays), so the Clusters view can
-       use it too. Views draw a person's node more transparent the lower the score. */
-  var SC_CIRCLE = { 1: 35, 2: 28, 3: 20, 4: 12, 5: 5 }, SC_QUAL = { strong: 30, ok: 20, weak: 10, strained: 6, conflict: 2, cut_off: 0 }, SC_EN = { nourishing: 10, neutral: 6, draining: 2 };
-  function relScore(r, today) {
-    var circle = r.circle >= 1 && r.circle <= 5 ? r.circle : 4, q = QL[r.quality] ? r.quality : "ok", en = EN[r.energy] ? r.energy : "neutral";
-    var last = r.lastContactAt && today ? Math.max(0, dayNum(today) - dayNum(r.lastContactAt)) : null, rh = r.rhythmDays || null, c, ct;
-    if (last == null) { c = 8; ct = "No contact logged yet"; }
-    else if (rh) { c = 25 * Math.max(0, 1 - Math.max(0, last - rh) / (rh * 2)); ct = last <= rh ? "In touch within your rhythm" : "Last in touch " + ago(last) + ", rhythm " + rhythmText(rh); }
-    else { c = 25 * Math.max(0, 1 - last / 240); ct = "Last in touch " + ago(last) + " (no rhythm set)"; }
-    var parts = [
-      { k: "Closeness", v: SC_CIRCLE[circle], max: 35, t: RINGS[circle] + " circle" },
-      { k: "Quality", v: SC_QUAL[q], max: 30, t: QL[q] },
-      { k: "Contact", v: Math.round(c), max: 25, t: ct },
-      { k: "Energy", v: SC_EN[en], max: 10, t: EN[en] }
-    ];
-    var score = Math.round(parts.reduce(function (s, x) { return s + x.v; }, 0));
-    var label = score >= 75 ? "Very strong" : score >= 55 ? "Strong" : score >= 35 ? "Moderate" : score >= 20 ? "Weak" : "Faint";
-    var low = parts.filter(function (x) { return x.k === "Contact" || x.k === "Quality"; }).sort(function (a, b) { return a.v / a.max - b.v / b.max; })[0], tip = "";
-    if (low.k === "Contact" && low.v / low.max < 0.6) tip = last == null ? "Log your next call or meeting, and set a rhythm, so the score can follow how often you are in touch." : "Getting in touch would lift this the most.";
-    else if (low.k === "Quality" && (q === "strained" || q === "conflict")) tip = "Things are tense; a calm, short conversation might help more than frequency.";
-    return { score: score, label: label, parts: parts, tip: tip, alpha: +(0.3 + 0.7 * score / 100).toFixed(2) };
-  }
-
-  /* raw: { people, actions, events, notes, sits, links, today }  ->  model */
+  /* raw: { people, actions, events, notes, notesRaw, sits, links, history, photos, today } -> model */
   function build(raw) {
     var today = raw.today, t0 = dayNum(today), P = [], byId = {};
+    var rows = (raw.people || []).filter(function (r) { return !r.archivedAt; });
+    var R = SC.all(rows, raw.notesRaw || [], raw.sits || [], today);
+    var hist = {}; (raw.history || []).forEach(function (h) { if (!h.archived_at) (hist[h.person_id] = hist[h.person_id] || []).push(h); });
     (raw.people || []).forEach(function (r) {
       var last = r.lastContactAt ? Math.max(0, t0 - dayNum(r.lastContactAt)) : null, bday = null;
       if (r.birthdayMonth && r.birthdayDay) {
@@ -66,18 +43,28 @@
         if (n < t0) n = Math.round(Date.UTC(y + 1, r.birthdayMonth - 1, r.birthdayDay) / 864e5);
         bday = n - t0;
       }
+      var sc = R[r.id] || SC.compute(r, [], today);
+      var st = SC.settle({ band: r.band || null, band_since: r.bandSince || null, band_pin: r.bandPin || null }, sc.score, today);
+      var hh = (hist[r.id] || []).slice();
+      if (st.moved && st.moved.from) hh.push({ from_band: st.moved.from, to_band: st.moved.to, changed_on: today, reason: st.moved.reason });
       var p = {
         id: r.id, name: r.name || "Unnamed", ini: initials(r.name), circle: r.circle >= 1 && r.circle <= 5 ? r.circle : 4,
-        quality: QL[r.quality] ? r.quality : "ok", energy: EN[r.energy] ? r.energy : "neutral", group: (r.group || "").trim(),
+        quality: QL[r.quality] ? r.quality : "ok", qualitySet: !!QL[r.quality], energy: EN[r.energy] ? r.energy : "neutral", group: (r.group || "").trim(),
         rel: r.relationship || "", loc: r.location || "", yearMet: r.yearMet || null, notes: r.notes || "", contact: r.contact || "",
         last: last, lastDate: r.lastContactAt || null, kind: KIND[r.lastContactKind] ? r.lastContactKind : "other", rhythm: r.rhythmDays || null,
         bday: bday, bdayText: r.birthdayMonth && r.birthdayDay ? r.birthdayDay + " " + MON[r.birthdayMonth - 1] : "", bm: r.birthdayMonth || null, bd: r.birthdayDay || null,
         archived: !!r.archivedAt, inMemory: !!r.inMemory, sits: [], threads: [], up: [], mentions: [], links: [],
         first: shortName(r.name), kinRole: KIN[r.kinRole] ? r.kinRole : "", kinSide: SIDE[r.kinSide] ? r.kinSide : "",
-        job: r.job || "", about: r.about || "", opinions: [], research: []
+        job: r.job || "", about: r.about || "", opinions: [], research: [],
+        /* the live constellation */
+        score: sc.score, parts: sc.parts, sc: sc, band: st.band || 4, bandSince: st.since, pinned: !!r.bandPin, pin: r.bandPin || null,
+        moved: st.moved, saved: { band: r.band || null, bandSince: r.bandSince || null, score: r.connectionScore, scoreOn: r.scoreOn || null },
+        hist: hh, arrow: SC.arrow(hh, today), photoPath: r.photoPath || null, photo: (raw.photos || {})[r.id] || null,
+        daysSince: sc.daysSince, lastMention: sc.lastMention, toneWord: sc.toneWord
       };
+      p.explain = SC.explain({ band_pin: p.pin, band: p.band }, sc);
       p.off = p.archived || p.inMemory || p.quality === "cut_off";       // not on the map
-      p.rs = relScore(r, today);
+      p.alpha = [0, 1, .86, .64, .46][p.band] || .46;                     // brightness follows closeness; the band is the other cue
       P.push(p); byId[p.id] = p;
     });
     (raw.sits || []).forEach(function (s) { var p = byId[s.person_id]; if (p && !s.archived_at) p.sits.push({ id: s.id, t: s.text, date: s.noted_on, by: s.author === "claude" ? "claude" : "me", at: s.created_at || "" }); });
@@ -100,69 +87,78 @@
       p.mentions.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
       if (p.bday != null && p.bday <= 30) p.up.push({ t: "Birthday", date: isoAdd(today, p.bday), n: p.bday, bday: true });
       p.up.sort(function (a, b) { return a.n - b.n; });
-      p.drift = !!(p.rhythm && p.last != null && p.last > p.rhythm);
-      p.fresh = p.rhythm && p.last != null ? Math.max(0, 1 - p.last / (p.rhythm * 1.6)) : null;
-      p.tense = p.quality === "strained" || p.quality === "conflict";
+      p.overdue = !!(p.rhythm && p.last != null && p.last > p.rhythm);
+      p.drift = p.arrow === "out" || p.overdue;
+      p.tense = p.quality === "strained" || p.quality === "conflict" || p.toneWord === "strained";
+      p.quiet = !p.off && ((p.band === 1 && (p.daysSince == null || p.daysSince > SC.QUIET[1])) || (p.band === 2 && p.daysSince != null && p.daysSince > SC.QUIET[2]));
     });
-    /* sectors: the largest groups get their own slice of the sky, everyone else shares "Other" */
+    /* sectors: every group with two or more people on the map gets its own slice (the seven biggest), the rest share "Other" */
     var cnt = {}, on = P.filter(function (p) { return !p.off; });
     on.forEach(function (p) { if (p.group) cnt[p.group] = (cnt[p.group] || 0) + 1; });
-    var top = Object.keys(cnt).filter(function (g) { return cnt[g] >= 3; }).sort(function (a, b) { return cnt[b] - cnt[a] || (a < b ? -1 : 1); }).slice(0, 7);
-    var groups = top.map(function (g) { return { id: g, label: g }; });
+    var top = Object.keys(cnt).filter(function (g) { return cnt[g] >= 2; }).sort(function (a, b) { return cnt[b] - cnt[a] || (a < b ? -1 : 1); }).slice(0, NGRP);
+    var groups = top.map(function (g, i) { return { id: g, label: g, color: "var(--grp-" + (i + 1) + ")", n: cnt[g] }; });
     P.forEach(function (p) { p.g = top.indexOf(p.group) >= 0 ? p.group : "~other"; });
-    if (on.some(function (p) { return p.g === "~other"; }) || !groups.length) groups.push({ id: "~other", label: groups.length ? "Other" : "Everyone" });
+    if (on.some(function (p) { return p.g === "~other"; }) || !groups.length) groups.push({ id: "~other", label: groups.length ? "Other" : "Everyone", color: "var(--grp-o)", n: on.filter(function (p) { return p.g === "~other"; }).length });
     var allGroups = Object.keys(P.reduce(function (o, p) { if (p.group) o[p.group] = 1; return o; }, {})).sort();
-    var colors = raw.colors || groupColors(allGroups);
-    P.forEach(function (p) { p.color = colors[p.group] || ""; });
+    var colors = {}; groups.forEach(function (g) { colors[g.id] = g.color; });
+    P.forEach(function (p) { p.color = colors[p.g] || "var(--grp-o)"; p.gLabel = p.g === "~other" ? (p.group || "No group") : p.group; });
     return { today: today, P: P, byId: byId, groups: groups, allGroups: allGroups, on: on, colors: colors };
   }
 
-  /* what the pulse rail says; gentle wording, no scores */
+  /* the right panel: real signals, gentle words, no scores */
   function pulse(M) {
-    var need = [];
+    var need = [], today = M.today;
     M.on.forEach(function (p) {
-      if (p.threads.length) need.push({ p: p, w: p.tense ? 0 : 1, why: p.threads[0].t, tag: p.threads[0].date ? fmtDay(p.threads[0].date) : "" });
-      else if (p.drift) need.push({ p: p, w: 2, why: "Last in touch " + ago(p.last) + ". You like " + rhythmText(p.rhythm) + ".", tag: "" });
+      var recentMention = p.lastMention && SC.days(p.lastMention, today) <= 30;
+      if (p.threads.length) need.push({ p: p, w: 0, why: p.threads[0].t, tag: p.threads[0].date ? fmtDay(p.threads[0].date) : "open thread" });
+      else if (p.tense && recentMention) need.push({ p: p, w: 1, why: "Things sound strained, and they came up recently.", tag: "strained" });
+      else if (p.arrow === "out") need.push({ p: p, w: 2, why: "Drifted out to " + BANDS[p.band] + " in the last month.", tag: "drifted" });
+      else if (p.quiet) need.push({ p: p, w: 3, why: p.daysSince == null ? "Not mentioned or in touch on record yet." : "Not mentioned or in touch for " + ago(p.daysSince).replace(" ago", "") + ".", tag: BANDS[p.band].toLowerCase() });
+      else if (p.overdue) need.push({ p: p, w: 4, why: "Last in touch " + ago(p.last) + ". You like " + rhythmText(p.rhythm) + ".", tag: "" });
     });
-    need.sort(function (a, b) { return a.w - b.w || a.p.circle - b.p.circle; });
+    need.sort(function (a, b) { return a.w - b.w || a.p.band - b.p.band || (a.p.name < b.p.name ? -1 : 1); });
     var soon = [];
-    M.on.forEach(function (p) { p.up.forEach(function (u) { soon.push({ p: p, n: u.n, why: u.t + " · " + (u.n < 2 ? inDays(u.n) : fmtDay(u.date)) }); }); });
+    M.on.forEach(function (p) { p.up.forEach(function (u) { soon.push({ p: p, n: u.n, bday: !!u.bday, why: u.t + " · " + (u.n < 2 ? inDays(u.n) : fmtDay(u.date)) }); }); });
     soon.sort(function (a, b) { return a.n - b.n; });
     var rec = [];
-    M.P.forEach(function (p) { if (p.sits.length && !p.archived) rec.push({ p: p, s: p.sits[0] }); });
-    rec.sort(function (a, b) { return a.s.date === b.s.date ? (a.s.at < b.s.at ? 1 : -1) : (a.s.date < b.s.date ? 1 : -1); });
-    return { need: need, soon: soon.slice(0, 8), rec: rec.slice(0, 5) };
+    M.P.forEach(function (p) {
+      if (p.archived) return;
+      if (p.sits.length && SC.days(p.sits[0].date, today) <= 60) rec.push({ p: p, date: p.sits[0].date, at: p.sits[0].at, kind: "sit", s: p.sits[0] });
+      p.hist.forEach(function (h) { if (h.from_band && h.reason !== "first" && SC.days(String(h.changed_on).slice(0, 10), today) <= 30) rec.push({ p: p, date: String(h.changed_on).slice(0, 10), at: "", kind: "band", h: h }); });
+    });
+    rec.sort(function (a, b) { return a.date === b.date ? (a.at < b.at ? 1 : -1) : (a.date < b.date ? 1 : -1); });
+    return { need: need, soon: soon.slice(0, 10), rec: rec.slice(0, 6) };
   }
 
-  /* ---------- geometry (viewBox units; K = units per CSS pixel) ---------- */
-  var BAND = { 1: [104, 124], 2: [188, 246], 3: [288, 362], 4: [392, 440], 5: [464, 488] }, RLINE = [0, 154, 266, 376, 451, 496];
-  function nodeR(c, K, narrow) { var px = narrow ? [0, 12, 9.5, 4.6, 3.2, 2.4][c] : [0, 17, 13, 8, 5.5, 4][c], u = [0, 19, 14, 9, 6, 4.2][c]; return Math.max(c > 2 ? u * .72 : u, px * K * (c > 2 ? .8 : 1)); }
-  function layout(M, K, narrow) {
-    var secs = M.groups.map(function (g) { var m = M.on.filter(function (p) { return p.g === g.id; }); return { g: g, m: m, w: Math.pow(Math.max(m.length, 5), .82) }; }).filter(function (s) { return s.m.length; });
-    var gap = secs.length > 1 ? 3.2 : 0, top = secs.length > 1 ? 13 : 0, tot = 360 - top - gap * (secs.length - 1), sum = secs.reduce(function (a, s) { return a + s.w; }, 0), a = -90 + top / 2;
+  /* ---------- geometry (viewBox units; K = units per CSS pixel) ----------
+     Four fixed bands around You. Rings are the lines between bands; each band holds its people in rows, the
+     highest scores on the inside row. Groups are sectors, sized by how many people they hold. */
+  var BAND = { 1: [84, 150], 2: [168, 262], 3: [280, 372], 4: [390, 468] }, RLINE = [0, 159, 271, 381, 478], SECR = 492;
+  function dotR(K) { return Math.max(9, 9.5 * K); }
+  function layout(M, K, bands) {
+    bands = bands || 4;
+    var on = M.on.filter(function (p) { return p.band <= bands; }), r = dotR(K);
+    var secs = M.groups.map(function (g) { var m = on.filter(function (p) { return p.g === g.id; }); return { g: g, m: m, w: Math.pow(Math.max(m.length, 4), .8) }; }).filter(function (s) { return s.m.length; });
+    var gap = secs.length > 1 ? 2.6 : 0, top = secs.length > 1 ? 16 : 0, tot = 360 - top - gap * (secs.length - 1), sum = secs.reduce(function (a, s) { return a + s.w; }, 0), a = -90 + top / 2;
+    M.P.forEach(function (p) { p.x = null; });
     secs.forEach(function (s) {
       s.a0 = a; s.a1 = a + tot * s.w / sum; a = s.a1 + gap;
-      for (var c = 1; c <= 5; c++) {
-        var m = s.m.filter(function (p) { return p.circle === c; }); if (!m.length) continue;
-        m.sort(function (x, y) { return x.name < y.name ? -1 : 1; });
-        var b = BAND[c], r = nodeR(c, K, narrow), pad = Math.min(3, (s.a1 - s.a0) * .15), span = (s.a1 - s.a0 - 2 * pad) * Math.PI / 180, rm = (b[0] + b[1]) / 2,
-          per = Math.max(1, Math.floor(span * rm / (r * 2 + (c <= 2 ? 26 * K + 10 : 5)))), rows = Math.min(Math.ceil(m.length / per), Math.max(1, Math.floor((b[1] - b[0]) / (r * 1.7)) + 1));
+      for (var c = 1; c <= bands; c++) {
+        var m = s.m.filter(function (p) { return p.band === c; }); if (!m.length) continue;
+        m.sort(function (x, y) { return y.score - x.score || (x.name < y.name ? -1 : 1); });
+        var b = BAND[c], pad = Math.min(2.4, (s.a1 - s.a0) * .12), span = (s.a1 - s.a0 - 2 * pad) * Math.PI / 180,
+          maxRows = Math.max(1, Math.floor((b[1] - b[0]) / (r * 2.6)) + 1), rows = 1, per;
+        for (;;) { var rm0 = b[0] + (b[1] - b[0]) * (rows === 1 ? .5 : 0); per = Math.max(1, Math.floor(span * rm0 / (r * (c <= 2 ? 4.2 : 2.7)))); if (per * rows >= m.length || rows >= maxRows) break; rows++; }
+        per = Math.ceil(m.length / rows);
         m.forEach(function (p, i) {
-          var row = i % rows, col = Math.floor(i / rows), cols = Math.ceil((m.length - row) / rows), rr = rows === 1 ? rm : b[0] + (b[1] - b[0]) * row / (rows - 1),
-            t = (col + .5 + (rows > 1 && row % 2 ? .25 : rows > 1 ? -.25 : 0)) / Math.max(cols, 1), ang = (s.a0 + pad + (s.a1 - s.a0 - 2 * pad) * Math.min(.97, Math.max(.03, t))) * Math.PI / 180;
+          var row = Math.floor(i / per), inRow = Math.min(per, m.length - row * per), col = i - row * per,
+            rr = rows === 1 ? (b[0] + b[1]) / 2 : b[0] + (b[1] - b[0]) * row / (rows - 1),
+            t = (col + .5 + (row % 2 ? .25 : 0)) / inRow, ang = (s.a0 + pad + (s.a1 - s.a0 - 2 * pad) * Math.min(.98, Math.max(.02, t))) * Math.PI / 180;
           p.x = Math.cos(ang) * rr; p.y = Math.sin(ang) * rr; p.r = r; p.ang = ang;
         });
       }
     });
     return secs;
-  }
-  /* ecomap line styles: straight = steady or strong, dashed = faint, wavy = strained, zigzag = conflict, barred = cut off */
-  function linePath(x1, y1, x2, y2, q) {
-    var dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy, ny = ux, f = function (n) { return n.toFixed(1); }, i, d = "M" + f(x1) + "," + f(y1);
-    if (q === "conflict") { var n = Math.max(4, Math.round(L / 7)); for (i = 1; i < n; i++) { var s = (i % 2 ? 1 : -1) * 4.5; d += "L" + f(x1 + dx * i / n + nx * s) + "," + f(y1 + dy * i / n + ny * s); } return d + "L" + f(x2) + "," + f(y2); }
-    if (q === "strained") { var m = Math.max(2, Math.round(L / 16)); for (i = 0; i < m; i++) { var s2 = (i % 2 ? 1 : -1) * 7, t0 = (i + .5) / m, t1 = (i + 1) / m; d += "Q" + f(x1 + dx * t0 + nx * s2) + "," + f(y1 + dy * t0 + ny * s2) + " " + f(x1 + dx * t1) + "," + f(y1 + dy * t1); } return d; }
-    if (q === "cut_off") { var g = 6, ax = x1 + ux * (L / 2 - g), ay = y1 + uy * (L / 2 - g), bx = x1 + ux * (L / 2 + g), by = y1 + uy * (L / 2 + g); return d + "L" + f(ax) + "," + f(ay) + "M" + f(ax + nx * 6) + "," + f(ay + ny * 6) + "L" + f(ax - nx * 6) + "," + f(ay - ny * 6) + "M" + f(bx + nx * 6) + "," + f(by + ny * 6) + "L" + f(bx - nx * 6) + "," + f(by - ny * 6) + "M" + f(bx) + "," + f(by) + "L" + f(x2) + "," + f(y2); }
-    return d + "L" + f(x2) + "," + f(y2);
   }
   function arc(r, a0, a1, rev) { var p = function (a) { a = a * Math.PI / 180; return (Math.cos(a) * r).toFixed(1) + "," + (Math.sin(a) * r).toFixed(1); }; return rev ? "M" + p(a1) + "A" + r + "," + r + " 0 " + (a1 - a0 > 180 ? 1 : 0) + " 0 " + p(a0) : "M" + p(a0) + "A" + r + "," + r + " 0 " + (a1 - a0 > 180 ? 1 : 0) + " 1 " + p(a1); }
 
@@ -170,7 +166,7 @@
   function sample(today) {
     var seed = 90217, rnd = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }, pick = function (a) { return a[Math.floor(rnd() * a.length)]; };
     var people = [], sits = [], links = [], actions = [], events = [], notes = [], profile = [], d = function (n) { return isoAdd(today, -n); };
-    function add(o) { o.id = "s" + people.length; people.push(o); return o; }
+    function add(o) { o.id = "s" + people.length; if (o.circle) { o.band = Math.min(o.circle, 4); } people.push(o); return o; }
     function sit(p, n, by, t) { sits.push({ id: "t" + sits.length, person_id: p.id, text: t, noted_on: d(n), author: by, created_at: d(n) }); }
     function link(a, b, q) { if (a === b) return; var x = a.id < b.id ? a : b, y = x === a ? b : a; if (links.some(function (l) { return l.person_a === x.id && l.person_b === y.id; })) return; links.push({ id: "l" + links.length, person_a: x.id, person_b: y.id, quality: q || "ok" }); }
     var lena = add({ name: "Lena Hartwig", group: "Partner", relationship: "Partner", kinRole: "partner", circle: 1, quality: "strong", energy: "nourishing", location: "Leipzig", yearMet: 2023, lastContactAt: d(0), lastContactKind: "met" });
@@ -207,9 +203,12 @@
       for (i = first; i < people.length; i++) if (rnd() < .7) link(people[i], people[first + Math.floor(rnd() * (people.length - first))]);
     });
     [lena, mira, omar, ada].forEach(function (x) { link(jonas, x, "strong"); }); link(lena, mira); link(nadia, tomas); link(nadia, mira, "strained");
-    return { people: people, sits: sits, links: links, actions: actions, events: events, notes: notes, profile: profile, today: today };
+    var history = [{ id: "h1", person_id: jonas.id, from_band: 1, to_band: 2, reason: "score", changed_on: d(9) }, { id: "h2", person_id: ada.id, from_band: 3, to_band: 2, reason: "score", changed_on: d(4) }];
+    jonas.band = 2; jonas.bandSince = d(9); ada.band = 2; ada.bandSince = d(4); omar.bandPin = 1;
+    return { history: history, people: people, sits: sits, links: links, actions: actions, events: events, notes: notes, profile: profile, today: today };
   }
 
-  window.PPPeopleCore = { RINGS: RINGS, QL: QL, EN: EN, KIND: KIND, RHYTHMS: RHYTHMS, MON: MON, RLINE: RLINE, build: build, pulse: pulse, layout: layout, linePath: linePath, arc: arc,
-    sample: sample, KIN: KIN, KIN_SIDED: KIN_SIDED, SIDE: SIDE, groupColors: groupColors, relScore: relScore, fmtDay: fmtDay, ago: ago, inDays: inDays, rhythmText: rhythmText, dayNum: dayNum };
+
+  window.PPPeopleCore = { RINGS: RINGS, BANDS: BANDS, QL: QL, EN: EN, KIND: KIND, RHYTHMS: RHYTHMS, MON: MON, RLINE: RLINE, BAND: BAND, SECR: SECR, build: build, pulse: pulse, layout: layout, arc: arc, dotR: dotR,
+    sample: sample, KIN: KIN, KIN_SIDED: KIN_SIDED, SIDE: SIDE, fmtDay: fmtDay, ago: ago, inDays: inDays, rhythmText: rhythmText, dayNum: dayNum, isoAdd: isoAdd, initials: initials };
 })();
