@@ -77,3 +77,13 @@ Sides, statuses and invoices are data, entered separately; they are not in the r
 | Migration | Applied | How |
 |---|---|---|
 | 20261206005000_anatomy_bucket | 2026-12-03 | Supabase SQL editor, run twice in one transaction to prove it re-runs |
+
+3D body step 4. Before the run: a dry run of all three (twice), four constraint checks (a 3D-only note saves; a
+note with no place, a bad point and a bad mark kind are refused) and both rollbacks (twice), in a rolled-back
+transaction. Note count was the same before and after; 5100 copied the touched tables into backup_20261206.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261206005100_body3d_backup | 2026-12-03 | Supabase SQL editor, all three run twice in one transaction |
+| 20261206005200_body_notes_3d | 2026-12-03 | same transaction |
+| 20261206005300_body_marks | 2026-12-03 | same transaction |
