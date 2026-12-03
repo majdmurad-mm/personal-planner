@@ -2,7 +2,7 @@
 
 The owner connector (`/mcp`) used to list 146 tools. Claude voice calls stopped loading it, probably because voice mode
 skips large connectors. Tools that share a pattern are now **merged into one tool with a `kind`, `action`, `mode` or `view`**,
-and a separate **voice edition** (`/mcp-voice`) serves 17 small tools.
+and a separate **voice edition** (`/mcp-voice`) serves 19 small tools.
 
 Nothing was dropped. Each merged route checks the arguments against the old tool's own schema and then runs the old tool's code,
 so results, permissions, privacy (items kept from Claude stay hidden), archive-never-delete and activity-log entries are unchanged.
@@ -11,8 +11,8 @@ A field that belongs to another kind is refused with a message naming the allowe
 | | Tools | tools/list size |
 |---|---|---|
 | Owner connector before | 146 | 130,939 bytes (≈ 36.4k tokens) |
-| Owner connector now | **107** | about 118,500 bytes (≈ 33k tokens) |
-| Voice edition (`/mcp-voice`) | **17** | about 4,000 bytes (≈ 1.1k tokens) |
+| Owner connector now | **113** | about 136,000 bytes (≈ 38k tokens) |
+| Voice edition (`/mcp-voice`) | **19** | about 4,600 bytes (≈ 1.3k tokens) |
 | Agent connector (agent token, unchanged) | 28 | 25,195 bytes |
 
 The size falls less than the count because every field the old tools took is still there. Most of the remaining weight sits in
@@ -153,6 +153,8 @@ Write tools take a name, not an id, and match it loosely. If nothing fits, they 
 | `contact` (person, note) | Log that you talked to someone, with an optional short note. |
 | `meal` (meal, what, items or saved) | Log what you ate; answers with the meal and today's totals against the targets. |
 | `body` (where, what, clear, recovering) | A quick body note: 'right knee, sore after squats'. Asks which side when unclear; clear or recovering updates it. |
+| `week` | How the week looks, in two short sentences: free hours left, the busiest day and the biggest block of time. |
+| `milestone` (title, when, kind) | Add a milestone to the life timeline. `when` is a date, a month (2014-09) or just a year. |
 
 ### Add it in claude.ai as "Planner Voice"
 
@@ -272,3 +274,36 @@ and Medical beside it. The tables come from `supabase/migrations/20261202*`, eac
 - The older tools keep working and also write a copy into the new tables, so what they record shows on the new pages:
   `set_health` flag and the check-in's pains become body notes, `set_health` condition becomes a condition note with its
   check-up, and `log_metric` kind body becomes a measurement.
+
+## Time V2: hours, free time, life timeline, habits
+
+Planner V2 step 3 (migrations `supabase/migrations/20261203*`). Every number comes from `supabase/functions/_shared/time.js`
+(PPTime), the same code the Time page uses, and follows the same rules as the `time_hours` view.
+
+- `get_time_stat`: free hours this week (the days, minus the sleep window, minus work hours on work days, minus booked
+  commitments), how many of them are already planned, what is left from now, and whether the work hours or the sleep
+  window are assumptions (`assumed`, `work_source`, `sleep_source`). The Character homepage will read this.
+- `get_time` (range day | week | month, date): hours per area for done tasks, events, ticked habits and workouts, with
+  `default_hours` (hours that come from a default duration) and `planned_hours` per area; free and planned hours; the three
+  busiest weeks ahead. A done task counts on the day it was done (`done_at`); a task the log could not date counts on its
+  planned date, and the answer says how many (`tasks_dated_by_plan`).
+- `get_timeline` (from, to, zoom life | year | week): chapters with their lane, milestones, and for year and week also
+  events, deadlines and project due dates; goals with a due date as bars. Dates may be YYYY, YYYY-MM or YYYY-MM-DD.
+- `chapter` (action add | edit | archive): a life chapter with title, kind (place, education, work, relationship, other),
+  place, start, end (left out while ongoing), area, colour, summary. The precision of a date is kept (day, month, year).
+  `link` and `unlink` attach a note or a Knowledge document. Editing a proposed chapter confirms it. Adding the same
+  title and start twice changes nothing.
+- `milestone` (action add | edit | archive): title, date (a year is enough), kind (education, work, move, travel, personal,
+  health, other), chapter, note.
+- `habit` (action list | edit | pause | done): the habits table, which no tool reached before. list shows schedule,
+  duration and whether it is a default, area (from the goal), pause state and recent ticks. pause stops planning it
+  (`resume: true` starts it again). done ticks the habit's daily-log line for a date.
+- `set_done` now also records `done_at` (and clears it when unticked). A database trigger does the same for every
+  other writer, so the page and voice record it too.
+- Areas are read through one function (`PPTime.area`, `time_area()` in SQL): the stored names, the aliases Money, Work,
+  People, Home, Admin, Learning, Self and Life, and the first entry of a list all give one answer; empty is "No area".
+- Default durations (`duration_source` = default): task 30 min, deadline 30 min, block 60 min, event 60 min, habit 15 min.
+- Habits count on days they were ticked by hand. Entries the daily log filled in automatically are not counted. The part
+  of a habit inside the sleep window is not counted as time in an area.
+- `set_health` milestone counters stay in `health_milestones` for the Health page; a copy goes onto the timeline as a
+  milestone of kind health.

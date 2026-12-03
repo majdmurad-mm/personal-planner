@@ -33,6 +33,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import "../_shared/freetime.js"; // sets globalThis.PPFree: the same free-time function the page uses
 import "../_shared/fin.js"; // sets globalThis.PPFin: finance by bank and account (the Finance page uses the same code)
 import "../_shared/day.js"; // sets globalThis.PPDay: one day built from the planner's tables (the Day page uses the same code)
+import "../_shared/time.js"; // sets globalThis.PPTime: hours per area, free hours and the life timeline (the Time page uses the same code)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
 
 // ---- Secrets / environment -------------------------------------------------
@@ -2438,9 +2439,10 @@ tool("complete_action", {
       if (up.error) return fail(up.error.message);
       return ok({ ok: true, repeating: true, date: d, done: args.done !== false });
     }
-    const { error } = await safeWrite((p) => db.from("actions").update(p).eq("id", args.id).eq("user_id", OWNER), { done: args.done === undefined ? true : args.done });
+    const isDone = args.done === undefined ? true : args.done, at = isDone ? new Date().toISOString() : null;
+    const { error } = await safeWrite((p) => db.from("actions").update(p).eq("id", args.id).eq("user_id", OWNER), { done: isDone, done_at: at });   // done_at: when it was ticked (cleared when unticked)
     if (error) return fail(error.message);
-    return ok({ ok: true });
+    return ok({ ok: true, done: isDone, done_at: at });
   },
 });
 
@@ -3994,6 +3996,7 @@ tool("set_milestone", {
     const r = await healthUpsert("health_milestones", { kind: a.kind }, { since_date: a.since_date, note: a.note, archived_at: a.archived ? new Date().toISOString() : null });
     if (r.error) return fail(r.error + " (run _Memory/migration_health_v3.sql)");
     const row = (await owned("health_milestones").eq("id", r.id!).single()).data;
+    await mirrorHealthMilestone(row);
     return ok({ ok: true, result: r.result, milestone: row, days: -ccDiff(berlinToday(), row.since_date) });
   },
 });
@@ -4887,8 +4890,9 @@ async function itemComplete(id: string, done: boolean, date?: string) {
     const up = await db.from("actions").update({ recurrence_done: list }).eq("id", id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
     return ok({ ok: true, date: d, item: await itemOutFull("actions", id) });
   }
-  const up = await db.from("actions").update({ done }).eq("id", id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
-  return ok({ ok: true, item: await itemOutFull("actions", id) });
+  const at = done ? new Date().toISOString() : null;   // when it was ticked; the database keeps this even when a writer forgets (trigger time_actions_done_at)
+  const up = await safeWrite((p) => db.from("actions").update(p).eq("id", id).eq("user_id", OWNER), { done, done_at: at }); if (up.error) return fail(up.error.message);
+  return ok({ ok: true, done_at: at, item: await itemOutFull("actions", id) });
 }
 tool("complete_item", {
   description: "Tick a task or deadline off. For a repeating one, pass the date of the occurrence (default today, Berlin); the series stays.",
@@ -5917,6 +5921,257 @@ tool("get_body", {
   },
 });
 
+// ============================ TIME V2: HOURS, FREE TIME, LIFE TIMELINE, HABITS ============================
+// Planner V2 step 3 (supabase/migrations/20261203*). Every number comes from PPTime (_shared/time.js), the same code
+// the Time page uses, so the page and Claude agree. Chapters and milestones are archived, never deleted.
+const TIME_HINT = " (have the Time V2 migrations in supabase/migrations been run?)";
+const CH_KINDS = ["place", "education", "work", "relationship", "other"] as const;
+const MS_KINDS = ["education", "work", "move", "travel", "personal", "health", "other"] as const;
+// deno-lint-ignore no-explicit-any
+const PPTime: any = (globalThis as any).PPTime;
+// deno-lint-ignore no-explicit-any
+async function timeRaw(need: { life?: boolean; sleep?: boolean } = {}): Promise<any> {
+  // deno-lint-ignore no-explicit-any
+  const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
+  const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
+  const since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  const [actions, events, habits, ticks, workouts, goals, projects, settings, chapters, milestones, sleep] = await Promise.all([
+    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done")),
+    rows(own("events", "id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions")),
+    rows(own("habits", "*")), rows(own("tracker_entries", "variable_id,date,value")),
+    rows(own("workouts", "id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null)),
+    rows(own("goals", "id,title,category,due,ongoing,score,archived_at")), rows(own("projects", "id,goal_id,title,categories,due,done,archived_at")),
+    db.from("planner_settings").select("*").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null),
+    need.life ? rows(own("life_chapters", "*").is("archived_at", null)) : Promise.resolve([]),
+    need.life ? rows(own("milestones", "*").is("archived_at", null)) : Promise.resolve([]),
+    need.sleep === false ? Promise.resolve([]) : rows(own("health_daily", "date,bed_time,wake_time,bed_time_corrected,wake_time_corrected").is("archived_at", null).gte("date", since)),
+  ]);
+  const now = berlinNow(new Date());
+  return { today: now.today, nowMin: now.nowMin, settings, actions, events, habits, ticks, workouts, goals, projects, chapters, milestones, sleep };
+}
+// "2014", "2014-09" or "2014-09-01" → a date and how exact it is.
+function timeWhen(s: string | undefined | null): { date: string; precision: "day" | "month" | "year" } | null {
+  const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(String(s || "").trim()); if (!m) return null;
+  if (m[2] && (+m[2] < 1 || +m[2] > 12)) return null;
+  const date = m[1] + "-" + (m[2] || "01") + "-" + (m[3] || "01");
+  if (m[3] && new Date(date + "T12:00:00Z").toISOString().slice(0, 10) !== date) return null;
+  return { date, precision: m[3] ? "day" : m[2] ? "month" : "year" };
+}
+const WHEN = z.string().regex(/^\d{4}(-\d{2}){0,2}$/, "use YYYY, YYYY-MM or YYYY-MM-DD");
+// One row by id, or by title (exact first, then the only one that contains the words).
+// deno-lint-ignore no-explicit-any
+async function timeFind(table: string, key: string | undefined, label: string, archivable = true): Promise<{ row?: any; error?: string }> {
+  if (!key) return { error: "say which " + label + ": its id or its title" };
+  const all = (await (archivable ? owned(table).is("archived_at", null) : owned(table))).data || [];
+  // deno-lint-ignore no-explicit-any
+  const byId = all.filter((r: any) => r.id === key); if (byId.length) return { row: byId[0] };
+  const k = key.trim().toLowerCase();
+  // deno-lint-ignore no-explicit-any
+  let hit = all.filter((r: any) => String(r.title || "").toLowerCase() === k);
+  // deno-lint-ignore no-explicit-any
+  if (!hit.length) hit = all.filter((r: any) => String(r.title || "").toLowerCase().includes(k));
+  if (!hit.length) return { error: "no " + label + " called \"" + key + "\"" };
+  // deno-lint-ignore no-explicit-any
+  if (hit.length > 1) return { error: "more than one " + label + " matches \"" + key + "\": " + hit.slice(0, 5).map((r: any) => r.title).join(", ") + ". Use the full title or the id." };
+  return { row: hit[0] };
+}
+// deno-lint-ignore no-explicit-any
+const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], proposed: c.source === "proposed" });
+// deno-lint-ignore no-explicit-any
+const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, proposed: m.source === "proposed" });
+
+tool("get_time_stat", {
+  description: "The Time stat in short: free hours this week (after sleep, work and booked commitments), how many of them are already planned, what is left from now, and whether work hours or the sleep window are assumptions.",
+  inputSchema: z.object({}),
+  handler: async () => { const raw = await timeRaw(); return ok(PPTime.stat(raw)); },
+});
+tool("get_time", {
+  description: "Where time went and what is free. range day, week or month around a date (default today): hours per area (done tasks, events, ticked habits, workouts; default durations counted separately), free and planned hours, and the busiest weeks ahead.",
+  inputSchema: z.object({ range: z.enum(["day", "week", "month"]).optional().describe("default week"), date: DAY.optional().describe("a day inside the range; default today (Berlin)") }),
+  handler: async (a: { range?: string; date?: string }) => {
+    const raw = await timeRaw(), T = PPTime, d = a.date || raw.today, range = a.range || "week";
+    const from = range === "day" ? d : range === "week" ? T.monday(d) : d.slice(0, 8) + "01";
+    const to = range === "day" ? d : range === "week" ? T.add(from, 6) : T.add(T.add(from, 31).slice(0, 8) + "01", -1);
+    const hours = T.hoursByArea(raw, from, to), load = T.load(raw, 12), win = T.sleepWindow(raw), s = T.settings(raw.settings);
+    // deno-lint-ignore no-explicit-any
+    const out: any = { range, from, to, ...hours };
+    if (range === "month") { // free hours per week of the month
+      // deno-lint-ignore no-explicit-any
+      const weeks: any[] = []; for (let m = T.monday(from); m <= to; m = T.add(m, 7)) { const w = T.week(raw, m); weeks.push({ week: m, free_hours: T.hours(w.free), planned_hours: T.hours(w.planned) }); }
+      out.weeks = weeks;
+    } else {
+      const w = T.week(raw, T.monday(d));
+      if (range === "day") { const f = w.days.find((x: { date: string }) => x.date === d); out.free = f ? { free_hours: T.hours(f.free), planned_hours: T.hours(f.planned), booked_hours: T.hours(f.booked), work_day: f.work, free_hours_left: f.left != null ? T.hours(f.left) : undefined } : null; }
+      else out.free = { free_hours: T.hours(w.free), planned_hours: T.hours(w.planned), free_hours_left: T.hours(w.left), planned_hours_left: T.hours(w.plannedLeft), busiest_day: w.busiest ? w.busiest.date : null, biggest_block: w.biggest ? { title: w.biggest.title, hours: T.hours(w.biggest.min), date: w.biggest.date, area: w.biggest.area } : null,
+        days: w.days.map((f: { date: string; free: number; planned: number }) => ({ date: f.date, free_hours: T.hours(f.free), planned_hours: T.hours(f.planned) })) };
+    }
+    out.busiest_weeks_ahead = load.slice().sort((x: { planned: number; free: number }, y: { planned: number; free: number }) => (y.planned - y.free) - (x.planned - x.free)).slice(0, 3).map((w: { week: string; planned: number; free: number; over: boolean }) => ({ week: w.week, planned_hours: w.planned, free_hours: w.free, overloaded: w.over }));
+    out.based_on = { work: s.workDays.length + " work days, " + T.hhmm(s.workStart) + "–" + T.hhmm(s.workEnd) + (s.workSource === "set" ? "" : " (assumed)"), sleep: T.hhmm(win.start) + "–" + T.hhmm(win.end) + (win.source === "set" ? "" : win.source === "garmin" ? " (from Garmin)" : " (assumed)") };
+    if (hours.tasks_dated_by_plan) out.note = hours.tasks_dated_by_plan + " done tasks in this range have no recorded finish time and count on their planned date.";
+    return ok(out);
+  },
+});
+tool("get_timeline", {
+  description: "The life timeline between two dates: chapters (with lane), milestones, and for zoom year or week also events, deadlines and project due dates; goals with a due date as bars. zoom life gives chapters and milestones only.",
+  inputSchema: z.object({ from: WHEN.optional().describe("default: the birth date in settings"), to: WHEN.optional().describe("default: today"), zoom: z.enum(["life", "year", "week"]).optional().describe("default life over 3 years, else year") }),
+  handler: async (a: { from?: string; to?: string; zoom?: string }) => {
+    const raw = await timeRaw({ life: true, sleep: false }), T = PPTime, s = T.settings(raw.settings);
+    const f = a.from ? timeWhen(a.from) : null, t = a.to ? timeWhen(a.to) : null;
+    if ((a.from && !f) || (a.to && !t)) return fail("from and to must be YYYY, YYYY-MM or YYYY-MM-DD");
+    // deno-lint-ignore no-explicit-any
+    const firsts = raw.chapters.map((c: any) => String(c.start_date).slice(0, 10)).concat(raw.milestones.map((m: any) => T.milestoneDate(m))).filter(Boolean).sort();
+    const from = f ? f.date : (s.birthDate || firsts[0] || T.add(raw.today, -3650));
+    let to = t ? t.date : raw.today;
+    if (t && t.precision === "year") to = t.date.slice(0, 4) + "-12-31"; else if (t && t.precision === "month") to = T.add(T.add(t.date, 31).slice(0, 8) + "01", -1);
+    if (to < from) return fail("to is before from");
+    const zoom = a.zoom || (T.diff(from, to) > 365 * 3 ? "life" : "year"), out = T.timeline(raw, from, to, zoom);
+    if (zoom === "week") out.hours = T.hoursByArea(raw, from, to);
+    if (!raw.chapters.length && !raw.milestones.length) out.note = "No chapters or milestones yet. Add them with the chapter and milestone tools.";
+    return ok(out);
+  },
+});
+tool("chapter", {
+  description: "Build the life timeline: add, edit or archive a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. Only store what the owner said.",
+  inputSchema: z.object({
+    action: z.enum(["add", "edit", "archive"]), chapter: z.string().max(160).optional().describe("for edit and archive: the id or title"),
+    title: z.string().min(1).max(120).optional(), kind: z.enum(CH_KINDS).optional(), place: z.string().max(120).optional(),
+    start: WHEN.optional(), end: WHEN.optional(), ongoing: z.boolean().optional().describe("true clears the end date"),
+    area: z.enum(AREA_INPUT).optional(), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), summary: z.string().max(600).optional(),
+    link: z.object({ kind: z.enum(["note", "doc"]), id: z.string().uuid() }).optional().describe("attach a note (journal id) or a Knowledge document (item id)"),
+    unlink: z.string().uuid().optional().describe("id of a linked note or document to detach"),
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const st = a.start ? timeWhen(a.start) : null, en = a.end ? timeWhen(a.end) : null;
+    if ((a.start && !st) || (a.end && !en)) return fail("start and end must be YYYY, YYYY-MM or YYYY-MM-DD");
+    // deno-lint-ignore no-explicit-any
+    const p: Record<string, any> = {};
+    for (const k of ["title", "kind", "place", "colour", "summary"]) if (a[k] !== undefined) p[k] = a[k];
+    if (a.area !== undefined) p.area = normArea(a.area);
+    if (st) { p.start_date = st.date; p.start_precision = st.precision; }
+    if (en) { p.end_date = en.date; p.end_precision = en.precision; }
+    if (a.ongoing) { p.end_date = null; p.end_precision = "day"; }
+    if (a.action === "add") {
+      if (!a.title || !st) return fail("a new chapter needs a title and a start");
+      if (p.end_date && p.end_date < p.start_date) return fail("the end is before the start");
+      const dup = (await owned("life_chapters").is("archived_at", null).eq("title", a.title).eq("start_date", st.date)).data || [];
+      if (dup.length) return ok({ ok: true, result: "already there", chapter: chapterOut(dup[0]) });
+      if (a.link) p.links = [a.link];
+      const ins = await db.from("life_chapters").insert({ ...p, user_id: OWNER, source: whoAmI() }).select().single();
+      if (ins.error) return fail(ins.error.message + TIME_HINT);
+      return ok({ ok: true, result: "added", chapter: chapterOut(ins.data) });
+    }
+    const f = await timeFind("life_chapters", a.chapter, "chapter"); if (f.error) return fail(f.error);
+    if (a.action === "archive") {
+      const up = await db.from("life_chapters").update({ archived_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
+      return ok({ ok: true, result: "archived", chapter: f.row.title });
+    }
+    // deno-lint-ignore no-explicit-any
+    let links: any[] = Array.isArray(f.row.links) ? f.row.links : [];
+    // deno-lint-ignore no-explicit-any
+    if (a.link && !links.some((l: any) => l.id === a.link.id)) links = links.concat([a.link]);
+    // deno-lint-ignore no-explicit-any
+    if (a.unlink) links = links.filter((l: any) => l.id !== a.unlink);
+    if (a.link || a.unlink) p.links = links;
+    if (!Object.keys(p).length) return fail("nothing to change");
+    const start = p.start_date || String(f.row.start_date).slice(0, 10), end = p.end_date === undefined ? f.row.end_date : p.end_date;
+    if (end && String(end).slice(0, 10) < start) return fail("the end is before the start");
+    const up = await db.from("life_chapters").update({ ...p, source: f.row.source === "proposed" ? whoAmI() : f.row.source, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER).select().single();
+    if (up.error) return fail(up.error.message);
+    return ok({ ok: true, result: "changed", chapter: chapterOut(up.data) });
+  },
+});
+tool("milestone", {
+  description: "Add, edit or archive a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, other. chapter links it to a chapter (id or title). Only store what the owner said.",
+  inputSchema: z.object({
+    action: z.enum(["add", "edit", "archive"]), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
+    title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const w = a.date ? timeWhen(a.date) : null; if (a.date && !w) return fail("date must be YYYY, YYYY-MM or YYYY-MM-DD");
+    // deno-lint-ignore no-explicit-any
+    const p: Record<string, any> = {};
+    for (const k of ["title", "kind", "note"]) if (a[k] !== undefined) p[k] = a[k];
+    if (w) { p.date = w.precision === "day" ? w.date : null; p.year = w.precision === "day" ? null : +w.date.slice(0, 4); p.month = w.precision === "month" ? +w.date.slice(5, 7) : null; }
+    if (a.chapter !== undefined) { if (!a.chapter) p.chapter_id = null; else { const c = await timeFind("life_chapters", a.chapter, "chapter"); if (c.error) return fail(c.error); p.chapter_id = c.row.id; } }
+    if (a.action === "add") {
+      if (!a.title || !w) return fail("a new milestone needs a title and a date (a year is enough)");
+      // deno-lint-ignore no-explicit-any
+      const same = ((await owned("milestones").is("archived_at", null).eq("title", a.title)).data || []).filter((m: any) => PPTime.milestoneDate(m) === w.date);
+      if (same.length) return ok({ ok: true, result: "already there", milestone: milestoneOut(same[0]) });
+      const ins = await db.from("milestones").insert({ ...p, kind: p.kind || "other", user_id: OWNER, source: whoAmI() }).select().single();
+      if (ins.error) return fail(ins.error.message + TIME_HINT);
+      return ok({ ok: true, result: "added", milestone: milestoneOut(ins.data) });
+    }
+    const f = await timeFind("milestones", a.milestone, "milestone"); if (f.error) return fail(f.error);
+    if (a.action === "archive") {
+      const up = await db.from("milestones").update({ archived_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
+      return ok({ ok: true, result: "archived", milestone: f.row.title });
+    }
+    if (!Object.keys(p).length) return fail("nothing to change");
+    const up = await db.from("milestones").update({ ...p, source: f.row.source === "proposed" ? whoAmI() : f.row.source, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER).select().single();
+    if (up.error) return fail(up.error.message);
+    return ok({ ok: true, result: "changed", milestone: milestoneOut(up.data) });
+  },
+});
+tool("habit", {
+  description: "Habits count as time. list: every habit with its schedule, duration (and whether it is a default), area, pause state and recent ticks. edit: change title, time, duration or schedule. pause: stop planning it (resume: true starts it again). done: tick it for a date (done: false unticks).",
+  inputSchema: z.object({
+    action: z.enum(["list", "edit", "pause", "done"]), habit: z.string().max(160).optional().describe("id or title; not needed for list"),
+    title: z.string().min(1).max(120).optional(), time: z.string().regex(CC_TIME, "HH:MM").optional(), duration_minutes: z.number().int().min(1).max(1440).optional(),
+    frequency: z.enum(["daily", "weekly", "monthly"]).optional(), weekdays: z.array(z.enum(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])).max(7).optional(), month_day: z.number().int().min(1).max(31).optional(),
+    resume: z.boolean().optional(), date: DAY.optional().describe("for done: default today (Berlin)"), done: z.boolean().optional(),
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const T = PPTime, today = berlinToday();
+    if (a.action === "list") {
+      const raw = await timeRaw({ sleep: false }), ix = T.index(raw), from = T.add(today, -13);
+      // deno-lint-ignore no-explicit-any
+      const out = raw.habits.map((h: any) => {
+        // deno-lint-ignore no-explicit-any
+        const mine = raw.ticks.filter((t: any) => t.variable_id === h.tracker_variable_id && T.ticked(t.value)).map((t: any) => String(t.date).slice(0, 10)).sort();
+        return { id: h.id, title: h.title, area: T.areaOfHabit(h, ix), frequency: h.frequency, weekdays: h.weekdays && h.weekdays.length ? h.weekdays : undefined, month_day: h.month_day || undefined, time: h.time_of_day ? String(h.time_of_day).slice(0, 5) : null,
+          duration_minutes: h.duration_minutes, duration_is_default: h.duration_source === "default", paused: !!h.paused_at, ticks_last_14_days: mine.filter((d: string) => d >= from).length, last_tick: mine.length ? mine[mine.length - 1] : null, next: h.paused_at ? null : (T.habitDates(h, today, T.add(today, 31))[0] || null) };
+      });
+      return ok({ habits: out, note: "A habit counts as time on days it is ticked by hand, and as planned time on its scheduled days unless paused. The part inside the sleep window is not counted." });
+    }
+    const f = await timeFind("habits", a.habit, "habit", false);
+    if (f.error) return fail(f.error);
+    const h = f.row;
+    if (a.action === "edit") {
+      // deno-lint-ignore no-explicit-any
+      const p: Record<string, any> = {};
+      if (a.title !== undefined) p.title = a.title; if (a.time !== undefined) p.time_of_day = a.time; if (a.duration_minutes !== undefined) { p.duration_minutes = a.duration_minutes; p.duration_source = "set"; }
+      if (a.frequency !== undefined) p.frequency = a.frequency; if (a.weekdays !== undefined) p.weekdays = a.weekdays; if (a.month_day !== undefined) p.month_day = a.month_day;
+      if (!Object.keys(p).length) return fail("nothing to change");
+      const up = await db.from("habits").update(p).eq("id", h.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message + TIME_HINT);
+      return ok({ ok: true, result: "changed", habit: p.title || h.title, changed: Object.keys(p).filter((k) => k !== "duration_source") });
+    }
+    if (a.action === "pause") {
+      const up = await db.from("habits").update({ paused_at: a.resume ? null : new Date().toISOString() }).eq("id", h.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
+      return ok({ ok: true, result: a.resume ? "resumed" : "paused", habit: h.title });
+    }
+    const date = a.date || today; if (date > today) return fail("a habit can't be ticked for a future date");
+    if (!h.tracker_variable_id) return fail("this habit has no daily-log line to tick");
+    const up = await db.from("tracker_entries").upsert({ user_id: OWNER, date, variable_id: h.tracker_variable_id, value: a.done === false ? "false" : "true" }, { onConflict: "user_id,date,variable_id" });
+    if (up.error) return fail(up.error.message);
+    return ok({ ok: true, result: a.done === false ? "unticked" : "ticked", habit: h.title, date });
+  },
+});
+// The Health page's "since" counters stay in health_milestones; a copy goes on the life timeline (kind health).
+// deno-lint-ignore no-explicit-any
+async function mirrorHealthMilestone(row: any) {
+  try {
+    if (!row || !row.id || !row.since_date) return;
+    const p = { title: String(row.kind || "health").replace(/_/g, " ").replace(/^./, (c: string) => c.toUpperCase()), date: row.since_date, kind: "health", note: row.note || null, archived_at: row.archived_at || null, updated_at: new Date().toISOString() };
+    const cur = await db.from("milestones").select("id").eq("user_id", OWNER).eq("legacy_table", "health_milestones").eq("legacy_id", row.id).maybeSingle();
+    if (cur.data) await db.from("milestones").update(p).eq("id", cur.data.id);
+    else await db.from("milestones").insert({ ...p, user_id: OWNER, source: "health", legacy_table: "health_milestones", legacy_id: row.id });
+  } catch (_e) { /* the timeline copy is best effort; the Health counter is already saved */ }
+}
+
 // ============================ MERGED TOOLS (owner endpoint) ============================
 // Tools that share a pattern are served as one tool with a kind / action / mode / view. Each route calls
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
@@ -6538,6 +6793,16 @@ vtool("body", "A quick body note: say where (like 'right knee', 'lower back', 'l
     return res.error ? "I couldn't save that: " + res.error : "Noted on your " + String(res.where).toLowerCase().replace(/^(.*), (left|right)$/, "$2 $1") + ": " + res.note.title + ".";
   });
 
+vtool("week", "How the week looks, in two short sentences: free hours left, the busiest day and the biggest block of time.", z.object({}), async () => {
+  const raw = await timeRaw();
+  return PPTime.sayWeek(raw);
+});
+vtool("milestone", "Add a milestone to the life timeline: what happened and when (a date, a month like 2014-09, or just a year).", z.object({ title: z.string().min(2).max(160), when: z.string().min(4).max(10).describe("YYYY, YYYY-MM or YYYY-MM-DD"), kind: z.enum(MS_KINDS).optional() }), async (a) => {
+  const w = timeWhen(a.when); if (!w) return "When was it? Say a year, a month and year, or a full date.";
+  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind }));
+  if (res.error) return "I couldn't add that milestone: " + res.error;
+  return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + ", " + PPTime.sayDate(w.date, w.precision) + ".";
+});
 const SERVER_INSTRUCTIONS = [
   "The user's personal planner (one person, Europe/Berlin time).",
   "For 'what's my day', a morning check-in or any voice conversation, call get_today_overview first: one small call with times and titles. Use get_agenda, list_* or search tools only when more detail is needed.",
@@ -6547,6 +6812,7 @@ const SERVER_INSTRUCTIONS = [
   "Health: what the owner ate goes to log_meal (you estimate each item, with how sure you are), aches, injuries and conditions to body_note (it asks which side when unclear), weight, waist and blood pressure to log_measurement. get_body and get_food read them back.",
   "For money from the banks, the owner signs in to each bank in the browser and approves 2FA; you read balances and transactions and send them with push_finance (get_finance view freshness lists what to read and how). Read-only: never click anything that moves money, and never keep a full IBAN or card number.",
   "Money: get_money_stat for the stat, get_finance views net_worth, spending, loans and investments for detail; finance_to_check and categorise for transactions the rules could not place; update_balance or log_transaction for a number the owner tells you. If a read missed an account or a month, say so rather than guessing.",
+  "Time: get_time_stat for free hours this week, get_time for hours per area and the busiest weeks, get_timeline for the life timeline. The owner builds the timeline by talking: chapter and milestone add, edit or archive (store only what the owner said; a year or a month is enough when the day is unknown). habit lists, edits, pauses or ticks habits. Durations marked default are assumptions: say so when totals depend on them.",
 ].join(" ");
 async function withInstructions(res: Response, instructions = SERVER_INSTRUCTIONS): Promise<Response> {
   try {
