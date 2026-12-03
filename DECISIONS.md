@@ -1338,3 +1338,21 @@ Branch v2, December 2026.
   The Character tile shows it in purple in Skills' old place, 7th. Checked on real data: 7 tiles, Planner is not
   "coming", and there is no Skills tile.
 - **`shared/areas.css` went to `?v=4`,** so the new Planner colour reaches every page. HOME_VER is 13.
+
+## Step 5: connector
+
+- **Existing tools keep working and take `pillar: planner`.**
+  - "maintenance" (an old area) reads as Planner, and "skills" reads as Work.
+  - The day-card pillar list accepts planner, and still accepts skills for current callers.
+  - The instructions now describe Time as a lens with no tasks, Work as the job, Planner as personal life and
+    admin, and Skills as parked.
+- **New: `get_week(week?)`** returns the week exactly as the Planner page builds it.
+- **Voice `week` now speaks the Planner summary,** with Time's free-hours sentence after it. *Why:* the brief asks for
+  the Planner summary, and the free hours were what "week" said before. *Other option:* a second voice tool. Rejected,
+  because "how's my week" should be one answer.
+- **Connector version 2.3.0,** with 129 owner tools and 26 voice tools. It goes live when v2 is merged (the deploy
+  runs from master).
+- **Tests:**
+  - `mcptest/planner7.mjs`, 9 checks, all passing.
+  - The Work, People, Spirit and Day connector tests still pass, with their tool counts updated.
+  - The Work test now sets Spirit as a second pillar instead of Skills, because Skills reads as Work now.

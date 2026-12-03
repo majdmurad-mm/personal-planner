@@ -418,3 +418,21 @@ Connector 2.2.0, with 128 owner tools and 26 voice tools. The numbers come from 
   the last experience). `say` gives "how am I doing?" in one or two sentences with no journal text; voice `spirit`
   uses it. `get_character` now carries it.
 - `explain_life_force(day?)` gives one sentence, the experiences that still count and the settings.
+
+## Planner pillar: the week (3 December 2026)
+
+Connector 2.3.0, with 129 owner tools. Skills is parked and Planner (purple) takes its place.
+
+- **Pillars:** every tool that takes a pillar accepts `planner`. The old area Maintenance now reads as Planner, and
+  `skills` reads as Work. `get_character` lists Planner with its stat and leaves Skills out.
+- `get_week(week?)`: one week, Monday to Sunday, from `supabase/functions/_shared/planner.js` (`PPPlan`), the same
+  code the Planner page uses. It returns:
+  - the cards per day: tasks, events, habits, workouts and work blocks, each with time, title, pillar, project or
+    goal, minutes, status and overdue;
+  - the Planner tasks with no date;
+  - the five counters;
+  - every overdue task;
+  - a spoken summary.
+- Voice `week`: the Planner summary ("Busy Tuesday and Thursday, 3 admin tasks open, the driving school call is
+  overdue"), then the free hours left.
+- `get_planner_stat` (inside `get_character`): admin tasks done this week of planned, plus the overdue count.

@@ -35,6 +35,7 @@ import "../_shared/fin.js"; // sets globalThis.PPFin: finance by bank and accoun
 import "../_shared/day.js"; // sets globalThis.PPDay: one day built from the planner's tables (the Day page uses the same code)
 import "../_shared/time.js"; // sets globalThis.PPTime: hours per area, free hours and the life timeline (the Time page uses the same code)
 import "../_shared/pillars.js"; // sets globalThis.PPPillars: the pillars, the area → pillar reading and the stat contract (Home uses the same code)
+import "../_shared/planner.js"; // sets globalThis.PPPlan: the Planner week, counters and stat (the Planner page uses the same code)
 import "../_shared/spirit.js"; // sets globalThis.PPSpirit: mood, life force and lifts (the Spirit page uses the same code)
 import "../_shared/people.js"; // sets globalThis.PPPeopleScore: the connection score and bands (the People page uses the same code)
 import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
@@ -352,7 +353,7 @@ const PPPillars: any = (globalThis as any).PPPillars;
 const PILLAR_TOOLS: Record<string, string> = { create_goal: "goals", edit_goal: "goals", create_project: "projects", edit_project: "projects", create_action: "actions", edit_action: "actions",
   create_event: "events", edit_event: "events", save_note: "journal", edit_note: "journal", create_item: "item", edit_item: "item" };
 const PILLAR_FIELDS = {
-  pillar: z.string().max(20).optional().describe("health, money, time, work, people, spirit or skills (an old area name works too)"),
+  pillar: z.string().max(20).optional().describe("health, money, time, work, people, spirit or planner (an old area name works too)"),
   second_pillars: z.array(z.string().max(20)).max(5).optional().describe("other pillars this also feeds"),
 };
 // deno-lint-ignore no-explicit-any
@@ -363,14 +364,14 @@ function pillarWrap(name: string, inner: (args: any, ctx: any) => any, needArea 
     // deno-lint-ignore no-explicit-any
     const extra: Record<string, any> = {};
     if (args && typeof args === "object") {
-      if (args.pillar !== undefined && args.pillar !== null) { pillar = P.parse(args.pillar); if (!pillar) return fail("unknown pillar \"" + args.pillar + "\"; use health, money, time, work, people, spirit or skills"); }
-      if (Array.isArray(args.second_pillars)) { seconds = args.second_pillars.map((x: string) => P.parse(x)); if ((seconds as (string | null)[]).some((x) => !x)) return fail("unknown pillar in second_pillars; use health, money, time, work, people, spirit or skills"); }
+      if (args.pillar !== undefined && args.pillar !== null) { pillar = P.parse(args.pillar); if (!pillar) return fail("unknown pillar \"" + args.pillar + "\"; use health, money, time, work, people, spirit or planner"); }
+      if (Array.isArray(args.second_pillars)) { seconds = args.second_pillars.map((x: string) => P.parse(x)); if ((seconds as (string | null)[]).some((x) => !x)) return fail("unknown pillar in second_pillars; use health, money, time, work, people, spirit or planner"); }
       args = { ...args }; delete args.pillar; delete args.second_pillars;
       if (table === "projects") { for (const k of Object.keys(PROJECT_EXTRA)) if (args[k] !== undefined) { extra[k] = args[k]; delete args[k]; } }
       const area = typeof args.area === "string" ? args.area : Array.isArray(args.areas) && args.areas.length ? args.areas[0] : undefined;
       if (pillar === undefined && area) pillar = P.fromArea(area) || undefined;                                   // the link follows the area
       else if (pillar && area === undefined && /^create_/.test(name)) args.area = P.areaFor(pillar);              // and a new row keeps an area text too
-      if (needArea && args.area === undefined) return fail("give a pillar (health, money, time, people, spirit, skills) or an area");
+      if (needArea && args.area === undefined) return fail("give a pillar (health, money, time, work, people, spirit, planner) or an area");
     }
     // an edit that only changes the pillar link: nothing for the tool itself to do
     const hasExtra = Object.keys(extra).length > 0;
@@ -3199,7 +3200,7 @@ tool("save_day_summary", {
     summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional().describe("3 to 8 short bullet points (optional when cards are given)"),
     topics: z.array(z.string().max(40)).max(8).optional(), source: z.enum(["chat", "voice"]).optional().describe("defaults to chat"),
     cards: z.array(z.object({ title: z.string().min(1).max(120), summary: z.string().min(3).max(900).describe("two to four sentences"), kind: z.enum(["practical", "personal"]).describe("practical: work, projects, prompting, admin (feeds Work and the other pillars). personal: how the owner felt, what was on their mind (feeds Spirit)"),
-      pillar: z.enum(["health", "money", "time", "work", "people", "spirit", "skills"]).optional(), project_id: z.string().optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
+      pillar: z.enum(["health", "money", "time", "work", "people", "spirit", "planner", "skills"]).optional(), project_id: z.string().optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
       tone: z.number().int().min(-2).max(2).optional().describe("personal cards: how the owner seemed, -2 low … 2 very good (a guess)"), emotion: EMOTION_ANY.optional().describe("personal cards: the main emotion you read (a guess, shown dashed)"), emotion2: EMOTION_ANY.optional() })).max(16).optional()
       .describe("small topic cards for the day; merged into the day's summary (same title replaces), never overwriting it"),
   }),
@@ -6449,7 +6450,7 @@ tool("project", {
     let goal: any = null;
     if (a.goal) { goal = goals.find((g) => g.id === a.goal) || goals.filter((g) => !g.archived_at && String(g.title).toLowerCase().includes(String(a.goal).toLowerCase()))[0]; if (!goal) return fail("no goal called \"" + a.goal + "\""); }
     let pillar: string | null | undefined = a.pillar !== undefined ? PPPillars.parse(a.pillar) : undefined;
-    if (a.pillar !== undefined && !pillar) return fail("unknown pillar; use health, money, time, work, people, spirit or skills");
+    if (a.pillar !== undefined && !pillar) return fail("unknown pillar; use health, money, time, work, people, spirit or plills");
     const seconds = Array.isArray(a.second_pillars) ? a.second_pillars.map((x: string) => PPPillars.parse(x)) : undefined;
     if (seconds && seconds.some((x: string | null) => !x)) return fail("unknown pillar in second_pillars");
     if (a.action === "add") {
@@ -6736,12 +6737,54 @@ tool("explain_life_force", {
   },
 });
 
+// ============================ PLANNER: THE WEEK ============================
+// Planner pillar (3 Dec, supabase/migrations/20261212011*). The week comes from PPPlan (_shared/planner.js), the same
+// code the Planner page uses: every task, event, habit, workout and work block of a week as cards, the counters and
+// what is overdue. Tasks and projects take pillar "planner" through the existing tools.
+// deno-lint-ignore no-explicit-any
+const PPPlan: any = (globalThis as any).PPPlan;
+async function planRaw() {
+  // deno-lint-ignore no-explicit-any
+  const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
+  const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
+  const since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
+  const [actions, events, habits, ticks, workouts, goals, projects, settings, hs, log, tx] = await Promise.all([
+    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,pillar,status").is("archived_at", null)),
+    rows(own("events", "id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions,pillar").is("archived_at", null)),
+    rows(own("habits", "*")), rows(own("tracker_entries", "variable_id,date,value").gte("date", since)),
+    rows(own("workouts", "id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null).gte("date", since)),
+    rows(own("goals", "id,title,category,pillar,archived_at")), rows(own("projects", "id,goal_id,title,categories,pillar,status,done,archived_at").is("archived_at", null)),
+    db.from("planner_settings").select("*").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null),
+    db.from("health_settings").select("sessions_goal").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null),
+    rows(db.from("activity_log").select("row_id,after,before,undone_at").eq("table_name", "people").eq("op", "update").gte("created_at", since).limit(5000)),
+    rows(own("fin_transactions", "date,amount,kind,internal,archived_at").is("archived_at", null).gte("date", since).limit(20000)),
+  ]);
+  const seen: Record<string, number> = {}, contacts: { date: string }[] = [];
+  // deno-lint-ignore no-explicit-any
+  log.forEach((r: any) => { if (r.undone_at || !r.after || !r.after.last_contact_at) return; if (r.before && r.before.last_contact_at === r.after.last_contact_at) return; const d = String(r.after.last_contact_at).slice(0, 10), k = r.row_id + "@" + d; if (seen[k]) return; seen[k] = 1; contacts.push({ date: d }); });
+  return { today: berlinToday(), actions, events, habits, ticks, workouts, goals, projects, settings, healthSettings: hs, contacts, tx };
+}
+tool("get_week", {
+  description: "One week of the Planner (Monday to Sunday), as on the Planner page: the cards per day (every task, event, habit, workout and work block, with time, title, pillar, project or goal, duration, status open|waiting|done, overdue), the Planner tasks with no date, the five counters (work hours against target, training sessions against target, social contacts, money moved, admin tasks done of planned) and every overdue task. week: any day of the week (default this week).",
+  inputSchema: z.object({ week: DAY.optional().describe("any date in the week; default today (Berlin)") }),
+  handler: async (a: { week?: string }) => {
+    const raw = await planRaw(), mon = PPTime.monday(a.week || raw.today), w = PPPlan.week(raw, mon);
+    // deno-lint-ignore no-explicit-any
+    const out = (c: any) => ({ id: c.id, kind: c.kind, date: c.date, time: c.time == null ? null : PPTime.hhmm(c.time), title: c.title, pillar: c.pillar, project_or_goal: c.parent || null, minutes: c.min, default_duration: !!c.def, status: c.status, overdue: !!c.overdue, repeats: !!c.repeats });
+    return ok({ week: mon, to: w.dates[6], today: raw.today, work_hours_set: w.workSet,
+      days: w.dates.map((d: string) => ({ date: d, cards: w.byDay[d].map(out) })), no_date: w.tray.map(out),
+      // deno-lint-ignore no-explicit-any
+      counters: w.counters.map((c: any) => ({ key: c.key, label: c.label, value: c.value, target: c.target, display: c.display, target_missing: !!c.set })),
+      overdue: w.overdue.map(out), say: PPPlan.say(w) });
+  },
+});
+
 // ============================ PILLARS V2: THE CHARACTER ============================
 // Six pillars, one stat each (supabase/functions/_shared/pillars.js holds the contract). get_character gives all
 // six in one call; a pillar that is not built yet says "coming" and never carries an invented value.
 // deno-lint-ignore no-explicit-any
 async function pillarRows(): Promise<any[]> {
-  const r = await db.from("pillars").select("key,name,colour_token,icon,position,stat_function,holds").order("position");
+  const r = await db.from("pillars").select("key,name,colour_token,icon,position,stat_function,holds,archived_at").is("archived_at", null).order("position");
   return !r.error && r.data && r.data.length ? r.data : PPPillars.LIST;
 }
 // deno-lint-ignore no-explicit-any
@@ -6758,6 +6801,7 @@ const PILLAR_STATS: Record<string, () => Promise<any>> = {
   },
   get_people_stat: async () => (await peopleStatNow()).stat,
   get_spirit_stat: async () => (await spiritStatNow()).stat,
+  get_planner_stat: async () => PPPillars.plannerStat(PPPlan.stat(await planRaw())),
   get_time_stat: async () => {
     const raw = await timeRaw(), T = PPTime;
     return PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free));
@@ -6774,7 +6818,7 @@ async function characterNow(): Promise<any[]> {
   return PPPillars.character(stats, list);
 }
 tool("get_character", {
-  description: "The character in one call: the six pillars (Health, Money, Time, People, Spirit, Skills), each with its stat: value, label, trend, the date the data is from, and status (ok, no_data, or coming for a pillar not built yet).",
+  description: "The character in one call: the pillars (Health, Money, Time, Work, People, Spirit, Planner), each with its stat: value, label, trend, the date the data is from, and status (ok, no_data, or coming for a pillar not built yet).",
   inputSchema: z.object({}),
   handler: async () => ok({ pillars: await characterNow(), data_parts: PPPillars.DATA.map((d: { name: string; holds: string }) => ({ name: d.name, holds: d.holds })) }),
 });
@@ -6789,7 +6833,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.2.0";
+const CONNECTOR_VERSION = "2.3.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7424,9 +7468,10 @@ vtool("body", "A quick body note: say where (like 'right knee', 'lower back', 'l
     return res.error ? "I couldn't save that: " + res.error : "Noted on your " + String(res.where).toLowerCase().replace(/^(.*), (left|right)$/, "$2 $1") + ": " + res.note.title + ".";
   });
 
-vtool("week", "How the week looks, in two short sentences: free hours left, the busiest day and the biggest block of time.", z.object({}), async () => {
-  const raw = await timeRaw();
-  return PPTime.sayWeek(raw);
+vtool("week", "How the week looks, in two short sentences: the busy days, open admin tasks and what is overdue (from the Planner), then the free hours left.", z.object({}), async () => {
+  const raw = await planRaw(), w = PPPlan.week(raw, PPTime.monday(raw.today));
+  const free = PPTime.sayWeek(await timeRaw()).split(/(?<=\.)\s/)[0];
+  return PPPlan.say(w) + (free ? " " + free : "");
 });
 vtool("milestone", "Add a milestone to the life timeline: what happened and when (a date, a month like 2014-09, or just a year).", z.object({ title: z.string().min(2).max(160), when: z.string().min(4).max(10).describe("YYYY, YYYY-MM or YYYY-MM-DD"), kind: z.enum(MS_KINDS).optional() }), async (a) => {
   const w = timeWhen(a.when); if (!w) return "When was it? Say a year, a month and year, or a full date.";
@@ -7442,7 +7487,7 @@ vtool("character", "The pillars in two sentences: the stats that exist, and whic
   return PPPillars.say(await characterNow());
 });
 const SERVER_INSTRUCTIONS = [
-  "The planner has seven pillars, what the owner has: Health, Money, Time (hours: past, present, future, free hours; admin projects), Work, People, Spirit and Skills. Each has one stat; get_character gives them all, and Work, People, Spirit and Skills are still to come, so never state a value for them. Goals, projects, tasks, events and notes take a pillar (and second_pillars); the old area names still work (Career is Work).",
+  "The planner has seven pillars, what the owner has: Health, Money, Time (the lens on when things happen and where the hours went; it owns no tasks), Work (the job: Google and ArdForm Geo), People, Spirit and Planner (personal-life tasks and admin projects: errands, paperwork, the home, the driving licence). Skills is parked (learning happens through Work projects). Each has one stat; get_character gives them all, and a pillar marked coming has no value yet, so never state one. Goals, projects, tasks, events and notes take a pillar (and second_pillars); old area names still work (Career is Work, Maintenance is Planner). get_week gives the Planner week; voice week says it in two sentences.",
   "Work has two sides, Google and ArdForm Geo: get_work for both, get_project for one project, project to add or change one, link_to_project to link an email, document, note, task, event, transaction or invoice. Google work is titles, dates and status only: never copy internal employer documents, data or work email into the planner, and never attach amounts to Google projects (that is salary, already in Money).",
   "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
   "The journal is the owner's. Never write a note to it unless the owner asks for that note (add_note with owner_asked: true); otherwise use suggest_journal, which shows on Spirit and becomes an entry only when they accept. Your own observations go to agent memory (From Claude) or a day summary.",
