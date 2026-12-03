@@ -157,7 +157,7 @@
       var open = invs.filter(function (i) { return i.status === "open"; }), earned = num(st.earned), invoiced = num(st.invoiced), openAmt = num(st.open_amount);
       return { key: k, label: "Earned · invoiced · open", value: earned, earned: earned, invoiced: invoiced, open_amount: openAmt, open_invoices: open.length, blur: true,
         display: [earned, invoiced, openAmt].map(function (v) { return v == null ? dash : Math.round(v).toLocaleString("de-DE") + " €"; }).join(" · "),
-        note: open.length ? open.length + (open.length === 1 ? " open invoice" : " open invoices") + (open[0].due_on ? ", due " + (open[0].due_precision === "about" ? "around " : "") + open[0].due_on : "") + (open.some(function (i) { return i.amount == null; }) ? "; amount not entered" : "") : "no open invoice" };
+        note: open.length ? open.length + (open.length === 1 ? " open invoice" : " open invoices") + (open[0].due_on ? ", due " + (open[0].due_precision === "about" ? "around " : "") + new Date(String(open[0].due_on).slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "") + (open.some(function (i) { return i.amount == null; }) ? "; amount not entered" : "") : "no open invoice" };
     }
     return { key: k, label: k, value: null, display: dash };
   };

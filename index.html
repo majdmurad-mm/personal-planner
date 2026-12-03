@@ -21768,7 +21768,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "1", workLoading = null, workHandle = null;
+  var WORK_VER = "3", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork) return Promise.resolve();
     if(workLoading) return workLoading;

@@ -114,3 +114,6 @@ h3 i,.tabs i{font-style:normal;font-weight:500;color:var(--muted);letter-spacing
 @container wk (max-width:520px){.rows li>button:first-child,.rows li>a,.rows li>.row{grid-template-columns:74px minmax(0,1fr) auto;gap:8px}.statbox{justify-items:start;text-align:left}.info .f{flex-basis:100%}.mtl .pt em{max-width:110px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .rows.kl li>a{display:block;padding:8px 0;min-height:44px}.rows.kl li>a span{display:block}
+.mtl .pt.rt em{left:auto;right:6px;text-align:right}.mtl .pt.rt em::before{left:auto;right:-7px}
+.mtl{overflow:hidden;padding:0 2px}
+h1[tabindex="-1"]:focus{outline:none}
