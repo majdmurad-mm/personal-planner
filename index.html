@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="shared/areas.css?v=3">
+<link rel="stylesheet" href="shared/areas.css?v=4">
 <link id="ppuiFonts" rel="stylesheet" href="shared/ui/fonts.css?v=2">
 <link rel="stylesheet" href="shared/ui/tokens.css?v=2">
 <script src="shared/areas.js?v=3"></script>
@@ -21633,7 +21633,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "12", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "13", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -21690,6 +21690,13 @@
       var raw = { moods:got[0], checkins:got[1], summaries:got[2], journal:got[3], experiences:got[4], settings:got[5][0] || null };
       return window.PPPillars.spiritStat(window.PPSpirit.stat(raw, today));
     },
+    /* Planner: admin tasks done this week against planned, plus overdue Planner tasks (PPPlan, _shared/planner.js) */
+    get_planner_stat: async function(){
+      await planLoadScripts().catch(function(){});
+      if(!window.PPPillars) await homeLoadScripts();
+      if(!window.PPPlan || !window.PPTime) throw new Error("planner code not loaded");
+      return window.PPPillars.plannerStat(window.PPPlan.stat(await planFetch()));
+    },
     get_time_stat: async function(){
       await timeLoadScripts();
       var raw = await timeFetch(), T = window.PPTime;
@@ -21715,7 +21722,7 @@
       if(activeSection !== "character") return;
       if(homeHandles.character){ homeHandles.character.update({ theme:currentTheme(), today:todayStr(), pillars:list }); return; }
       homeHandles.character = window.PPHome.mount(host, {
-        css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), today:todayStr(), pillars:list, title:"Character",
+        css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=4", theme:currentTheme(), today:todayStr(), pillars:list, title:"Character",
         getStat:function(p){ var fn = window.PPStats[p.stat_function]; return fn ? fn() : null; },
         things:characterThings,
         onOpenPillar:function(key){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", planner:"plan", skills:"plan" }[key] || "character"); },
@@ -21803,7 +21810,7 @@
     homeLoadScripts().then(function(){
       if(activeSection !== name) return;
       if(homeHandles[name]){ homeHandles[name].update({ theme:currentTheme(), model:modelFn }); return; }
-      homeHandles[name] = window.PPPillarPage.mount(host, { css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), model:modelFn, onAct:pillarPageAct });
+      homeHandles[name] = window.PPPillarPage.mount(host, { css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=4", theme:currentTheme(), model:modelFn, onAct:pillarPageAct });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">This page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
@@ -22091,7 +22098,7 @@
       if(activeSection !== "work") return;
       if(workHandle){ workHandle.update(Object.assign({ theme:currentTheme(), refresh:true }, want ? { project:want.project || null } : {})); if(want) setHash(want.project ? "project" : "overview", want.project); return; }
       workHandle = window.PPWorkPage.mount(host, {
-        css:"work/work.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=3", uiBase:"shared/ui/", ver:WORK_VER, theme:currentTheme(), project:want && want.project || null, load:workFetch,
+        css:"work/work.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=4", uiBase:"shared/ui/", ver:WORK_VER, theme:currentTheme(), project:want && want.project || null, load:workFetch,
         onSavePos:workSavePos, onTidy:workTidy, onMoveTask:workMoveTask, onSaveTask:workSaveTask, onSetIcon:workSetIcon, onUploadIcon:workUploadIcon, onUndo:performUndo,
         onGo:function(where){ pillarPageAct("go", where); },
         onRoute:setHash, onSaveProject:workSaveProject, onCreateProject:workCreateProject, onArchiveProject:workArchiveProject, onAddTask:workAddTask,

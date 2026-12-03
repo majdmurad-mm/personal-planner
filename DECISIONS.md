@@ -1327,3 +1327,14 @@ Branch v2, December 2026.
   `[ + Project ]`, and its tasks moved into it in the template.
 - **Not sure** (also listed in step 1): the guarantee paperwork project (People) and the 2027 trip (People) were left
   where they are.
+
+## Step 4: Planner stat and the Character tile
+
+- **`PPPlan.stat` gives:** this week's Planner tasks done and planned, every overdue Planner task (this week's and
+  older ones), and last week's done count for the trend.
+- **`PPPillars.plannerStat`** turns that into the stat contract. Display: "2 of 5 · 1 overdue". Label: "admin tasks
+  done this week". The note names the overdue count, never a task title.
+- **`window.PPStats.get_planner_stat`** (index.html) reads it on the page with the same fetch as the Planner page.
+  The Character tile shows it in purple in Skills' old place, 7th. Checked on real data: 7 tiles, Planner is not
+  "coming", and there is no Skills tile.
+- **`shared/areas.css` went to `?v=4`,** so the new Planner colour reaches every page. HOME_VER is 13.
