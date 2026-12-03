@@ -79,7 +79,7 @@
       cash: own.length ? r2(own.reduce(function (s, a) { return s + a.balance; }, 0)) : null, cashFloor: floor,
       loans: loans, loanDebt: debtHave.length ? r2(debtHave.reduce(function (s, a) { return s + a.balance * a.share; }, 0)) : null,
       // net worth is complete only when every account has a reading from the last F.STALE_DAYS days
-      incomplete: accounts.some(function (a) { return a.stale; }), missing: accounts.filter(function (a) { return a.stale; }).map(function (a) { return F.bankName(a.bank) + " " + a.name; }),
+      incomplete: accounts.some(function (a) { return a.stale; }), missing: accounts.filter(function (a) { return a.stale; }).map(function (a) { return (a.bank && a.bank !== "other" ? F.bankName(a.bank) + " " : "") + a.name; }),
       needsRefresh: accounts.filter(function (a) { return a.stale; }).sort(function (x, y) { return (y.ageDays == null ? 1e9 : y.ageDays) - (x.ageDays == null ? 1e9 : x.ageDays); })
     };
   };

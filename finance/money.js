@@ -57,6 +57,9 @@
     /* amounts: A() for text on the page (blurred when hidden), T() for tooltips and labels (words when hidden) */
     function A(v, short) { if (num(v) == null) return '<span class="nv">—</span>'; return '<span class="mv"' + (S.hide ? ' aria-hidden="true"' : "") + ">" + esc(fmt(v, short)) + "</span>" + (S.hide ? '<span class="sr">amount hidden</span>' : ""); }
     function AS(v, short) { if (num(v) == null) return '<span class="nv">—</span>'; return '<span class="mv"' + (S.hide ? ' aria-hidden="true"' : "") + ">" + (v >= 0 ? "+" : "−") + esc(fmt(Math.abs(v), short)) + "</span>" + (S.hide ? '<span class="sr">amount hidden</span>' : ""); }
+    /* free text (an action title or note) with amounts in it: those parts blur too */
+    var AMT_RE = /(€\s?\d[\d.,]*|\d[\d.,]*\s?(?:€|k\b|EUR\b)|\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?\b)/g;
+    function AT(t) { var e = esc(t); return S.hide ? e.replace(AMT_RE, function (m) { return '<span class="mv" aria-hidden="true">' + m + '</span><span class="sr">amount hidden</span>'; }) : e; }
     function T(v, short) { return num(v) == null ? "—" : S.hide ? "amount hidden" : fmt(v, short); }
     function trend(delta, goodUp, what) {
       if (num(delta) == null) return '<span class="tr none">no comparison yet</span>';
@@ -217,13 +220,13 @@
         '<p class="mx-big">' + (M.accounts.length ? A(M.netWorth) : '<span class="nv">—</span>') + "</p>" +
         '<p class="mx-chg">' + (M.changeSince ? trend(M.change, true, "since " + dm(M.changeSince)) : '<span class="tr none">no comparison yet</span>') + "</p>" +
         '<div class="mx-bars" data-chart="hero"></div>' +
-        (D.hist.length ? '<p class="mx-leg"><span><i class="k net"></i>net worth</span><span><i class="k ownl"></i>what you own</span>' + (D.hist.some(function (p) { return p.snapshot; }) ? '<span><i class="k own"></i>what you owned (older snapshot, no debts)</span>' : "") + '</p>' : "") +
+        (D.hist.length ? '<p class="mx-leg">' + (D.hist.some(function (p) { return !p.snapshot; }) ? '<span><i class="k net"></i>net worth</span><span><i class="k ownl"></i>what you own</span>' : "") + (D.hist.some(function (p) { return p.snapshot; }) ? '<span><i class="k own"></i>what you owned (older snapshot, no debts)</span>' : "") + '</p>' : "") +
         '<p class="mx-line"><span>' + cashBit + "</span><span>debt " + A(M.debts, 1) + "</span><span>this month " + (tm && tm.net != null ? AS(tm.net, 1) : '<span class="nv" title="Shows once transactions are read">—</span>') + "</span></p>" +
         (M.incomplete ? '<button type="button" class="mx-miss" data-go="accounts" data-need="1">' + M.missing.length + (M.missing.length === 1 ? " account" : " accounts") + " not read yet: " + esc(M.missing.slice(0, 3).join(", ") + (M.missing.length > 3 ? " and " + (M.missing.length - 3) + " more" : "")) + " <span aria-hidden=\"true\">→</span></button>" : "") + "</section>";
       var acts = actionList(), openN = acts.filter(function (a) { return a.status !== "done"; }).length;
       var actsH = '<section class="pp-frame mx-acts" aria-label="My actions"><span class="pp-frame-l">My actions · ' + openN + " open or waiting</span>" +
         (acts.length ? '<ul class="mx-actl">' + acts.map(function (a) {
-          return '<li class="mx-act ' + a.status + '" data-action-card><p class="at">' + esc(a.title) + (a.note ? "<small>" + esc(a.note) + "</small>" : "") + '</p><span class="seg" role="group" aria-label="Status of ' + esc(a.title) + '">' +
+          return '<li class="mx-act ' + a.status + '" data-action-card><p class="at">' + AT(a.title) + (a.note ? "<small>" + AT(a.note) + "</small>" : "") + '</p><span class="seg" role="group" aria-label="Status of ' + esc(S.hide ? String(a.title).replace(AMT_RE, "an amount") : a.title) + '">' +
             ["open", "waiting", "done"].map(function (st) { return '<button type="button" class="pp-btn sm" data-action-id="' + esc(a.id) + '" data-status="' + st + '" aria-pressed="' + (a.status === st) + '">' + st[0].toUpperCase() + st.slice(1) + "</button>"; }).join("") + "</span></li>";
         }).join("") + "</ul>" : '<p class="none">No actions yet.</p>') +
         '<form class="mx-add" data-form="action"><label class="sr" for="mxAct">New action</label><input id="mxAct" class="pp-input" maxlength="200" placeholder="Add an action from a finance review"><button class="pp-btn br sm" type="submit">Add</button></form></section>';
@@ -276,7 +279,7 @@
       var M = D.M, h = "";
       if (!M.accounts.length) return '<section class="pp-frame mx-empty"><span class="pp-frame-l">No accounts yet</span><p>Sign in to a bank in Chrome, then ask Claude to read it, for example “read my Volksbank accounts and update Money”. Balances and transactions appear here.</p></section>';
       if (M.needsRefresh.length) h += '<section class="mx-need" aria-label="Needs a read"><p class="lab">Needs a read · ' + M.needsRefresh.length + '</p><p class="quiet">Not updated in the last ' + F.STALE_DAYS + " days, or never read. Net worth leaves them out or uses their last reading until then. Sign in to the bank, then ask Claude to read it.</p><ul>" +
-        M.needsRefresh.map(function (a) { return "<li><b>" + esc(F.bankName(a.bank)) + "</b> " + esc(a.name) + ' <span class="quiet">' + (a.never ? "never read" : "last read " + esc(dmy(a.asOf)) + " · " + esc(ago(a.ageDays))) + "</span></li>"; }).join("") + "</ul></section>";
+        M.needsRefresh.map(function (a) { return "<li>" + (a.bank && a.bank !== "other" ? "<b>" + esc(F.bankName(a.bank)) + "</b> " : "") + esc(a.name) + ' <span class="quiet">' + (a.never ? "never read" : "last read " + esc(dmy(a.asOf)) + " · " + esc(ago(a.ageDays))) + "</span></li>"; }).join("") + "</ul></section>";
       h += '<div class="banks">' + M.banks.map(function (b) {
         return '<section class="mx-panel bank" aria-label="' + esc(b.name) + '"><header class="sh"><h2>' + esc(b.name) + '</h2><p class="tot">' + A(b.total) + "<small>" + (b.shared ? "my share" : "total") + '</small></p></header><ul class="accs">' + b.accounts.map(accRow).join("") + "</ul></section>";
       }).join("") + "</div>";
@@ -346,7 +349,7 @@
         var bar = pr != null ? ['<div class="prog" role="img" aria-label="' + pr + ' percent paid off"><i style="width:' + pr + '%"></i></div>', pr + " % paid off" + (l.original ? " of " + A(l.original) : "")]
           : tp != null ? ['<div class="prog time" role="img" aria-label="' + tp + ' percent of the term passed"><i style="width:' + tp + '%"></i></div>', tp + " % of the term has passed (the original amount is not known, so this is time, not money)"]
           : ['<div class="prog none" role="img" aria-label="Paid-off share unknown"></div>', "Paid-off share appears once the original amount or the start date is known."];
-        return '<section class="mx-panel loan" aria-label="' + esc(a.name) + '"><header class="sh"><h2>' + esc(a.name) + '</h2><p class="rate">' + (l.rate == null ? "rate —" : l.rate.toLocaleString("de-DE") + " %") + "</p></header>" + '<p class="quiet">' + esc([l.lender, F.bankName(a.bank)].filter(Boolean).join(" · ")) + "</p>" +
+        return '<section class="mx-panel loan" aria-label="' + esc(a.name) + '"><header class="sh"><h2>' + esc(a.name) + '</h2><p class="rate">' + (l.rate == null ? "rate —" : l.rate.toLocaleString("de-DE") + " %") + "</p></header>" + '<p class="quiet">' + esc([l.lender, a.bank && a.bank !== "other" ? F.bankName(a.bank) : ""].filter(Boolean).join(" · ")) + "</p>" +
           '<dl class="kv"><div><dt>Left to pay</dt><dd>' + (a.never ? '<span class="nv">—</span>, needs a read' : A(a.balance)) + "</dd></div><div><dt>Monthly payment</dt><dd>" + A(l.payment) + "</dd></div><div><dt>Paid off by</dt><dd>" + (l.payoffDate ? esc(dmy(l.payoffDate)) : "—") + "</dd></div><div><dt>Interest still to pay</dt><dd>" + A(l.futureInterest) + "</dd></div></dl>" +
           bar[0] + '<p class="quiet">' + bar[1] + (a.never ? " · No reading yet: ask Claude to read it at the next bank read." : a.asOf ? " · read " + esc(dmy(a.asOf)) : "") + "</p>" +
           '<div class="early"><p class="lab">Pay it off early · estimate</p><label>On <input class="pp-input" type="date" data-payoff="' + esc(a.id) + '" value="' + esc(when) + '" min="' + esc(F.addMonths(S.today, 1)) + '"></label>' +

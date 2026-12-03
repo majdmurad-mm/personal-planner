@@ -405,3 +405,89 @@ older months and Spending "From the monthly snapshot". `get_finance_snapshot` st
 `docs/CONNECTOR.md`. `get_finance` view `freshness` lists what to read next (unchanged, checked by the tests).
 *Other option:* keep the snapshot page as a read-only history (rejected: its months are now in the hero chart and
 Spending, and the page was built around the file import).
+
+## Step 3: data you can trust
+
+**Net worth history from complete dates only** (`PPFin.nwHistory`, shared by the page and the connector). Each month
+shows its last complete date, meaning every account had a reading on or before it. A date with accounts missing is
+left out, never drawn as a drop. A month known only from the older snapshot shows what you owned that month, without
+net worth, because the snapshot did not hold every debt. On the hero those bars are lighter, hatched, and labelled
+"what you owned (older snapshot, no debts)". A complete month draws what you own (light) behind its net worth
+(solid), so it can be compared with the snapshot months. *Other option:* scale snapshot months to the latest net
+worth (rejected: it invents numbers).
+The connector's `get_finance` view `net_worth` now returns `monthly` (this rule), `allDates` (the old per-date list,
+renamed from `history`), `complete`, `accountsNotRead` and `notReadYet`.
+
+**Completeness and freshness:** an account never read, or not read in 14 days, makes net worth "incomplete". The
+hero names the missing accounts, and a click opens Accounts with "Needs a read" at the top. Today the owner's data
+has 2 accounts not read yet, so the real hero shows only older-snapshot months (no complete month yet). That is the
+honest picture until both are read.
+
+**The rent + deposit line:** the older snapshot has one monthly category named "Rent+deposit: <place>" (in 2 months).
+The rule (`PPFin.splitDeposit`) has no names or amounts in the code. The rent part is that place's monthly figure from
+the snapshot's own property list, and stays a fixed cost. The rest is a one-off deposit ("Deposit: <place>
+(one-off)"), counted as flexible, not fixed. Without a monthly figure for the place, the line stays whole and is
+marked "rent and deposit together". No database change was needed: the snapshot is only read, and the split happens
+when it is shown. *Other option:* a migration rewriting the stored snapshot (rejected: archive-never-delete, and the
+stored file stays as it came).
+
+**Loans without an original amount:** when a loan has a start date, the bar shows how much of the term has passed,
+hatched and worded as time, not money. Without a start date it says what is missing. Today no owner loan has a
+start date, so all three show the "appears once…" line. **Bank name:** "Consors Finanz" is known as a bank id now. An
+account filed under "other" shows no "Other" prefix.
+
+## Step 4: the main page
+
+- **Look:** shared/ui tokens and components inside the Money shadow root, the fonts in the document head (the same as
+  Health). Money sets its own accent. Light: the yellow is #F2C230 with ink text (10.3:1), and text on paper uses a
+  darker gold #8A6200 (4.7:1). Dark: yellow #E9B824 with slate ink (9.5:1), and yellow text on slate (9.3:1 or
+  more). Data: red = spent, yellow = received. Tested: text on the yellow card is at least 6:1 in both themes, and
+  nothing is under 12 px.
+- **One screen:** the main page measures the space left under the header and fills exactly that. Tested with no
+  page scroll at 1280×720 and 1570×585, light and dark. If there are many actions, the action list scrolls inside
+  its frame.
+- **Door cards** (vault grid, split circle, steps to zero, nested arcs) in a 2×2 grid. Hover or keyboard focus
+  fills the card yellow, and the text and icon turn ink. The "next payoff" in Loans is the soonest payoff date.
+- **Hide amounts:** [ hide € ] blurs every amount. The blur scales with the text size, so the big net worth figure
+  is unreadable too. Tooltips and screen-reader labels say "amount hidden", and amounts inside action titles and
+  notes blur too. Property notes (which hold amounts) are left out while hidden. **Shared with Home:** one
+  setting per device (`pp_hide_amounts`). Not set yet means Home keeps its old default (blurred, click to show for
+  that visit) and Money shows amounts. Once set on Money, Home follows it. *Other option:* hidden by default on
+  Money too (rejected: you would have to unhide on every visit to the page whose job is the numbers).
+- **Routes:** `#/money`, `#/money/accounts|spending|loans|savings` with Back and Forward, a breadcrumb
+  "[ Money ] / Accounts", and the address cleared when leaving Money. The old "Net worth" tab bar is gone, and the
+  big net-worth chart now lives in the hero.
+- **Phone:** hero, then the cards 2×2, then actions. The page scrolls there.
+
+## Step 5: sub-pages
+
+- **Accounts:** a calm yellow "Needs a read" frame first, then banks as raised panels. "Never read" shows "—" and
+  the words, never 0. A shared account shows "Shared with <name>" from the account's own data, and counts my share.
+  Today the shared account has no name stored, so it says "Shared account"; Settings has the field.
+- **Spending:** a plain data-source line. Capsule bars per month (income yellow, spending red, stacked fixed then
+  flexible), with the picked month highlighted and the current month's label in bold. Overlapping category circles
+  (area = amount) in two groups, fixed and flexible. Picking one lists its transactions; on snapshot data it says
+  only the month's total exists. Subscriptions, Property, To check and Categories and groups are kept.
+- **Loans:** cards sorted by rate, with a yellow payoff bar (or the time fallback). The pay-off-early calculator is
+  labelled "estimate". A loan never read shows "—, needs a read" and is left out of the total, which says so.
+- **Savings:** cards with value over time ("One reading so far" until a second one), put in, earned, and the
+  Sparplan line.
+
+## Step 6: checks
+
+`_Memory/tests/mx6test.js` (made-up data), 38 checks passing:
+- one screen at both sizes in both themes;
+- no console errors or missing files;
+- hero contents and the completeness link;
+- "never read" handling and the shared label;
+- Back works;
+- hover fill in both themes;
+- every amount blurred on all five pages (text, tooltips and labels), and still hidden after a reload;
+- keyboard only: doors, month picking, circles, breadcrumb;
+- the deposit split, loan order and the estimate label;
+- the phone order;
+- contrast and the 12 px minimum.
+
+`moneyactions.js` (step 1) and the connector tests (money4, money5, money7, fintool) pass too. The real page was also
+checked in Chrome with amounts hidden: main light and dark, a hovered card, and each sub-page. 0 amounts showed as
+plain text.
