@@ -262,10 +262,11 @@
         '<div class="heroes">' + heroMood(M) + heroLife(M) + "</div>" + tabs() +
         '<main class="view" role="tabpanel">' + (S.view === "year" ? viewYear(M) : S.view === "days" ? viewDays(M) : S.view === "exp" ? viewExp(M) : viewLifts(M)) + "</main>" + sheet();
       if (S.view === "year") mountYear(M);
-      if (S.focusDay && S.view === "days") { var fd = root.getElementById("d-" + S.focusDay); if (fd) { fd.scrollIntoView({ block: "center" }); var mb = fd.querySelector(".moodbtn"); if (mb && !S.edit) mb.focus(); } S.focusDay = null; }
-      if (S.focusExp && S.view === "exp") { var fx = root.getElementById("x-" + S.focusExp); if (fx) { fx.scrollIntoView({ block: "center" }); var eb = fx.querySelector("[data-xe]"); if (eb) eb.focus(); } }
+      var moved = false;
+      if (S.focusDay && S.view === "days") { moved = true; var fd = root.getElementById("d-" + S.focusDay); if (fd) { fd.scrollIntoView({ block: "center" }); var mb = fd.querySelector(".moodbtn"); if (mb && !S.edit) mb.focus(); } S.focusDay = null; }
+      if (S.focusExp && S.view === "exp") { moved = true; var fx = root.getElementById("x-" + S.focusExp); if (fx) { fx.scrollIntoView({ block: "center" }); var eb = fx.querySelector("[data-xe]"); if (eb) eb.focus(); } S.focusExp = null; }
       if (S.sheet) { var first = el.querySelector(".sheet input,.sheet select"); if (first) first.focus(); }
-      else if (focusSel) { try { var back = el.querySelector(focusSel); if (back) back.focus(); } catch (x) { /* fine */ } }
+      else if (focusSel && !moved) { try { var back = el.querySelector(focusSel); if (back) back.focus(); } catch (x) { /* fine */ } }
     }
 
     /* ---------- writes ---------- */

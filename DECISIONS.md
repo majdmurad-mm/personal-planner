@@ -1166,3 +1166,39 @@ an emotion or a score. Tests use made-up rows, and screenshots are blurred.
 
 - **`window.PPStats.get_spirit_stat`** reads the same tables as the connector and returns `PPPillars.spiritStat`. The
   tile shows "good · calm · life force 62" instead of "coming". HOME_VER is now 11, for the new pillars.js.
+
+## Step 5: checks
+
+- **`_Memory/tests/sp5test.js`, 94 checks, all passing,** on made-up rows (`_Memory/spirit_test.html`). It runs at
+  1280×720, 1570×585 and 390×844, each in light and dark, with reduced motion in the dark runs. It checks:
+  - **Display:** both hero cards; guessed days dashed, confirmed solid, empty hatched; the phone stacks the hero
+    cards and shows Mood year one month at a time.
+  - **Readability:** body text at least 14 px, labels at least 12 px (the life force months moved out of the SVG
+    for this), and contrast at least 4.5:1.
+  - **Keyboard only:** a day dot opens Days with focus on that day; a mood correction turns the day solid; Escape
+    returns focus; arrow keys move between the tabs.
+  - **The journal rule on the page:** a suggestion joins the journal only on `[ Add to journal ]`.
+  - **The views:** personal cards come before the folded Practical ones; `[ Hide text ]` blurs and is remembered;
+    Upcoming plans are listed; What lifts you hides anything with fewer than five examples.
+  - **Errors:** no console errors.
+  - **Scenarios, through the page itself:**
+    - an empty week stays blank;
+    - a two-week trip raises life force by 40 or more;
+    - two months after it, life force is below half;
+    - with no experiences at all, the battery shows "—", not 0.
+- **Other suites:** the formula tests (`s1test.js`, 18) pass. So do the connector tests: `spirit7.mjs` (25) and the
+  Work, People and Day connector tests. The Time redesign suite (`tm6test`), the depth suite and the People suite
+  also pass. The first Time build's old suite (`timetest.js`) fails on a layout the Time redesign replaced; it is
+  not affected by this work.
+- **On real data,** in the signed-in app: the page loads with no console errors, and the Character tile shows the
+  Spirit stat instead of "coming". These checks counted things only; no text was read.
+- **Screenshots:** `_Memory/tests/shots/spirit/check-*` (git-ignored), with every text line blurred.
+
+## Not done, or not checked
+
+- **Nothing has been written to the real day summaries yet,** so the real Days feed and Mood year are mostly empty.
+  They fill once Claude saves cards and check-ins with emotions arrive.
+- **The connector tools go live only when v2 is merged** (the deploy runs from master).
+- **Uploading an experience photo to real storage was not tried.**
+- **What lifts you uses experiences only, plus the people linked to them.** Time with someone that is mentioned only
+  in day cards is not counted, because cards don't link to people yet.
