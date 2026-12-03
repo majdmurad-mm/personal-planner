@@ -1,0 +1,194 @@
+/* PPPeopleScore: the connection score and the bands of the People constellation, in ONE place.
+   The People page (people/*.js) and the connector (planner-mcp) both load this file, so the map, the table,
+   explain_connection and get_people_stat always agree. Pure functions: no database, no DOM.
+
+   THE FORMULA (also written down in DECISIONS.md, "People redesign")
+   score (0–100) = 0.50 × tie + 0.25 × tone + 0.25 × contact
+
+   tie (0–100), the kind of bond, from the person's quality (set by voice or on their panel):
+       strong 95 · steady (ok) 70 · faint (weak) 42 · strained 22 · conflict 8.
+       No quality yet: from the circle they were first placed in (1 → 90, 2 → 72, 3 → 55, 4 → 38, 5 → 25); neither: 45.
+   tone (0–100), how things sound lately, from every mention: notes and day summaries that name or link the person,
+       and the situation notes on their panel (those count 1.5×). Each mention is positive (+1), neutral (0) or
+       strained (−1): words in the sentences that name the person, else the note's own mood tags (±0.5).
+       Recent mentions weigh more: weight = e^(−age in days / 45). tone = 50 + 50 × weighted mean × confidence,
+       confidence = min(1, total weight / 1.2), so one old remark barely moves it. No mentions: 50 (neutral).
+   contact (0–100), recency and frequency: the last contact or mention, whichever is later.
+       recency = 100 × e^(−days / τ), τ = 2 × their rhythm (at least 14 days) or 60 days without one;
+       frequency = 100 × min(1, distinct days with a mention or contact in the last 90 days / 8).
+       contact = 0.7 × recency + 0.3 × frequency. Never any contact or mention on record: 50 (unknown, not distant).
+
+   BANDS: inner ≥ 70 · close ≥ 55 · good ≥ 40 · wider below 40.
+   MOVEMENT (settle): a pin always wins. Otherwise a person moves at most one band at a time and only when the score
+   is 3 points past the line (no flicker). Inward moves happen at once; outward moves wait until they have been in
+   their band for 21 days, so someone who is not mentioned drifts out slowly, a band at a time, never suddenly.
+   The first time a person is scored they keep the band they had (their old circle); they are only placed by the
+   score if they had none. */
+(function (g) {
+  var S = {};
+  S.VERSION = 1;
+  S.W = { tie: 0.5, tone: 0.25, contact: 0.25 };
+  S.BANDS = [null, { n: 1, key: "inner", name: "Inner" }, { n: 2, key: "close", name: "Close" }, { n: 3, key: "good", name: "Good" }, { n: 4, key: "wider", name: "Wider" }];
+  S.CUT = { 1: 70, 2: 55, 3: 40 };          // lowest score for bands 1, 2, 3 (below 40 is band 4)
+  S.MARGIN = 3; S.OUT_WAIT = 21; S.ARROW_DAYS = 30; S.HALF = 45;
+  S.TIE = { strong: 95, ok: 70, weak: 42, strained: 22, conflict: 8 };
+  S.TIE_NAME = { strong: "strong", ok: "steady", weak: "faint", strained: "strained", conflict: "conflict" };
+  S.CIRCLE_TIE = { 1: 90, 2: 72, 3: 55, 4: 38, 5: 25 };
+  S.QUIET = { 1: 30, 2: 60 };               // days without a mention before an inner / close person needs attention
+
+  var POS = ("great good lovely love loved loving happy glad grateful thankful thanks fun laughed laugh enjoyed enjoy nice warm kind " +
+    "supportive support helped helpful close closer proud wonderful amazing celebrated celebrate reconnected caught-up hug hugged " +
+    "trust trusted fine better calm peaceful sweet care cared caring generous inspiring inspired excited beautiful best " +
+    "schön toll super gut lieb freude dankbar gefreut").split(" ");
+  var NEG = ("argued argument fight fought angry upset annoyed hurt hurtful ignored ignoring distant cold tense tension conflict " +
+    "rude disappointed disappointing frustrated frustrating blame blamed shouted yelled awkward strained sad worried worry " +
+    "stress stressed stressful difficult hard toxic lied lie betrayed jealous resent resentful cancelled ghosted silent silence " +
+    "drama rift falling-out apart avoid avoided avoiding sorry problem problems issue issues " +
+    "streit sauer wütend enttäuscht schwierig traurig").split(" ");
+  var POS_TAG = { motivated: 1, grateful: 1, joyful: 1, calm: 1, hopeful: 1, proud: 1 }, NEG_TAG = { tired: 0, anxious: 1, stressed: 1, frustrated: 1, sad: 1, angry: 1 };
+  var POS_MOOD = /^(good|great|positive|warm|close|happy|better)$/i, NEG_MOOD = /^(bad|tense|strained|negative|cold|hard|difficult|worse)$/i;
+
+  var day = function (d) { return d ? String(d).slice(0, 10) : null; };
+  var days = function (a, b) { return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5); };
+  var add = function (d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  var clamp = function (v) { return Math.max(0, Math.min(100, Math.round(v))); };
+  S.days = days; S.add = add;
+
+  S.bandOf = function (score) { return score == null ? null : score >= S.CUT[1] ? 1 : score >= S.CUT[2] ? 2 : score >= S.CUT[3] ? 3 : 4; };
+  S.bandName = function (b) { return S.BANDS[b] ? S.BANDS[b].name : ""; };
+  S.toneWord = function (t) { return t == null ? "neutral" : t >= 60 ? "positive" : t <= 40 ? "strained" : "neutral"; };
+
+  /* Words → +1 / 0 / −1. Only the sentences that name the person count when there are any. */
+  S.toneOfText = function (text, names) {
+    var low = String(text || "").toLowerCase(), sents = low.split(/(?<=[.!?\n])\s+/), ns = (names || []).filter(Boolean);
+    var hit = ns.length ? sents.filter(function (s) { return ns.some(function (n) { return s.indexOf(n) !== -1; }); }) : [];
+    var words = (hit.length ? hit.join(" ") : low).replace(/[^a-zäöüß\s-]/g, " ").split(/\s+/);
+    var p = 0, n = 0, neg = false;
+    words.forEach(function (w) {
+      if (w === "not" || w === "no" || w === "never" || w === "nicht" || w === "kein" || w === "keine") { neg = true; return; }
+      if (POS.indexOf(w) !== -1) { if (neg) n++; else p++; } else if (NEG.indexOf(w) !== -1) { if (neg) p += 0.5; else n++; }
+      neg = false;
+    });
+    return p > n ? 1 : n > p ? -1 : 0;
+  };
+  S.toneOfTags = function (tags) {
+    var p = 0, n = 0; (tags || []).forEach(function (t) { if (POS_TAG[t]) p++; if (NEG_TAG[t]) n++; });
+    return p > n ? 0.5 : n > p ? -0.5 : 0;
+  };
+
+  /* Which people each note names: links first, then the full name, then a first name (3+ letters) that only one person has, as a whole word. */
+  S.nameKeys = function (people) {
+    var first = {};
+    (people || []).forEach(function (p) { var f = String(p.name || "").trim().toLowerCase().split(/\s+/)[0]; if (f && f.length >= 3) first[f] = (first[f] || 0) + 1; });
+    var out = {};
+    (people || []).forEach(function (p) {
+      var full = String(p.name || "").trim().toLowerCase(), f = full.split(/\s+/)[0], k = [];
+      if (full.length >= 3) k.push(full);
+      if (f && f !== full && first[f] === 1) k.push(f);
+      out[p.id] = k;
+    });
+    return out;
+  };
+  var wordIn = function (low, n) { var i = low.indexOf(n); while (i !== -1) { var a = low.charAt(i - 1), b = low.charAt(i + n.length); if (!/[a-zäöüß]/.test(a) && !/[a-zäöüß]/.test(b)) return true; i = low.indexOf(n, i + 1); } return false; };
+
+  /* Every mention per person: { date, tone, w (weight factor), kind }. notes: journal rows (date, title, text,
+     linked_objects | linkedObjects, sentiment, archived_at). situations: person_situations rows. */
+  S.mentions = function (people, notes, situations) {
+    var keys = S.nameKeys(people), by = {};
+    (people || []).forEach(function (p) { by[p.id] = []; });
+    (notes || []).forEach(function (j) {
+      if (j.archived_at || j.archivedAt) return;
+      var low = ((j.title || "") + "\n" + (j.text || "")).toLowerCase(), links = (j.linked_objects || j.linkedObjects || []).filter(function (o) { return o && o.kind === "person"; }).map(function (o) { return o.id; });
+      (people || []).forEach(function (p) {
+        var ks = keys[p.id] || [], named = ks.some(function (k) { return wordIn(low, k); });
+        if (!named && links.indexOf(p.id) === -1) return;
+        var t = S.toneOfText(low, ks); if (t === 0) t = S.toneOfTags(j.sentiment);
+        by[p.id].push({ date: day(j.date), tone: t, w: 1, kind: "note" });
+      });
+    });
+    (situations || []).forEach(function (s) {
+      if (s.archived_at || !by[s.person_id]) return;
+      var t = s.mood && POS_MOOD.test(s.mood) ? 1 : s.mood && NEG_MOOD.test(s.mood) ? -1 : S.toneOfText(s.text, []);
+      by[s.person_id].push({ date: day(s.noted_on || s.created_at), tone: t, w: 1.5, kind: "situation" });
+    });
+    return by;
+  };
+
+  /* One person's score on a given day. p: people row (snake_case or the page's camelCase). ms: their mentions. */
+  S.compute = function (p, ms, today) {
+    ms = (ms || []).filter(function (m) { return m.date && m.date <= today; });
+    var q = p.quality, circle = p.circle, tieV = S.TIE[q] != null ? S.TIE[q] : S.CIRCLE_TIE[circle] != null ? S.CIRCLE_TIE[circle] : 45;
+    var tieType = S.TIE_NAME[q] || (S.CIRCLE_TIE[circle] != null ? "from circle" : "unknown");
+    var sw = 0, st = 0, pos = 0, neu = 0, neg = 0;
+    ms.forEach(function (m) { var w = m.w * Math.exp(-days(m.date, today) / S.HALF); sw += w; st += w * m.tone; if (days(m.date, today) <= 90) { if (m.tone > 0) pos++; else if (m.tone < 0) neg++; else neu++; } });
+    var tone = sw ? clamp(50 + 50 * (st / sw) * Math.min(1, sw / 1.2)) : 50;
+    var lc = day(p.last_contact_at || p.lastContactAt), lm = ms.reduce(function (a, m) { return !a || m.date > a ? m.date : a; }, null);
+    var last = lc && (!lm || lc > lm) ? lc : lm, rhythm = p.rhythm_days || p.rhythmDays || null, tau = rhythm ? Math.max(14, rhythm * 2) : 60;
+    var dset = {}; ms.forEach(function (m) { if (days(m.date, today) <= 90) dset[m.date] = 1; }); if (lc && lc <= today && days(lc, today) <= 90) dset[lc] = 1;
+    var nDays = Object.keys(dset).length, since = last && last <= today ? days(last, today) : null;
+    var contact = since == null ? 50 : clamp(0.7 * 100 * Math.exp(-since / tau) + 0.3 * 100 * Math.min(1, nDays / 8));
+    var score = clamp(S.W.tie * tieV + S.W.tone * tone + S.W.contact * contact);
+    return { score: score, band: S.bandOf(score), parts: { tie: tieV, tone: tone, contact: contact },
+      tieType: tieType, toneWord: S.toneWord(tone), mentions90: pos + neu + neg, pos: pos, neu: neu, neg: neg,
+      lastSeen: last && last <= today ? last : null, daysSince: since, lastMention: lm, v: S.VERSION };
+  };
+
+  /* Where the person sits after today's score. prev: { band, band_since, band_pin }. */
+  S.settle = function (prev, score, today) {
+    var b = prev.band || null, since = prev.band_since || null, pin = prev.band_pin || null;
+    if (pin) return { band: pin, since: b === pin ? (since || today) : today, moved: b !== pin ? { from: b, to: pin, reason: "pin" } : null, pinned: true };
+    if (!b) { var f = S.bandOf(score); return { band: f, since: today, moved: f ? { from: null, to: f, reason: "first" } : null }; }
+    if (!since) return { band: b, since: today, moved: null };
+    if (b > 1 && score >= S.CUT[b - 1] + S.MARGIN) return { band: b - 1, since: today, moved: { from: b, to: b - 1, reason: "score" } };
+    if (b < 4 && score < S.CUT[b] - S.MARGIN && days(since, today) >= S.OUT_WAIT) return { band: b + 1, since: today, moved: { from: b, to: b + 1, reason: "score" } };
+    return { band: b, since: since, moved: null };
+  };
+
+  /* "in" / "out" / null: the arrow next to someone who changed band in the last 30 days. history: their rows. */
+  S.arrow = function (history, today) {
+    var h = (history || []).filter(function (x) { return !x.archived_at && x.from_band && x.to_band && x.reason !== "first" && days(day(x.changed_on), today) <= S.ARROW_DAYS; })
+      .sort(function (a, b) { return String(b.changed_on).localeCompare(String(a.changed_on)); })[0];
+    return h ? (h.to_band < h.from_band ? "in" : h.to_band > h.from_band ? "out" : null) : null;
+  };
+
+  /* Everyone at once: { id: result } plus the band each sits in (pin wins). */
+  S.all = function (people, notes, situations, today) {
+    var ms = S.mentions(people, notes, situations), out = {};
+    (people || []).forEach(function (p) { var r = S.compute(p, ms[p.id], today); r.pin = p.band_pin || p.bandPin || null; r.effBand = r.pin || p.band || r.band; out[p.id] = r; });
+    return out;
+  };
+
+  /* The sentence explain_connection gives (and the page shows under the score). */
+  S.explain = function (p, r) {
+    var b = p.band_pin || p.bandPin || p.band || r.band, bits = [];
+    bits.push("tone " + r.toneWord + (r.mentions90 ? " from " + r.mentions90 + " mention" + (r.mentions90 > 1 ? "s" : "") + " in 90 days" : " (no recent mentions)"));
+    bits.push(r.daysSince == null ? "no contact on record" : r.daysSince === 0 ? "in touch today" : "last in touch or mentioned " + r.daysSince + " day" + (r.daysSince > 1 ? "s" : "") + " ago");
+    bits.push(r.tieType === "from circle" ? "a tie read from their circle" : r.tieType === "unknown" ? "no tie type set" : "a " + r.tieType + " tie");
+    var head = (p.band_pin || p.bandPin) ? "Pinned to " + S.bandName(b) + " by you (the score alone says " + S.bandName(r.band) + ", " + r.score + ")" : "In " + S.bandName(b) + " with a score of " + r.score;
+    return head + ": " + bits.join(", ") + ".";
+  };
+
+  /* The People stat: the close circle (inner and close bands), positive / neutral / strained, with a trend over 30 days. */
+  S.stat = function (people, notes, situations, today) {
+    var live = (people || []).filter(function (p) { return !(p.archived_at || p.archivedAt) && !(p.in_memory || p.inMemory) && p.quality !== "cut_off"; });
+    var now = S.all(live, notes, situations, today), then = S.all(live, notes, situations, add(today, -30));
+    var close = live.filter(function (p) { var b = now[p.id].effBand; return b === 1 || b === 2; });
+    if (!close.length) return { value: null, word: null, n: 0, pos: 0, neu: 0, neg: 0, trend: null, as_of: today };
+    var avg = function (R) { return close.reduce(function (a, p) { return a + R[p.id].parts.tone; }, 0) / close.length; };
+    var a = avg(now), b = avg(then), c = { positive: 0, neutral: 0, strained: 0 };
+    close.forEach(function (p) { c[now[p.id].toneWord]++; });
+    var word = c.strained > close.length * 0.25 ? "strained" : a >= 57 ? "positive" : a <= 43 ? "strained" : "neutral";
+    return { value: Math.round(a), word: word, n: close.length, pos: c.positive, neu: c.neutral, neg: c.strained,
+      trend: a - b > 3 ? "up" : b - a > 3 ? "down" : "steady", as_of: today };
+  };
+  /* One or two spoken sentences, no names and no notes. */
+  S.say = function (st) {
+    if (!st || !st.n) return "Nobody is in your inner or close circle yet.";
+    var t = { up: "warmer than a month ago", down: "cooler than a month ago", steady: "about the same as a month ago" }[st.trend];
+    return "Your close circle of " + st.n + " feels " + (st.word === "positive" ? "mostly positive" : st.word === "strained" ? "strained" : "mostly neutral") + ", " + t + "." +
+      (st.neg ? " " + st.neg + (st.neg > 1 ? " ties sound" : " tie sounds") + " strained lately." : "");
+  };
+
+  g.PPPeopleScore = S;
+  if (typeof module !== "undefined" && module.exports) module.exports = S;
+})(typeof globalThis !== "undefined" ? globalThis : this);

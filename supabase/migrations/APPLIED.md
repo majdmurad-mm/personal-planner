@@ -119,3 +119,12 @@ transaction first (after the rollback: 0 new columns left).
 | 20261209008200_work_icons_bucket | 2026-12-03 | same run (private bucket work-icons, per-user folder policy) |
 
 Owner data (colours for 3 goals, icons for 10 projects) was set by a gitignored data script, not a migration.
+
+People redesign step 1 (connection score, bands, pins, band history, photo bucket). Dry run with the rollbacks in a
+rolled-back transaction first (after the rollback: 0 new columns left).
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261210009000_people_backup | 2026-12-03 | Supabase SQL editor (people, situations, links copied to backup_20261210) |
+| 20261210009100_people_connection | 2026-12-03 | same run (108 people start in a band from their circle, 33 without one) |
+| 20261210009200_people_photos_bucket | 2026-12-03 | same run (private bucket people-photos, per-user folder policy) |

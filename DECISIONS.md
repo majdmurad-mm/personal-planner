@@ -845,3 +845,53 @@ Everything in `shared/ui/components.css`:
 - **Older pages** not yet in the new look (People, Things, My words, Others' words, Knowledge, Day) are unchanged.
 - **Token names:** the older `shared/areas.css` also defines `--elev-1` for the old pages. Inside the new look ours
   win, and the old pages keep theirs.
+
+# People redesign (live constellation, tree, table)
+
+Branch v2, December 2026. Notes about people stay private: nothing below names anyone or quotes a note or a score.
+
+## Step 1: data
+
+- **Migrations** `20261210009000`–`9200`, each with a rollback in `supabase/migrations/rollback/`. Dry run first, with
+  the rollbacks, inside a rolled-back transaction (0 new columns left afterwards). Then applied.
+  - `009000` copies people, situations and links into `backup_20261210`.
+  - `009100` adds the new person fields: photo path, connection score, its parts (numbers only), the day it was
+    worked out, band, the day they entered it, a pin and when it was set. It also adds the `person_band_history` table.
+  - `009200` adds a private `people-photos` bucket. Each user can only reach their own folder, the same rule as
+    `work-icons`.
+- **Starting bands come from each person's old circle** (Outer joins Wider). 108 people start in a band; 33 had no
+  circle and get placed by their score. *Why:* nobody jumps on day one. *Other option:* place everyone by score
+  straight away. Rejected, because the first day would reshuffle the whole map before any history exists.
+- **The formula lives in one file, `supabase/functions/_shared/people.js` (`PPPeopleScore`).** The page and the
+  connector both load it.
+  - **score = 0.50 × tie + 0.25 × tone + 0.25 × contact**, each part 0–100.
+  - **Tie** comes from the person's tie type: strong 95, steady 70, faint 42, strained 22, conflict 8. If no tie type
+    is set it is read from the old circle (90 / 72 / 55 / 38 / 25); with neither, 45.
+  - **Tone** comes from every mention, each counted as positive, neutral or strained:
+    - notes and day summaries that link the person, name them in full, or use a first name only they have;
+    - situation notes, which count 1.5×.
+    - It is judged from the words in the sentences that name the person, or from the note's mood tags when those
+      words say nothing. Negation flips a word.
+    - Recent mentions weigh more: weight = e^(−age/45 days).
+    - A confidence factor keeps one old remark from moving it much. No mentions means 50.
+  - **Contact** = 70 % recency + 30 % frequency.
+    - Recency decays over twice their rhythm, or 60 days if no rhythm is set.
+    - Frequency counts the days with a mention or contact in the last 90 days, full at 8.
+    - No contact or mention ever recorded means 50: unknown, not distant.
+  - **Bands:** inner 70 or more, close 55 or more, good 40 or more, wider below 40.
+  - *Why tie weighs half:* how deep a bond is should outweigh one quiet month. Tone and contact then move people
+    within that.
+  - *Other options:* equal thirds, which drifted family outward within weeks of silence; or tone-heavy, which made
+    one bad note swing a band.
+- **Movement:**
+  - A pin always wins, and it is marked.
+  - Otherwise a person moves at most one band at a time, and only when the score is 3 points past the line, so
+    nobody flickers between two bands.
+  - Inward moves happen at once. Outward moves wait 21 days in a band, so unmentioned people drift out slowly.
+  - A move shows an arrow for 30 days. Every move is written to `person_band_history`.
+- **Who writes scores:** the page works them out when People opens, and saves only people whose score is not from
+  today. Saving happens in the background; a failure leaves the map unchanged. The connector reads the same formula
+  live: `explain_connection` and `get_people_stat`. *Other option:* a nightly database job. Rejected, because the tone
+  reading would then have to be written twice (SQL and JS), and the brief asks for one place.
+- **The tone word lists are generic** (English plus a few German words) and are in the public file. They contain no
+  personal data.

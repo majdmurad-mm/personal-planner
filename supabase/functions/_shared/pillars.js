@@ -116,6 +116,13 @@
     return P.stat("time", { value: v, display: v == null ? null : String(v).replace(".", ",") + " h", label: "free hours left this week", trend: trend, trend_good: trend === "steady" || trend == null ? null : trend === "up", as_of: today || null,
       note: v == null ? null : String(num(st.planned_hours_left)).replace(".", ",") + " h of them planned" + (st.assumed && (st.assumed.work || st.assumed.sleep) ? "; work hours or sleep window assumed" : "") });
   };
+  /* People: how the close circle (inner and close bands) feels, from PPPeopleScore.stat() (_shared/people.js).
+     value is the circle's average tone (0–100); display is the word: positive, neutral or strained. */
+  P.peopleStat = function (st) {
+    st = st || {}; var v = num(st.value);
+    return P.stat("people", { value: v, display: v == null ? null : st.word, label: "close circle", trend: st.trend || null, trend_good: !st.trend || st.trend === "steady" ? null : st.trend === "up", as_of: st.as_of || null,
+      note: v == null ? "Nobody is in the inner or close band yet." : st.n + " people: " + st.pos + " positive, " + st.neu + " neutral, " + st.neg + " strained" });
+  };
   /* The six stats in pillar order. stats: { key: stat }. Missing ones are "coming". */
   P.character = function (stats, list) {
     return (list || P.LIST).slice().sort(function (a, b) { return a.position - b.position; }).map(function (p) { var s = stats && stats[p.key]; return Object.assign({ name: p.name, colour_token: p.colour_token }, s || P.coming(p.key, P.comingLabel(p.key))); });
@@ -125,7 +132,7 @@
     var word = { up: "up", down: "down", steady: "steady" }, have = chars.filter(function (c) { return c.status === "ok"; }), none = chars.filter(function (c) { return c.status !== "ok"; });
     var a = have.map(function (c) {
       var v = c.pillar === "money" ? Math.round(c.value).toLocaleString("en-GB") + " euros" : c.pillar === "time" ? String(c.value).replace(/\.0$/, "") + " free hours left this week" : String(c.value);
-      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
+      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.pillar === "people" ? "close circle " + c.display : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
     });
     var s1 = a.length ? a.join("; ").replace(/^./, function (ch) { return ch.toUpperCase(); }) + "." : "No pillar has a value yet.";
     var noData = none.filter(function (c) { return c.status === "no_data"; }).map(function (c) { return c.name; }), coming = none.filter(function (c) { return c.status === "coming"; }).map(function (c) { return c.name; });
