@@ -246,13 +246,17 @@
     function setMarkers(list) {
       V.markers = list || []; if (!markers) return;
       while (markers.children.length) { var c = markers.children.pop(); c.material.dispose(); }
-      if (!V.markerGeo) V.markerGeo = new T.SphereGeometry(0.012, 16, 12);
+      /* pins keep their shapes, so they never read as muscle load: pain a filled dot, watch a ring (always facing you),
+         medical a small square block, cleared a small grey dot; each with a paper-coloured rim */
+      if (!V.markerGeo) V.markerGeo = { dot: new T.SphereGeometry(0.012, 16, 12), rimDot: new T.SphereGeometry(0.0155, 16, 12), ring: new T.TorusGeometry(0.011, 0.0035, 8, 24), rimRing: new T.TorusGeometry(0.011, 0.0065, 8, 24), box: new T.BoxGeometry(0.019, 0.019, 0.019), rimBox: new T.BoxGeometry(0.025, 0.025, 0.025) };
+      var G = V.markerGeo, SHAPES = { pain: ["dot", "rimDot"], watch: ["ring", "rimRing"], medical: ["box", "rimBox"], cleared: ["dot", "rimDot"] };
       V.markers.forEach(function (m) {
         if (!m.point || m.point.length !== 3) return;
-        var at = m.onCenter ? surfaceOf(m) : m.point;
-        var solid = new T.Mesh(V.markerGeo, new T.MeshBasicMaterial({ color: m.color || "#B23A26", depthTest: true, depthWrite: false }));
-        var ghost = new T.Mesh(V.markerGeo, new T.MeshBasicMaterial({ color: m.color || "#B23A26", depthTest: false, depthWrite: false, transparent: true, opacity: 0.22 }));
-        [ghost, solid].forEach(function (s, i) { s.position.set(at[0], at[1], at[2]); s.renderOrder = 10 + i; s.userData.marker = m; s.userData.solid = i === 1; markers.add(s); });
+        var at = m.onCenter ? surfaceOf(m) : m.point, sh = SHAPES[m.shape] || SHAPES.pain, col = m.color || "#B23A26", small = m.shape === "cleared" ? 0.7 : 1;
+        var parts = [[G[sh[0]], { color: col, depthTest: false, depthWrite: false, transparent: true, opacity: 0.22 }, false],      // faint, always on top
+          [G[sh[1]], { color: m.rim || "#FBF9F4", depthTest: true, depthWrite: false }, true],                                     // the rim, hidden behind the body
+          [G[sh[0]], { color: col, depthTest: true, depthWrite: false }, true]];                                                     // the solid pin
+        parts.forEach(function (p, i) { var s = new T.Mesh(p[0], new T.MeshBasicMaterial(p[1])); s.position.set(at[0], at[1], at[2]); s.scale.setScalar(small); s.renderOrder = 10 + i; s.userData.marker = m; s.userData.solid = i === 2; s.userData.billboard = sh[0] === "ring"; if (s.userData.billboard && cam) s.quaternion.copy(cam.quaternion); markers.add(s); });
       });
       draw();
     }

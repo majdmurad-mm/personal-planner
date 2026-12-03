@@ -23,8 +23,12 @@
   var TONES = { light: { pain: "#B23A26", watch: "#C48A12", cleared: "#8A877E", medical: "#3F4FB3" }, dark: { pain: "#EE7A63", watch: "#E6B54E", cleared: "#9C988D", medical: "#93A0F0" } };
   function tone(t) { return TONES[themeOf()][t]; }
   var SHAPE = { pain: "pain", watch: "watch", cleared: "cleared" };
-  /* the load ramp runs from the plain muscle colour (body3d's study-model finish) to Health green */
-  var LOAD_GREEN = { light: "#00793D", dark: "#5CCB89" };
+  /* muscle load: working sets in the last 7 days on one continuous gradient, green (light) → yellow (moderate) → red
+     (at or above the weekly target, intensely trained). Untrained muscles keep the plain study-model material. */
+  var LOAD_HIGH = 16;   // sets in 7 days that count as high (the weekly target); red from here on
+  var LOAD_STOPS = { light: ["#3E9E58", "#E2B12A", "#C9402E"], dark: ["#5CCB89", "#EBC34B", "#EE6B56"] };
+  function loadColor(sets, th) { var t = Math.max(0, Math.min(1, sets / LOAD_HIGH)), c = LOAD_STOPS[th]; return t <= 0.5 ? mix(c[0], c[1], t / 0.5) : mix(c[1], c[2], (t - 0.5) / 0.5); }
+  var LOAD_STEPS = [["none", "0"], ["light", "1–5"], ["moderate", "6–15"], ["high", "16+"]];
   function muscleBase(th) { return (window.PPBody3D && window.PPBody3D.baseColor && window.PPBody3D.baseColor("muscles", th)) || (th === "dark" ? "#9C9A95" : "#E4DFD4"); }
   var ITEM_KINDS = { appointment: "Appointment", document: "Document", period: "Sick or injured period" };
   function mix(a, b, t) { var p = function (h, i) { return parseInt(h.slice(1 + i * 2, 3 + i * 2), 16); }; return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16)).slice(-2); }).join(""); }
@@ -59,15 +63,13 @@
   function paint3d(md) {
     var th = themeOf(), v = S.v3d, MP = window.PPMuscleParts, p = { muscles: {}, skeleton: {}, organs: {}, outer: {} }, ex = S.extra || {};
     if (S.load3d && MP && v && v.parts) {
-      var base = muscleBase(th);
       Object.keys(MP.GROUPS).forEach(function (g) {
         var s = md.sets[g] || 0; if (!s) return;
-        MP.partsOf(g).forEach(function (x) { var node = v.nodeOf(x.name); if (node) p.muscles[node] = { color: mix(base, LOAD_GREEN[th], 0.15 + 0.85 * Math.min(1, s / 16) * x.weight) }; });
+        MP.partsOf(g).forEach(function (x) { var node = v.nodeOf(x.name); if (node) p.muscles[node] = { color: loadColor(s * x.weight, th) }; });   // helpers count half
       });
     }
-    (ex.marks || []).forEach(function (m) { var l = L2TO3[m.layer]; if (p[l]) p[l][m.part] = { color: tone("medical") }; });
     (ex.notes || []).forEach(function (n) {
-      if (!n.part || n.state === "cleared") return; var l = L2TO3[n.layer], t = noteTone(n); if (!p[l]) return;
+      if (!n.part || n.state === "cleared" || !n.highlight) return; var l = L2TO3[n.layer], t = noteTone(n); if (!p[l] || l === "muscles") return;
       if (!(p[l][n.part] && p[l][n.part].tone === "pain")) p[l][n.part] = { color: tone(t), tone: t };
     });
     return p;
@@ -75,8 +77,8 @@
   function placeOf(node, point) { if (point && point.length === 3) return point.map(Number); var q = S.v3d && S.v3d.part(node); return q && q.center ? q.center : null; }
   function markers3d() {
     var ex = S.extra || {}, out = [];
-    (ex.notes || []).forEach(function (n) { if (!n.part) return; var own = n.point && n.point.length === 3, at = placeOf(n.part, n.point); if (at) out.push({ id: n.id, kind: "note", node: n.part, point: at, onCenter: !own, color: tone(noteTone(n)), label: n.title }); });
-    (ex.marks || []).forEach(function (m) { if (!m.point) return; var it = itemOf(m); out.push({ id: m.id, kind: "mark", node: m.part, point: m.point.map(Number), color: tone("medical"), label: it ? it.label : ITEM_KINDS[m.item_kind] }); });
+    (ex.notes || []).forEach(function (n) { if (!n.part) return; var own = n.point && n.point.length === 3, at = placeOf(n.part, n.point), t = noteTone(n); if (at) out.push({ id: n.id, kind: "note", node: n.part, point: at, onCenter: !own, shape: t, color: tone(t), rim: themeOf() === "dark" ? "#15181C" : "#FBF9F4", label: n.title }); });
+    (ex.marks || []).forEach(function (m) { var own = m.point && m.point.length === 3, at = placeOf(m.part, m.point); if (!at) return; var it = itemOf(m); out.push({ id: m.id, kind: "mark", node: m.part, point: at, onCenter: !own, shape: "medical", color: tone("medical"), rim: themeOf() === "dark" ? "#15181C" : "#FBF9F4", label: it ? it.label : ITEM_KINDS[m.item_kind] }); });
     return out;
   }
   function refresh3d(md) { if (!S.v3d) return; S.v3d.setPaint(paint3d(md || muscleData())); S.v3d.setMarkers(markers3d()); S.v3d.setLegend(legend3d()); }
@@ -422,7 +424,7 @@
   /* the one legend line inside the bottom of the 3D canvas (the credit sits next to it) */
   function legend3d() {
     var U = window.PPUI;
-    return (S.load3d ? '<span>' + U.ramp() + "Sets in 7 days: none → 16+</span>" : "") +
+    return (S.load3d ? '<span class="hx-load"><span class="hx-grad" aria-hidden="true"></span><span class="hx-steps">' + LOAD_STEPS.map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join('<i aria-hidden="true">·</i>') + '</span><span class="pp-sr">working sets per muscle in the last 7 days</span></span>' : "") +
       '<span><button type="button" class="pp-link" data-bp="load3d" aria-pressed="' + S.load3d + '">Load colours ' + (S.load3d ? "on" : "off") + "</button></span>" +
       "<span>" + U.status("pain") + "Pain</span><span>" + U.status("watch") + "Watch</span><span>" + U.status("medical") + "Medical</span>" +
       '<span><button type="button" class="pp-link" data-bp="fig2d">Show the 2D figure</button></span>';
@@ -430,7 +432,7 @@
   function legend2d() {
     var U = window.PPUI;
     if (use3d()) return legend3d();
-    if (S.layer === "muscle" && S.mode === "load") return '<span>' + U.ramp() + "Sets in the last 7 days: none → 16 or more</span>";
+    if (S.layer === "muscle" && S.mode === "load") return '<span class="hx-load"><span class="hx-grad" aria-hidden="true"></span><span class="hx-steps">' + LOAD_STEPS.map(function (x) { return "<span><b>" + x[0] + "</b> " + x[1] + "</span>"; }).join('<i aria-hidden="true">·</i>') + "</span></span>";
     if (S.layer === "muscle") return '<span><i class="sw good"></i>Stronger than the month before</span><span><i class="sw watch"></i>Weaker</span><span>Estimated 1RM of the main exercise</span>';
     return "<span>" + U.status("watch") + "Watch or recovering</span><span>" + U.status("pain") + "Pain or injury</span><span>" + U.status("cleared") + 'Cleared</span><span><i class="sw glow"></i>Highlighted</span>';
   }

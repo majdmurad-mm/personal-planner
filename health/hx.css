@@ -195,3 +195,11 @@
   .hx-panel{overflow:visible}
   .hx-head{align-items:flex-start}
 }
+
+/* muscle load legend: the gradient bar is the one gradient on Health, because it shows the colour scale itself */
+.hx-load{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hx-grad{display:inline-block;width:72px;height:9px;border:1px solid var(--ui-line-strong);border-radius:2px;background:linear-gradient(90deg,var(--ui-load-lo),var(--ui-load-mid),var(--ui-load-hi))}
+.hx-steps{display:inline-flex;gap:6px;flex-wrap:wrap}.hx-steps b{font-weight:500;color:var(--ui-ink)}.hx-steps i{font-style:normal;color:var(--ui-faint)}
+.hp.ppui{--ui-load-lo:#3E9E58;--ui-load-mid:#E2B12A;--ui-load-hi:#C9402E}.hp.ppui[data-theme=dark]{--ui-load-lo:#5CCB89;--ui-load-mid:#EBC34B;--ui-load-hi:#EE6B56}
+/* the 2D fallback figure: the same scale on its muscle regions */
+.hp .bf-rg.t-load path{fill:color-mix(in srgb,var(--ui-load-hi) calc(clamp(0,(var(--lv,0) - .5) * 2,1) * 100%),color-mix(in srgb,var(--ui-load-mid) calc(clamp(0,var(--lv,0) * 2,1) * 100%),var(--ui-load-lo)));stroke:var(--ui-line-strong)}

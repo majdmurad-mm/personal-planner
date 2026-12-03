@@ -266,3 +266,26 @@ the tab is hidden or the body is scrolled out of view.
 
 **Bug found and fixed while checking:** during a turn the drawing loop could queue two frames for every frame, which
 doubled until the browser tab crashed. The loop now never queues more than one frame.
+
+## 3. Muscle load as a green → yellow → red gradient
+
+**Scale.** Working sets per muscle in the last 7 days (primary muscle counts each set, a helper half, as before) on
+one continuous gradient: green at light load, yellow at moderate, red at or above the weekly target. Light
+`#3E9E58` → `#E2B12A` → `#C9402E`; dark `#5CCB89` → `#EBC34B` → `#EE6B56` (brighter, for the dark ground).
+Untrained muscles keep the plain study-model material.
+
+**Weekly target = 16 sets** per muscle. *Why:* it is the top of the scale the page already used ("none → 16 or more")
+and inside the 10–20 sets a week band the training page names. Steps in the legend: none 0 · light 1–5 · moderate
+6–15 · high 16+ (yellow sits at 8). *Other options:* 20 sets (the top of the band; red would almost never show), or
+a target per muscle (the planner has no per-muscle targets yet).
+
+**Legend:** one line under the body: the gradient bar, then "none 0 · light 1–5 · moderate 6–15 · high 16+", the
+load on/off switch and the pin shapes. This bar is the only gradient on Health; it shows the colour scale itself.
+
+**Pins stay distinct from load.** In 3D the pins now keep their shapes: pain a filled dot, watch or recovering a ring
+that always faces you, medical a small square block, cleared a small grey dot; each has a paper-coloured rim so a red
+pain dot still stands out on a red muscle. Notes and medical items no longer tint the muscle they sit on (red on a
+muscle now always means load); "Highlight the whole part" still tints a bone or organ. Medical items without their
+own point now get a pin too (on the part's surface), so they stay visible without the tint.
+
+**The 2D fallback figure** uses the same gradient on its muscle regions.
