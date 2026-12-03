@@ -47,3 +47,14 @@ Before the run: a dry run of all Time migrations (twice), the trigger behaviour 
 rolled-back transaction; the planning tables were copied into the private backup schema by 2000 in the same
 transaction. Row counts of the planning tables were the same before and after. Settings, chapters and
 milestones are data, entered separately; they are not in the repo.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261204003000_pillars_backup | 2026-12-03 | Supabase SQL editor, one transaction together with 3100–3200 |
+| 20261204003100_pillars | 2026-12-03 | same transaction |
+| 20261204003200_pillar_links | 2026-12-03 | same transaction |
+
+Before the run: a dry run of the pillar migrations (twice) and rollbacks (twice) in a rolled-back transaction; the
+five tables were copied into the private backup schema by 3000 in the same transaction. Row counts and the old
+area text were the same before and after. In the same transaction, owner-approved corrections moved single
+Growth rows to the pillar they belong to; those are data and are not in the repo.
