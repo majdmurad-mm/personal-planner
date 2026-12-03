@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="shared/areas.css?v=1">
-<script src="shared/areas.js?v=1"></script>
+<link rel="stylesheet" href="shared/areas.css?v=2">
+<script src="shared/areas.js?v=2"></script>
 <script src="shared/nav.js?v=1" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script>
@@ -2277,7 +2277,7 @@
   /* Milestones everywhere else: the diamond prefix is added in JS (◆), this just tints Gantt bars. */
   .gantt-bar.gantt-milestone{ border-style:double; border-width:3px; font-weight:600; }
 </style>
-<link rel="stylesheet" href="shared/nav.css?v=1">
+<link rel="stylesheet" href="shared/nav.css?v=2">
 </head>
 <body>
 
@@ -2323,19 +2323,27 @@
 
       <nav class="side-nav" id="sideNav" aria-label="Pages">
         <span class="nv-ink" id="nvInk" aria-hidden="true"></span>
-        <button class="side-link" data-section="command" id="navCommand" data-tip="Command Center" type="button" style="--cs:var(--nv-ink);--ci:var(--nv-bg)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span><span class="nv-l">Command Center</span><span class="nv-meta" id="nvCmdMeta"></span></button>
-        <button class="side-link" data-section="day" data-tip="Day" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><circle cx="12" cy="14.5" r="1.6" fill="currentColor" stroke="none"/></svg></span><span class="nv-l">Day</span></button>
-        <div class="nv-group">Life</div>
+        <button class="side-link" data-section="character" data-tip="Home" type="button" style="--cs:var(--nv-ink);--ci:var(--nv-bg)" id="navHome"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/></svg></span><span class="nv-l">Home</span></button>
+        <div class="nv-group">Pillars</div>
         <button class="side-link" data-section="health" data-tip="Health" type="button" style="--cs:var(--area-health-soft);--ci:var(--area-health-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/><path d="M7.5 12h2.2l1.3-2.2 2 4 1.2-1.8h2.3"/></svg></span><span class="nv-l">Health</span></button>
         <button class="side-link" data-section="finance" data-tip="Money" type="button" style="--cs:var(--area-task-soft);--ci:var(--area-task-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="10" cy="7.5" rx="5.5" ry="2.5"/><path d="M4.5 7.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4"/><path d="M8.5 16.4c.5 1.2 2.8 2.1 5.5 2.1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.7-2.1-4-2.4"/></svg></span><span class="nv-l">Money</span></button>
-        <button class="side-link" data-section="time" data-tip="Time" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M6 9v6M18 9v6"/><path d="M12 5v3M12 16v3"/></svg></span><span class="nv-l">Time</span></button>
+        <button class="side-link" data-section="time" data-tip="Time" type="button" style="--cs:var(--area-work-soft);--ci:var(--area-work-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M6 9v6M18 9v6"/><path d="M12 5v3M12 16v3"/></svg></span><span class="nv-l">Time</span></button>
+        <div class="nv-subs" data-for="time"><button class="side-link sub" data-goto="time/past" type="button"><span class="nv-l">Past</span></button><button class="side-link sub" data-goto="time/present" type="button"><span class="nv-l">Present</span></button><button class="side-link sub" data-goto="time/future" type="button"><span class="nv-l">Future</span></button><button class="side-link sub" data-section="day" data-tip="Day" type="button"><span class="nv-l">Day and trends</span></button></div>
         <button class="side-link" data-section="people" data-tip="People" type="button" style="--cs:var(--area-people-soft);--ci:var(--area-people-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.2c2.3.1 4.2 1.9 4.8 4.3"/></svg></span><span class="nv-l">People</span></button>
-        <button class="side-link" data-section="self" data-tip="Self" type="button" style="--cs:var(--area-sol-soft);--ci:var(--area-sol-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a4.25 4.25 0 0 1 0 8.5 4.25 4.25 0 0 0 0 8.5"/><circle cx="12" cy="7.75" r=".6" fill="currentColor"/><circle cx="12" cy="16.25" r=".6" fill="currentColor"/></svg></span><span class="nv-l">Self</span></button>
-        <div class="nv-group">Sources</div>
-        <button class="side-link" data-section="knowledge" data-tip="Knowledge" type="button" style="--cs:var(--area-growth-soft);--ci:var(--area-growth-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.5 5.3 8.3 4.5 4.5 4.5v13c3.8 0 6 .8 7.5 2 1.5-1.2 3.7-2 7.5-2v-13c-3.8 0-6 .8-7.5 2z"/><path d="M12 6.5v13.5"/></svg></span><span class="nv-l">Knowledge</span></button>
-        <button class="side-link" data-section="comm" data-tip="Communication" type="button" style="--cs:var(--area-people-soft);--ci:var(--area-people-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 5.5 7.5-5.5"/></svg></span><span class="nv-l">Communication</span></button>
-        <button class="side-link" data-section="location" data-tip="Location" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-6.5-5.8-6.5-10.8a6.5 6.5 0 0 1 13 0c0 5-6.5 10.8-6.5 10.8z"/><circle cx="12" cy="9.7" r="2.3"/></svg></span><span class="nv-l">Location</span></button>
-        <button class="side-link" data-section="memory" data-tip="Agent memory" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3.5l1.8 5.2 5.2 1.8-5.2 1.8L11 17.5l-1.8-5.2L4 10.5l5.2-1.8z"/><path d="M18.5 15.5v4.5M16.25 17.75h4.5"/></svg></span><span class="nv-l">Agent memory</span></button>
+        <button class="side-link" data-section="spirit" data-tip="Spirit" type="button" style="--cs:var(--area-spirit-soft);--ci:var(--area-spirit-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg></span><span class="nv-l">Spirit</span></button>
+        <button class="side-link" data-section="skills" data-tip="Skills" type="button" style="--cs:var(--area-growth-soft);--ci:var(--area-growth-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5c-1.8-1.3-4.3-1.8-7.5-1.5v13c3.2-.3 5.7.2 7.5 1.5 1.8-1.3 4.3-1.8 7.5-1.5V5c-3.2-.3-5.7.2-7.5 1.5z"/><path d="M12 6.5v13"/></svg></span><span class="nv-l">Skills</span></button>
+        <button class="nv-group nv-group-toggle" id="nvDataToggle" type="button" aria-expanded="true" aria-controls="nvData" title="Show or hide the Data part">Data<span class="nv-chev" aria-hidden="true"></span></button>
+        <div class="nv-data" id="nvData">
+        <button class="side-link" data-section="numbers" data-tip="Numbers" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V10M10 19V5M15 19v-7M20 19v-11"/></svg></span><span class="nv-l">Numbers</span></button>
+        <button class="side-link" data-section="command" id="navCommand" data-tip="Things (Command Center)" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span><span class="nv-l">Things</span><span class="nv-meta" id="nvCmdMeta"></span></button>
+        <div class="nv-subs" data-for="command"><button class="side-link sub" data-section="command" data-subof="command" type="button"><span class="nv-l">Command Center</span></button><button class="side-link sub" data-section="location" data-tip="Location" type="button"><span class="nv-l">Places and map</span></button></div>
+        <button class="side-link" data-section="self" data-tip="My words" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a4.25 4.25 0 0 1 0 8.5 4.25 4.25 0 0 0 0 8.5"/><circle cx="12" cy="7.75" r=".6" fill="currentColor"/><circle cx="12" cy="16.25" r=".6" fill="currentColor"/></svg></span><span class="nv-l">My words</span></button>
+        <div class="nv-subs" data-for="self"><button class="side-link sub" data-section="self" data-subof="self" type="button"><span class="nv-l">My notes</span></button><button class="side-link sub" data-section="memory" data-tip="From Claude" type="button"><span class="nv-l">From Claude</span></button></div>
+        <button class="side-link" data-section="comm" data-tip="Others’ words (Communication)" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 5.5 7.5-5.5"/></svg></span><span class="nv-l">Others’ words</span></button>
+        <button class="side-link" data-section="knowledge" data-tip="Knowledge" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.5 5.3 8.3 4.5 4.5 4.5v13c3.8 0 6 .8 7.5 2 1.5-1.2 3.7-2 7.5-2v-13c-3.8 0-6 .8-7.5 2z"/><path d="M12 6.5v13.5"/></svg></span><span class="nv-l">Knowledge</span></button>
+        </div>
+        <div class="nv-group nv-rule" aria-hidden="true"></div>
+        <button class="side-link" data-section="settings" data-tip="Settings" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/></svg></span><span class="nv-l">Settings</span></button>
       </nav>
 
       <div class="nv-pulse" id="nvPulse" role="button" tabindex="0" data-tip="Goals: open Big picture" title="Open Big picture">
@@ -3176,6 +3184,12 @@
          accounts and transactions view stays inside the Finance area page. -->
     <section id="financeSection" style="display:none;"></section>
     <section id="timeSection" style="display:none;"></section>
+    <!-- Planner V2: Home (the Character page), the pillars still to come, Numbers and Settings (home/home.js). -->
+    <section id="characterSection" style="display:none;"></section>
+    <section id="spiritSection" style="display:none;"></section>
+    <section id="skillsSection" style="display:none;"></section>
+    <section id="numbersSection" style="display:none;"></section>
+    <section id="settingsSection" style="display:none;"></section>
 
     <!-- ===== AGENT MEMORY: the memory of the Agent PgM bots =====
          The planner is the agents' long-term memory. The Agent PgM bots write here directly through the
@@ -4548,6 +4562,7 @@
     if(activeSection === "comm") renderComm();
     if(activeSection === "day" && dayHandle) dayHandle.update({ theme:next });
     if(activeSection === "time") renderTime();
+    if(["character", "spirit", "skills", "numbers", "settings"].indexOf(activeSection) >= 0) renderActiveSectionContent();
   });
 
   // Sidebar hide/show. The data-sidebar-collapsed attribute (if saved) is already applied pre-paint
@@ -5256,9 +5271,9 @@
     hide(UI_FLAGS.commandCenter, '[data-section="planner"]');
     if(UI_FLAGS.commandCenter && !UI_FLAGS.classicHome){
       document.getElementById("focusSection").style.display = "none";
-      document.getElementById("commandSection").style.display = "";
+      document.getElementById("characterSection").style.display = "";   // Planner V2: the planner opens on Home (the Character page)
       var nt = document.getElementById("navToday"); if(nt) nt.classList.remove("active");
-      document.getElementById("navCommand").classList.add("active");
+      document.getElementById("navHome").classList.add("active");
     }
     hide(UI_FLAGS.hideTracker, '[data-section="tracker"]');
     hide(UI_FLAGS.hideEventsTab, '#plannerTabs [data-tab="events"]');
@@ -5410,17 +5425,17 @@
     // position defaults to 0 (via ||0) when the migration_positions.sql column doesn't exist yet —
     // Array.sort is stable, so that's a no-op and rows keep the server's created_at order until
     // the migration runs and real position values exist.
-    state.goals = (results[0].data || []).map(function(r){ return { id:r.id, title:r.title, priority:r.priority, category:r.category, secondaryCategories:r.secondary_categories || [], score:(r.score != null ? +r.score : null), scoreMode:r.score_mode || "tasks", scoreHistory:r.score_history || [], scoreBase:r.score_baseline || null, secondaryGoalIds:r.secondary_goal_ids || [], due:r.due, ongoing:r.ongoing, position:r.position||0, healthOverride:r.health_override||null, healthPctOverride:(r.health_pct_override!=null?r.health_pct_override:null), icon:r.icon||null, wbX:(r.whiteboard_x!=null?r.whiteboard_x:null), wbY:(r.whiteboard_y!=null?r.whiteboard_y:null), notesMd:r.notes_md||"", linkedPeopleIds:r.linked_people_ids||[], filesSlug:r.files_slug||"" }; });
+    state.goals = (results[0].data || []).map(function(r){ return { pillar:r.pillar||null, secondPillars:r.second_pillars||[], id:r.id, title:r.title, priority:r.priority, category:r.category, secondaryCategories:r.secondary_categories || [], score:(r.score != null ? +r.score : null), scoreMode:r.score_mode || "tasks", scoreHistory:r.score_history || [], scoreBase:r.score_baseline || null, secondaryGoalIds:r.secondary_goal_ids || [], due:r.due, ongoing:r.ongoing, position:r.position||0, healthOverride:r.health_override||null, healthPctOverride:(r.health_pct_override!=null?r.health_pct_override:null), icon:r.icon||null, wbX:(r.whiteboard_x!=null?r.whiteboard_x:null), wbY:(r.whiteboard_y!=null?r.whiteboard_y:null), notesMd:r.notes_md||"", linkedPeopleIds:r.linked_people_ids||[], filesSlug:r.files_slug||"" }; });
     state.goals.sort(function(a,b){ return a.position - b.position; });
-    state.projects = (results[1].data || []).map(function(r){ return { id:r.id, goalId:r.goal_id, secondaryGoalIds:r.secondary_goal_ids || [], title:r.title, priority:r.priority, due:r.due, hours:Number(r.hours), done:r.done, position:r.position||0, healthOverride:r.health_override||null, healthPctOverride:(r.health_pct_override!=null?r.health_pct_override:null), icon:r.icon||null, wbX:(r.whiteboard_x!=null?r.whiteboard_x:null), wbY:(r.whiteboard_y!=null?r.whiteboard_y:null), categories:r.categories||[], planJson:r.plan_json||null, notesMd:r.notes_md||"", linkedPeopleIds:r.linked_people_ids||[], filesSlug:r.files_slug||"" }; });
+    state.projects = (results[1].data || []).map(function(r){ return { pillar:r.pillar||null, secondPillars:r.second_pillars||[], id:r.id, goalId:r.goal_id, secondaryGoalIds:r.secondary_goal_ids || [], title:r.title, priority:r.priority, due:r.due, hours:Number(r.hours), done:r.done, position:r.position||0, healthOverride:r.health_override||null, healthPctOverride:(r.health_pct_override!=null?r.health_pct_override:null), icon:r.icon||null, wbX:(r.whiteboard_x!=null?r.whiteboard_x:null), wbY:(r.whiteboard_y!=null?r.whiteboard_y:null), categories:r.categories||[], planJson:r.plan_json||null, notesMd:r.notes_md||"", linkedPeopleIds:r.linked_people_ids||[], filesSlug:r.files_slug||"" }; });
     state.projects.sort(function(a,b){ return a.position - b.position; });
-    var loadedActions = (results[2].data || []).map(function(r){ return { id:r.id, archivedAt:r.archived_at||null, focusDate:r.focus_date||null, parentType:r.parent_type, parentId:r.parent_id, title:r.title, priority:r.priority, date:r.date, done:r.done, position:r.position||0, timeOfDay:r.time_of_day ? r.time_of_day.slice(0,5) : null, durationMinutes:r.duration_minutes||null, category:r.category||null, secondaryCategories:r.secondary_categories || [], isMilestone:!!r.is_milestone, isDecision:!!r.is_decision,
+    var loadedActions = (results[2].data || []).map(function(r){ return { pillar:r.pillar||null, secondPillars:r.second_pillars||[], id:r.id, archivedAt:r.archived_at||null, focusDate:r.focus_date||null, parentType:r.parent_type, parentId:r.parent_id, title:r.title, priority:r.priority, date:r.date, done:r.done, position:r.position||0, timeOfDay:r.time_of_day ? r.time_of_day.slice(0,5) : null, durationMinutes:r.duration_minutes||null, category:r.category||null, secondaryCategories:r.secondary_categories || [], isMilestone:!!r.is_milestone, isDecision:!!r.is_decision,
       locationAddress:r.location_address||"", locationLat:(r.location_lat!=null?r.location_lat:null), locationLng:(r.location_lng!=null?r.location_lng:null), notesMd:r.notes_md||"", dependencies:r.dependencies||[], linkedPeopleIds:r.linked_people_ids||[], source:r.source||null, externalId:r.external_id||null,
       kind:r.kind||(r.is_milestone ? "deadline" : "task"), someday:!!r.someday, allDay:!!r.all_day, estimateMin:r.estimate_min||null, recurrence:r.recurrence||null, recurrenceExceptions:r.recurrence_exceptions||[], recurrenceDone:r.recurrence_done||[], reminders:r.reminders||[], muted:!!r.muted }; });
     state.archivedActions = UI_FLAGS.showArchived ? [] : loadedActions.filter(function(a){ return a.archivedAt; });
     state.actions = UI_FLAGS.showArchived ? loadedActions : loadedActions.filter(function(a){ return !a.archivedAt; });
     state.actions.sort(function(a,b){ return a.position - b.position; });
-    var journalRow = function(r){ return { archivedAt:r.archived_at||null, id:r.id, date:r.date, text:r.text, timeOfDay:r.time_of_day ? r.time_of_day.slice(0,5) : null, categories:r.categories||[], noteType:r.note_type||"reflection", recordingId:r.recording_id||null, linkedObjects:r.linked_objects||[], sentiment:r.sentiment||[], title:r.title||"", priority:r.priority||null, createdAt:r.created_at||null, source:r.source||null }; };
+    var journalRow = function(r){ return { pillar:r.pillar||null, secondPillars:r.second_pillars||[], archivedAt:r.archived_at||null, id:r.id, date:r.date, text:r.text, timeOfDay:r.time_of_day ? r.time_of_day.slice(0,5) : null, categories:r.categories||[], noteType:r.note_type||"reflection", recordingId:r.recording_id||null, linkedObjects:r.linked_objects||[], sentiment:r.sentiment||[], title:r.title||"", priority:r.priority||null, createdAt:r.created_at||null, source:r.source||null }; };
     // Archived notes are kept apart: only the Self page's Archive tab shows them (and can restore them).
     state.journal = (results[3].data || []).filter(function(r){ return UI_FLAGS.showArchived || !r.archived_at; }).map(journalRow);
     state.journalArchived = UI_FLAGS.showArchived ? [] : (results[3].data || []).filter(function(r){ return r.archived_at; }).map(journalRow);
@@ -5452,7 +5467,7 @@
     // Empty until migration_events.sql has been run (a whole missing table, not just a column, so
     // the query itself errors — same graceful-degradation shape as every other not-yet-migrated
     // surface above: caught by the blanket console.error loop, || [] keeps state.events usable).
-    state.events = (results[16].data || []).filter(function(r){ return UI_FLAGS.showArchived || !r.archived_at; }).map(function(r){ return { id:r.id, title:r.title, date:r.date, timeOfDay:r.time_of_day ? r.time_of_day.slice(0,5) : null, durationMinutes:r.duration_minutes||null, category:r.category||null, secondaryCategories:r.secondary_categories||[],
+    state.events = (results[16].data || []).filter(function(r){ return UI_FLAGS.showArchived || !r.archived_at; }).map(function(r){ return { pillar:r.pillar||null, secondPillars:r.second_pillars||[], id:r.id, title:r.title, date:r.date, timeOfDay:r.time_of_day ? r.time_of_day.slice(0,5) : null, durationMinutes:r.duration_minutes||null, category:r.category||null, secondaryCategories:r.secondary_categories||[],
       locationAddress:r.location_address||"", locationLat:(r.location_lat!=null?r.location_lat:null), locationLng:(r.location_lng!=null?r.location_lng:null), linkedPeopleIds:r.linked_people_ids||[], notesMd:r.notes_md||"", position:r.position||0, source:r.source||null,
       allDay:!!r.all_day, recurrence:r.recurrence||null, recurrenceExceptions:r.recurrence_exceptions||[], reminders:r.reminders||[], muted:!!r.muted }; });
     state.events.sort(function(a,b){ return a.position - b.position; });
@@ -5469,7 +5484,7 @@
     state.agentMemory = (results[20].data || []).map(memoryMapEntry);
   }
   /* ---------------- Top-level + planner tabs ---------------- */
-  var activeSection = UI_FLAGS.classicHome ? "home" : UI_FLAGS.commandCenter ? "command" : "focus";
+  var activeSection = UI_FLAGS.classicHome ? "home" : UI_FLAGS.commandCenter ? "character" : "focus";
   // #section addresses (old bookmarks included): open that page, or the one that replaced it, once signed in
   var bootHash = (location.hash || "").replace(/^#\/?/, "").split(/[?&]/)[0];
   var dayWant = null;   // { date, tab } asked for by the address or by a link
@@ -5506,24 +5521,34 @@
     });
   }
 
-  var ALL_SECTION_IDS = ["focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection"].filter(function(id){ return id !== "inboxSection"; });
+  var ALL_SECTION_IDS = ["focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection"].filter(function(id){ return id !== "inboxSection"; });
   // Sidebar dropdown groups — a parent nav item with no page of its own, bundling a set of section
   // names under one submenu. See showSection() (active/auto-open) and the sideNav click handler
   // (data-toggle-submenu, open/close).
   // The Time and Personal groups were retired with their pages (Nov 2026); kept as an empty list so the code that reads it still works.
   var NAV_GROUPS = [];
   // Retired pages (Nov 2026) and where their content lives now. Old links and #hashes land here too.
-  var LEGACY_ROUTES = { home:"command", focus:"command", today:"command", timeline:"command", future:"command", planner:"command", tracker:"health", inbox:"command", journal:"self" };
+  // Planner V2 (six pillars): Home is the Character page; the old Time pages land in Time; the new names of the Data parts work as addresses too.
+  var LEGACY_ROUTES = { home:"character", focus:"character", today:"command", timeline:"time", future:"time", planner:"command", tracker:"health", inbox:"command", journal:"self",
+    things:"command", money:"finance", "my-words":"self", mywords:"self", notes:"self", "others-words":"comm", otherswords:"comm", communication:"comm", "from-claude":"memory", fromclaude:"memory" };
+  // A page that sits under another one in the sidebar: the parent shows as open and marked.
+  var NAV_PARENT = { day:"time", location:"command", memory:"self" };
   function showSection(name){
     if(LEGACY_ROUTES[name]){
       var was = name; name = LEGACY_ROUTES[name];
       if(was === "inbox") setTimeout(function(){ openWaitDrawer("proposals"); }, 0);
+      if(was === "timeline") timeWant = { tab:"past" };
+      if(was === "future") timeWant = { tab:"future" };
       if(was === "tracker") setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go("dailylog"); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0);
     }
     activeSection = name;
     if(name !== "day" && /^#\/?day(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "time" && /^#\/?time(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
-    document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); });
+    var navParent = NAV_PARENT[name] || name, navChild = !!NAV_PARENT[name];
+    document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); if(!l.classList.contains("sub")) l.classList.toggle("has-active", navChild && l.dataset.section === navParent); });
+    document.querySelectorAll(".nv-subs").forEach(function(g){ g.classList.toggle("open", g.dataset.for === navParent); });
+    var navDataEl = document.getElementById("nvData");
+    if(navDataEl) navDataEl.classList.toggle("holds-active", !!navDataEl.querySelector('.side-link[data-section="' + navParent + '"]'));
     ALL_SECTION_IDS.forEach(function(id){
       document.getElementById(id).style.display = (id === name + "Section") ? "" : "none";
     });
@@ -5570,6 +5595,7 @@
       btn.setAttribute("aria-expanded", String(open));
       return;
     }
+    if(btn.dataset.goto){ var gt = btn.dataset.goto.split("/"); if(gt[0] === "time"){ if(timeHandle && activeSection === "time") timeHandle.show(gt[1]); else timeWant = { tab:gt[1] }; } showSection(gt[0]); document.documentElement.removeAttribute("data-mobile-menu-open"); return; }
     showSection(btn.dataset.section);
     // Picking a page while the mobile drawer is open should reveal it, not leave the drawer covering
     // the freshly-switched page — a no-op on desktop, where this attribute is never set.
@@ -20224,6 +20250,11 @@
     comm: [renderComm],
     day: [renderDay],
     time: [renderTime],
+    character: [renderCharacter],
+    spirit: [renderSpirit],
+    skills: [renderSkills],
+    numbers: [renderNumbers],
+    settings: [renderSettings],
     timeline: [renderTimeline],
     journal: [renderJournal],
     people: [renderPeople],
@@ -20341,7 +20372,7 @@
   }
   /* Self page: the notes redesign (notes/). Same loading pattern as Health; bump NOTES_VER with each
      release of notes/*. It reads state.journal and reuses the existing save, edit, mood and recording code. */
-  var NOTES_VER = "2", notesLoading = null, selfHandle = null;
+  var NOTES_VER = "3", notesLoading = null, selfHandle = null;
   function notesLoadScripts(){
     if(notesLoading) return notesLoading;
     notesLoading = new Promise(function(resolve, reject){
@@ -21565,6 +21596,168 @@
       console.warn(err);
     });
   }
+  /* ---------------- Six pillars and Home (Planner V2) ----------------
+     home/home.js draws Home (the Character page) and the plain pages for Spirit, Skills, Numbers and Settings.
+     supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
+     contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
+     adding its function there (and its row in the pillars table). */
+  var HOME_VER = "1", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  function homeLoadScripts(){
+    if(window.PPHome && window.PPPillars) return Promise.resolve();
+    if(homeLoading) return homeLoading;
+    var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
+    homeLoading = one("supabase/functions/_shared/pillars.js?v=" + HOME_VER).then(function(){ return one("home/home.js?v=" + HOME_VER); });
+    homeLoading.catch(function(){ homeLoading = null; });
+    return homeLoading;
+  }
+  // The pillars table, read once; the built-in list stands in while the table cannot be read.
+  async function pillarList(){
+    if(pillarRows && Date.now() - pillarRowsAt < 10 * 60 * 1000) return pillarRows;
+    var r = await sb.from("pillars").select("key,name,colour_token,icon,position,stat_function,holds").order("position").then(function(x){ return x; }, function(){ return { error:true }; });
+    pillarRows = !r.error && r.data && r.data.length ? r.data : window.PPPillars.LIST; pillarRowsAt = Date.now();
+    return pillarRows;
+  }
+  /* The stat contract on the page: one function per pillar, named as in pillars.stat_function. Each returns
+     { pillar, value, display, label, trend, trend_good, as_of, status, note }. Not built yet = no function here. */
+  window.PPStats = {
+    get_health_stat: async function(){
+      var today = todayStr(), from = dateToLocalStr(new Date(Date.now() - 36 * 864e5));
+      var r = await sb.from("health_daily").select("date,sleep_score,resting_hr,hrv_avg,body_battery_high,stress_avg").is("archived_at", null).gte("date", from);
+      if(r.error) throw r.error;
+      return window.PPPillars.healthStat(r.data || [], today);
+    },
+    get_money_stat: async function(){
+      await finAccScripts();
+      var st = finAcc.state || await finAccFetch();
+      if(!st || !st.accounts || !st.accounts.length) return window.PPPillars.moneyStat({});
+      return window.PPPillars.moneyStat(window.PPFin.stat(window.PPFin.model(st, todayStr())));
+    },
+    get_time_stat: async function(){
+      await timeLoadScripts();
+      var raw = await timeFetch(), T = window.PPTime;
+      return window.PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free));
+    }
+  };
+  function pillarOfRow(row, parent){ return window.PPPillars.of({ pillar:row.pillar, category:row.category, categories:row.categories }, parent); }
+  // Today's main thing and the next few open tasks, from Things (the Command Center's own data).
+  function characterThings(){
+    var P = window.PPPillars, d = commandData(), today = d.today;
+    var view = function(i){ var k = P.parse(i.area), part = k === "time" ? P.timePart(i.area) : null; return { id:i.id, title:i.title, token:k ? P.token(k) : "none", pillar:k ? P.name(k) + (part ? " (" + part + ")" : "") : "",
+      when:i.date && i.date < today ? "overdue since " + new Date(i.date + "T12:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"short" }) : i.time ? "today " + i.time : i.date === today ? "today" : i.date ? new Date(i.date + "T12:00:00").toLocaleDateString("en-GB", { weekday:"short", day:"numeric", month:"short" }) : "no date" }; };
+    var main = d.mainId ? d.items.filter(function(i){ return i.id === d.mainId && !i.done; })[0] : null;
+    var open = d.items.filter(function(i){ return !i.someday && !i.recurrence && i.date && (i.kind === "event" ? i.date === today : (!i.done && i.date <= today)) && (!main || i.id !== main.id); })
+      .sort(function(a, b){ return (a.date === today ? 0 : 1) - (b.date === today ? 0 : 1) || String(a.time || "99").localeCompare(String(b.time || "99")) || String(a.date).localeCompare(String(b.date)); });
+    return { main:main ? view(main) : null, next:open.slice(0, 5).map(view), more:Math.max(0, open.length - 5) };
+  }
+  function homeOpenItem(id){ var hit = commandFind(id); if(!hit){ showSection("command"); return; } if(hit.table === "events") editEvent(id); else editAction(id); }
+  function renderCharacter(){
+    if(activeSection !== "character") return;
+    var host = document.getElementById("characterSection");
+    homeLoadScripts().then(pillarList).then(function(list){
+      if(activeSection !== "character") return;
+      if(homeHandles.character){ homeHandles.character.update({ theme:currentTheme(), today:todayStr(), pillars:list }); return; }
+      homeHandles.character = window.PPHome.mount(host, {
+        css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=2", theme:currentTheme(), today:todayStr(), pillars:list, title:"Character",
+        getStat:function(p){ var fn = window.PPStats[p.stat_function]; return fn ? fn() : null; },
+        things:characterThings,
+        onOpenPillar:function(key){ showSection({ health:"health", money:"finance", time:"time", people:"people", spirit:"spirit", skills:"skills" }[key] || "character"); },
+        onOpenThings:function(){ showSection("command"); },
+        onOpenItem:homeOpenItem
+      });
+    }).catch(function(err){
+      if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">Home couldn’t load. Check your connection and open it again.</div>';
+      console.warn(err);
+    });
+  }
+  // What a plain page's rows can do.
+  function pillarPageAct(act, arg){
+    if(act === "go"){ var p = String(arg || "").split("/"); if(p[0] === "time" && p[1]) timeWant = { tab:p[1] }; showSection(p[0]); if(p[0] === "health" && p[1]) setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go(p[1]); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0); }
+    else if(act === "note"){ showSection("self"); var n1 = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:arg }); return; } if(++n1 < 40) setTimeout(go, 150); })(); }
+    else if(act === "moodmap"){ showSection("self"); var n2 = 0; (function go(){ if(selfHandle){ selfHandle.update({ view:"map" }); return; } if(++n2 < 40) setTimeout(go, 150); })(); }
+    else if(act === "goal") openGoalDetailPage(arg);
+    else if(act === "project") editProject(arg);
+    else if(act === "item") homeOpenItem(arg);
+    else if(act === "click"){ var el = document.getElementById(arg); if(el) el.click(); }
+  }
+  var fmtShort = function(d){ return d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" }) : ""; };
+  function notesOfType(types, limit){
+    return (state.journal || []).filter(function(n){ return types.indexOf(n.noteType) >= 0 && !/^Milestone:/.test(n.title || ""); }).sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); }).slice(0, limit)
+      .map(function(n){ return { title:n.title || String(n.text || "").split("\n")[0].slice(0, 80) || "Note", sub:fmtShort(n.date), act:"note", arg:n.id }; });
+  }
+  function spiritModel(){
+    var P = window.PPPillars, all = (state.journal || []).filter(function(n){ return n.noteType === "reflection"; }).length;
+    var exp = (state.events || []).filter(function(e){ return pillarOfRow(e) === "spirit"; }).sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); }).slice(0, 8).map(function(e){ return { title:e.title, sub:fmtShort(e.date), act:"item", arg:e.id }; });
+    var goals = (state.goals || []).filter(function(g){ return pillarOfRow(g) === "spirit"; }).map(function(g){ return { title:g.title, sub:"goal", act:"goal", arg:g.id }; });
+    return { token:"spirit", eyebrow:"Pillar · coming", title:"Spirit", intro:"Mood, reflection, music, travel and experiences. The page is still to be built; what already belongs here is listed below.",
+      stat:P.coming("spirit", P.comingLabel("spirit")), coming:["Mood over the past week, as the stat", "Reflections by theme", "Music", "Travel", "Experiences: concerts, trips, days that mattered"],
+      sections:[
+        { title:"Reflections", note:all + " reflections in My words. The latest are here; they stay in My words.", items:notesOfType(["reflection"], 8), more:{ label:"All in My words", act:"go", arg:"self" }, empty:"No reflections yet." },
+        { title:"Mood map", note:"The mood of your notes over time, on the My words page.", items:[{ title:"Open the Mood map", sub:"My words", act:"moodmap" }] },
+        { title:"Experiences", note:"Events filed under Spirit.", items:exp, empty:"No events are filed under Spirit yet." },
+        { title:"Goals", note:"Goals filed under Spirit.", items:goals, empty:"No open goal is filed under Spirit." }
+      ] };
+  }
+  function skillsModel(){
+    var P = window.PPPillars;
+    var goals = (state.goals || []).filter(function(g){ return pillarOfRow(g) === "skills"; });
+    var gi = goals.map(function(g){ return { title:g.title, sub:"goal" + (g.due && !g.ongoing ? " · due " + fmtShort(g.due) : ""), meta:g.score != null ? Math.round(g.score) + " %" : "", act:"goal", arg:g.id }; });
+    var pi = (state.projects || []).filter(function(p){ var g = p.goalId ? goalById(p.goalId) : null; return pillarOfRow(p, g ? pillarOfRow(g) : null) === "skills" || (p.secondPillars || []).indexOf("skills") >= 0; })
+      .map(function(p){ return { title:p.title, sub:"project" + (p.due ? " · due " + fmtShort(p.due) : "") + (p.done ? " · done" : ""), act:"project", arg:p.id }; });
+    var ti = (state.actions || []).filter(function(a){ if(a.done) return false; var g = goalById(resolveGoalIdForAction(a)); return pillarOfRow(a, g ? pillarOfRow(g) : null) === "skills"; }).slice(0, 8)
+      .map(function(a){ return { title:a.title, sub:a.date ? fmtShort(a.date) : "no date", act:"item", arg:a.id }; });
+    return { token:"growth", eyebrow:"Pillar · coming", title:"Skills", intro:"Learning and growth: courses, books, languages, tools and learning projects. The page is still to be built; what already belongs here is listed below.",
+      stat:P.coming("skills", P.comingLabel("skills")), coming:["Learning hours this month, as the stat", "Courses", "Books", "Languages", "Tools", "Learning projects"],
+      sections:[
+        { title:"Learning goals and projects", note:"Goals and projects filed under Skills.", items:gi.concat(pi), empty:"No goal or project is filed under Skills yet." },
+        { title:"Open tasks", note:"Tasks filed under Skills.", items:ti, empty:"No open task is filed under Skills." },
+        { title:"Ideas", note:"From My words. They stay there.", items:notesOfType(["idea"], 8), more:{ label:"All in My words", act:"go", arg:"self" }, empty:"No ideas yet." },
+        { title:"References", note:"From My words. They stay there.", items:notesOfType(["reference"], 8), more:{ label:"All in My words", act:"go", arg:"self" }, empty:"No references yet." }
+      ] };
+  }
+  function numbersModel(){
+    var vars = (state.trackerVars || []).length, entries = (state.trackerEntries || []).length;
+    return { eyebrow:"Data", title:"Numbers", intro:"Measured data: what devices and banks report. The numbers stay where they are read; this page is the way to them.",
+      sections:[
+        { title:"Body", note:"Garmin and Hevy.", items:[{ title:"Sleep, heart, stress and energy", sub:"Health › Rest", act:"go", arg:"health/sleep" }, { title:"Workouts and sets", sub:"Health › Training", act:"go", arg:"health/workouts" }, { title:"Weight and measurements", sub:"Health › Body", act:"go", arg:"health" }] },
+        { title:"Money", note:"Balances and transactions read from the banks.", items:[{ title:"Accounts and balances", sub:"Money › Accounts", act:"go", arg:"finance" }, { title:"Transactions and what is still to check", sub:"Money › Spending", act:"go", arg:"finance" }] },
+        { title:"Trackers", note:"Lines ticked or filled in day by day.", items:[{ title:"Daily log", sub:"Health › Daily log", meta:vars + (vars === 1 ? " line" : " lines") + " · " + entries + " entries", act:"go", arg:"health/dailylog" }] },
+        { title:"Time", note:"Hours counted from tasks, events, habits and workouts.", items:[{ title:"Hours per area and per week", sub:"Time › Past", act:"go", arg:"time/past" }, { title:"One day, with every number of that day", sub:"Day and trends", act:"go", arg:"day" }] }
+      ] };
+  }
+  function settingsModel(){
+    var mail = (document.getElementById("userEmailLabel") || {}).textContent || "";
+    return { eyebrow:"Settings", title:"Settings", intro:"How the planner looks and what it assumes about your days.",
+      sections:[
+        { title:"Appearance", items:[{ title:"Switch between light and dark", sub:"Now: " + currentTheme(), act:"click", arg:"themeToggleBtn" }] },
+        { title:"My days", note:"What free hours and money warnings are computed from.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › Set my hours", act:"go", arg:"time/past" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
+        { title:"My data", items:[{ title:"Export everything", sub:"A file with all your planner data", act:"click", arg:"exportDataBtn" }, { title:"Trash", sub:"Archived items; nothing is deleted", act:"click", arg:"openTrashBtn" }] },
+        { title:"Account", items:[{ title:"Signed in", sub:mail.trim() || "—" }, { title:"Sign out", act:"click", arg:"signOutBtn" }] }
+      ] };
+  }
+  function renderPillarPage(name, modelFn){
+    if(activeSection !== name) return;
+    var host = document.getElementById(name + "Section");
+    homeLoadScripts().then(function(){
+      if(activeSection !== name) return;
+      if(homeHandles[name]){ homeHandles[name].update({ theme:currentTheme(), model:modelFn }); return; }
+      homeHandles[name] = window.PPPillarPage.mount(host, { css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=2", theme:currentTheme(), model:modelFn, onAct:pillarPageAct });
+    }).catch(function(err){
+      if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">This page couldn’t load. Check your connection and open it again.</div>';
+      console.warn(err);
+    });
+  }
+  function renderSpirit(){ renderPillarPage("spirit", spiritModel); }
+  function renderSkills(){ renderPillarPage("skills", skillsModel); }
+  function renderNumbers(){ renderPillarPage("numbers", numbersModel); }
+  function renderSettings(){ renderPillarPage("settings", settingsModel); }
+  // The Data part of the sidebar can be folded away; the choice is remembered on this device.
+  (function(){
+    var t = document.getElementById("nvDataToggle"), box = document.getElementById("nvData"); if(!t || !box) return;
+    var set = function(closed){ box.classList.toggle("closed", closed); t.setAttribute("aria-expanded", String(!closed)); };
+    var saved = null; try { saved = window.localStorage.getItem("pp_nav_data_closed"); } catch(e){}
+    set(saved === "1");
+    t.addEventListener("click", function(){ var closed = !box.classList.contains("closed"); set(closed); try { window.localStorage.setItem("pp_nav_data_closed", closed ? "1" : "0"); } catch(e){} if(window.PPNav) requestAnimationFrame(window.PPNav.placeInk); });
+  })();
   var DAY_VER = "3", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore) return Promise.resolve();

@@ -1,0 +1,64 @@
+/* Home (the Character page) and the plain pages for pillars still to come, Numbers and Settings.
+   Same paper and type as the other pillar pages; each tile takes its pillar's colour from the shared tokens. */
+:host{display:block;position:relative}
+*,*::before,*::after{box-sizing:border-box;margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.hm{--bg:#F7F5EE;--card:#FFFDF8;--inset:#F1EDE1;--text:#25211A;--muted:#6A6352;--line:rgba(60,50,15,.16);--track:rgba(60,50,15,.07);--good:#2B7A45;--bad:#B23E2C;
+ --serif:"Iowan Old Style","Charter","Cambria",Georgia,serif;--sans:"Instrument Sans","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;--r:14px;
+ container-type:inline-size;container-name:hm;min-height:100vh;background:var(--bg);color:var(--text);font:400 15px/1.5 var(--sans);font-variant-numeric:tabular-nums lining-nums;-webkit-font-smoothing:antialiased;color-scheme:light;padding-top:var(--ppf-top,0px)}
+.hm[data-theme=dark]{--bg:#15130E;--card:#1E1B14;--inset:#29251B;--text:#F2EDE0;--muted:#ADA690;--line:rgba(242,237,224,.15);--track:rgba(242,237,224,.07);--good:#6CC48A;--bad:#EE8670;color-scheme:dark}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:10px}
+.wrap{max-width:1180px;margin:0 auto;padding:22px 16px 90px;display:grid;gap:16px}
+.eyebrow,.lab2{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.eyebrow.ar{color:var(--ct,var(--muted))}
+h1{font:500 clamp(34px,6.4cqw,52px)/1.05 var(--serif);letter-spacing:-.01em;margin-top:2px;text-wrap:balance}
+h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
+.sub{color:var(--muted);font-size:14.5px;margin-top:6px;max-width:70ch}
+.quiet{color:var(--muted);font-size:12.5px;margin-top:4px;max-width:76ch}.none{color:var(--muted);font-size:13.5px}
+.top{display:flex;flex-wrap:wrap;gap:14px 28px;justify-content:space-between;align-items:flex-end}
+.btn{border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13.5px;background:var(--card);min-height:36px;white-space:nowrap}.btn:hover{border-color:var(--text)}
+.tag{font:600 10.5px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:1px dashed var(--muted);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+.sh{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px 14px;margin-bottom:10px}
+
+/* the six tiles */
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tile{display:grid;gap:3px;align-content:start;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px 13px;min-width:0;min-height:168px;position:relative;transition:border-color .15s}
+.tile:hover{border-color:var(--c)}
+.tile .th{display:flex;align-items:center;gap:9px;margin-bottom:6px}
+.tile .th b{font:600 12px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--ct)}
+.tile .ic{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--cs);color:var(--ct)}.tile .ic svg{width:18px;height:18px}
+.tile .v{font:500 clamp(30px,5cqw,40px)/1.08 var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .v.blur{filter:blur(9px)}
+.tile .lab{font-size:13.5px;color:var(--muted)}
+.tile .tf{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted);min-height:20px}
+.tile .note{font-size:12px;color:var(--muted)}
+.tile.coming{background:transparent;border-style:dashed}.tile.coming .v{color:var(--muted)}
+.tr{display:inline-flex;align-items:center;gap:3px}.tr svg{width:14px;height:14px}
+.tr.good{color:var(--good)}.tr.bad{color:var(--bad)}.tr.none{font-size:12px}
+
+/* today, from Things */
+.today .main{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;width:100%;border:1px solid var(--c);background:var(--cs);border-radius:12px;padding:12px 14px;min-height:56px;color:var(--text)}
+.today .main .star{color:var(--ct);font-size:16px;line-height:1.5}
+.today b{font-weight:600;font-size:15px;display:block;overflow-wrap:anywhere}.today small{font-size:12.5px;color:var(--muted)}
+.lab2{margin:14px 0 4px}
+.next{list-style:none;padding:0;display:grid}
+.next button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:baseline;width:100%;padding:8px 0;min-height:44px;border-bottom:1px solid var(--track)}
+.next .dot{width:9px;height:9px;border-radius:50%;background:var(--c);display:block;transform:translateY(1px)}
+.next b{font-weight:500}.next button:hover b,.today .main:hover b{text-decoration:underline;text-underline-offset:3px}
+
+/* plain pages */
+.pg .statbox{display:grid;gap:2px;justify-items:end;text-align:right}.pg .statbox .v{font:500 40px/1.05 var(--serif);color:var(--muted)}.pg .statbox .lab{font-size:13px;color:var(--muted)}
+.soon{border-style:dashed;background:transparent}
+.soonlist{list-style:none;padding:0;margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
+.soonlist li{border:1px dashed var(--c,var(--muted));color:var(--text);border-radius:999px;padding:4px 12px;font-size:13.5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.list{list-style:none;padding:0;display:grid}
+.list button,.list .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;width:100%;padding:8px 0;min-height:44px;border-bottom:1px solid var(--track)}
+.list b{font-weight:500;font-size:14.5px;display:block;overflow-wrap:anywhere}.list small{font-size:12.5px;color:var(--muted);display:block}
+.list em{font-style:normal;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.list button:hover b{text-decoration:underline;text-underline-offset:3px}
+
+@container hm (max-width:900px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr)}}
+@container hm (max-width:460px){.tiles{gap:8px}.tile{padding:12px;min-height:150px}.tile .v{font-size:27px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

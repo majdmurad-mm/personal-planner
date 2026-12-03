@@ -192,7 +192,7 @@
     np.addEventListener("pointerleave", function () { var tp = tipEl(); if (tp) tp.hidden = true; });
     draw();
     return {
-      update: function (u) { if (u.notes) S.notes = sortN(u.notes); if (u.archived) S.arch = sortN(u.archived); if (u.recordings) S.recs = u.recordings; if (u.theme) theme = u.theme; if (u.select) { S.sel = u.select; S.view = "list"; } draw(true); },
+      update: function (u) { if (u.notes) S.notes = sortN(u.notes); if (u.archived) S.arch = sortN(u.archived); if (u.recordings) S.recs = u.recordings; if (u.theme) theme = u.theme; if (u.select) { S.sel = u.select; S.view = "list"; } if (u.view) { S.view = u.view; S.sel = null; } draw(true); },
       state: function () { return { view: S.view, sel: S.sel }; }
     };
   };

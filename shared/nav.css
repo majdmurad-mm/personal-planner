@@ -145,3 +145,30 @@ html[data-theme="dark"] .nv #themeToggleBtn .moon{ display:none; } html[data-the
 @media (prefers-reduced-motion:reduce){
   .app, .sidebar-toggle-btn, .nv-ink, .nv .side-link .nv-ic, .nv-bars i{ transition:none !important; }
 }
+
+/* ---- Planner V2: six pillars, then the Data part (quieter, can be folded), then Settings ---- */
+.nv .nv-subs{ display:none; margin:0 0 4px 22px; padding-left:16px; border-left:1px solid var(--nv-line); }
+.nv .nv-subs.open{ display:block; }
+.nv .side-link.sub{ padding:4px 10px; min-height:30px; font-size:13px; gap:0; border-radius:9px; }
+.nv .side-link.sub.active .nv-l{ font-weight:600; }
+.nv .side-link.has-active{ color:var(--nv-ink); }
+.nv .side-link.has-active .nv-l{ font-weight:600; }
+.nv button.nv-group{ display:flex; align-items:center; justify-content:space-between; width:100%; border:0; background:transparent; cursor:pointer; text-align:left; font-family:inherit; border-radius:8px; }
+.nv button.nv-group:hover{ color:var(--nv-ink); }
+.nv button.nv-group:focus-visible{ outline:2px solid var(--nv-ink); outline-offset:-2px; }
+.nv .nv-chev{ width:7px; height:7px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg); transition:transform .2s; margin-right:4px; }
+.nv button.nv-group[aria-expanded="false"] .nv-chev{ transform:rotate(-45deg); }
+.nv .nv-data .side-link{ font-weight:400; }
+.nv .nv-data .side-link .nv-ic{ background:transparent; box-shadow:inset 0 0 0 1px var(--nv-line); }
+.nv .nv-data.closed > *{ display:none; }
+/* a folded Data part still shows the page you are on */
+.nv .nv-data.closed.holds-active > .side-link.active, .nv .nv-data.closed.holds-active > .side-link.has-active, .nv .nv-data.closed.holds-active > .nv-subs.open{ display:flex; }
+.nv .nv-data.closed.holds-active > .nv-subs.open{ display:block; }
+.nv .nv-group.nv-rule{ padding:0; height:1px; margin:12px 10px 8px; background:var(--nv-line); }
+@media (min-width:821px){
+  html[data-sidebar-collapsed] .nv .nv-subs{ display:none; }
+  html[data-sidebar-collapsed] .nv button.nv-group{ pointer-events:none; }
+  html[data-sidebar-collapsed] .nv .nv-chev{ display:none; }
+  html[data-sidebar-collapsed] .nv .nv-data.closed > .side-link{ display:flex; }
+  html[data-sidebar-collapsed] .nv .nv-group.nv-rule{ margin:10px 0; width:28px; }
+}
