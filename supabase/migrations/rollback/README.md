@@ -56,3 +56,7 @@ Run newest first:
 Nothing is lost: new tables move into rollback_20261205 with their rows, added columns' values are copied there before
 the columns go, rows moved to Work go back to Time (their area text never changed), and the full pre-migration copy of
 the touched tables stays in backup_20261205.
+
+## Anatomy bucket (Health 3D body)
+
+    005000 anatomy_bucket: drops the write policies and makes the bucket private; files are kept.

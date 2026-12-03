@@ -73,3 +73,7 @@ Before the run: a dry run of the Work migrations (twice), the project status tri
 "no money on Google projects" rule and all rollbacks (twice) in a rolled-back transaction; the touched tables were
 copied into the private backup schema by 4000. Row counts and the old area text were the same before and after.
 Sides, statuses and invoices are data, entered separately; they are not in the repo.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261206005000_anatomy_bucket | 2026-12-03 | Supabase SQL editor, run twice in one transaction to prove it re-runs |
