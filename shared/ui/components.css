@@ -1,0 +1,125 @@
+/* Planner UI components (the new visual language). Needs tokens.css. Every class starts with "pp-" and only
+   works inside an element with class "ppui", so pages that have not moved over are untouched.
+   Pieces: base, label with dotted leader, section rule, button (bracket labels), bracket tab, chip, input,
+   card with crop marks, stat tile, door card with icon frame, legend line, status shapes, icons. */
+
+/* ---------- base ---------- */
+.ppui{background:var(--ui-paper);color:var(--ui-ink);font:400 var(--ui-fs-body)/1.5 var(--ui-sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+.ppui *,.ppui *::before,.ppui *::after{box-sizing:border-box}
+.pp-mono{font-family:var(--ui-mono)}
+.pp-title{margin:0;font:400 var(--ui-fs-title)/1.1 var(--ui-display);letter-spacing:.01em;text-transform:uppercase}
+.pp-label{font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted)}
+.pp-muted{color:var(--ui-muted)}
+.pp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* label · · · · · value : <div class="pp-lead"><span class="pp-label">Sleep</span><i></i><b>71</b></div> */
+.pp-lead{display:flex;align-items:baseline;gap:6px;min-width:0}
+.pp-lead>i{flex:1 1 12px;min-width:8px;border-bottom:var(--ui-rule);transform:translateY(-3px)}
+.pp-lead>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* section rule: BODY NOTES · · · · · · · · */
+.pp-rule{display:flex;align-items:center;gap:8px;margin:0;font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted)}
+.pp-rule::after{content:"";flex:1;border-bottom:var(--ui-rule)}
+.pp-hr{border:0;border-top:var(--ui-rule);margin:var(--ui-s3) 0}
+
+/* ---------- buttons: 1 px outline, slight raise, green glow on hover, pushed in when pressed ---------- */
+.pp-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 10px;margin:0;
+  border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);background:var(--ui-card);color:var(--ui-ink);
+  font:500 12.5px/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;text-decoration:none;
+  box-shadow:var(--ui-lift);cursor:pointer;transition:box-shadow .15s ease,border-color .15s ease,transform .05s ease}
+.pp-btn:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.pp-btn:active{box-shadow:var(--ui-press);transform:translateY(1px)}
+.pp-btn:focus-visible,.pp-tab:focus-visible,.pp-chip:focus-visible,.pp-door:focus-visible,.pp-stat:focus-visible,.pp-link:focus-visible{outline:none;box-shadow:var(--ui-focus)}
+.pp-btn[disabled]{opacity:.5;cursor:default;box-shadow:none}
+.pp-btn.br::before,.pp-tab::before{content:"[";color:var(--ui-muted);margin-right:3px}
+.pp-btn.br::after,.pp-tab::after{content:"]";color:var(--ui-muted);margin-left:3px}
+.pp-btn.primary{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.pp-btn.primary.br::before,.pp-btn.primary.br::after{color:inherit}
+.pp-btn.quiet{background:transparent;box-shadow:none;border-color:var(--ui-line)}
+.pp-btn.icon{width:32px;padding:0}
+.pp-btn.sm{min-height:28px;padding:2px 8px;font-size:12px}
+.pp-btn[aria-pressed=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.pp-btn[aria-pressed=true].br::before,.pp-btn[aria-pressed=true].br::after{color:inherit}
+
+/* a text link in the mono voice */
+.pp-link{background:none;border:0;padding:0;margin:0;color:var(--ui-ink);font:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
+.pp-link:hover{color:var(--ui-accent)}
+
+/* ---------- bracket tabs: [ Training ]; the current one fills with the accent ---------- */
+.pp-tabs{display:flex;flex-wrap:wrap;gap:4px}
+.pp-tab{display:inline-flex;align-items:center;min-height:32px;padding:4px 8px;border:1px solid transparent;border-radius:var(--ui-radius);background:none;color:var(--ui-ink);
+  font:500 12.5px/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;cursor:pointer;text-decoration:none}
+.pp-tab:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.pp-tab[aria-current=page],.pp-tab[aria-selected=true],.pp-tab[aria-pressed=true]{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
+.pp-tab[aria-current=page]::before,.pp-tab[aria-current=page]::after,.pp-tab[aria-selected=true]::before,.pp-tab[aria-selected=true]::after,.pp-tab[aria-pressed=true]::before,.pp-tab[aria-pressed=true]::after{color:inherit}
+
+/* ---------- chips: small toggles (layers, filters) ---------- */
+.pp-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 8px;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);
+  background:var(--ui-card);color:var(--ui-ink);font:500 12px/1 var(--ui-mono);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;cursor:pointer;box-shadow:var(--ui-lift)}
+.pp-chip:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.pp-chip[aria-pressed=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+
+/* ---------- inputs: pressed in ---------- */
+.pp-input{width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-sunk);color:var(--ui-ink);
+  font:400 14px/1.3 var(--ui-mono);box-shadow:var(--ui-press)}
+.pp-input::placeholder{color:var(--ui-muted)}
+.pp-input:focus{outline:none;border-color:var(--ui-accent);box-shadow:var(--ui-press),0 0 0 1px var(--ui-accent)}
+
+/* ---------- cards with corner crop marks (PPUI.crop() adds the four marks) ---------- */
+.pp-card{position:relative;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-lift)}
+.pp-crop{position:relative}
+.pp-cm{position:absolute;width:9px;height:9px;border:0 solid var(--ui-ink);opacity:.75;pointer-events:none}
+.pp-cm.tl{top:-4px;left:-4px;border-top-width:1px;border-left-width:1px}
+.pp-cm.tr{top:-4px;right:-4px;border-top-width:1px;border-right-width:1px}
+.pp-cm.bl{bottom:-4px;left:-4px;border-bottom-width:1px;border-left-width:1px}
+.pp-cm.br{bottom:-4px;right:-4px;border-bottom-width:1px;border-right-width:1px}
+
+/* ---------- stat tile: label with leader, value, date when not today, "old" past 7 days, 30-day average ---------- */
+.pp-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--ui-s2)}
+.pp-stat{position:relative;display:grid;align-content:start;gap:1px;min-width:0;padding:6px 10px 7px;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-lift);text-align:left;color:inherit;font:inherit}
+button.pp-stat{cursor:pointer}
+button.pp-stat:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.pp-stat-v{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;min-width:0;font:500 var(--ui-fs-num)/1.15 var(--ui-mono)}
+.pp-stat-v>span:first-child{white-space:nowrap}
+.pp-stat-v small{font:400 12px/1 var(--ui-mono);color:var(--ui-muted)}
+.pp-stat-d{font:400 12px/1.25 var(--ui-mono);color:var(--ui-muted);white-space:nowrap}
+.pp-stat-d.old{color:var(--ui-watch)}
+.pp-stat-a{font:400 12px/1.3 var(--ui-mono);color:var(--ui-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- door card: numbered title strip, framed line icon, one live line; fills with the accent on hover ---------- */
+.pp-doors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ui-s3)}
+.pp-door{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0;padding:0;margin:0;background:var(--ui-card);color:var(--ui-ink);
+  border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);box-shadow:var(--ui-lift);text-align:left;font:inherit;cursor:pointer;text-decoration:none;overflow:hidden;
+  transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
+.pp-door-h{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--ui-line);font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track)}
+.pp-door-h b{font-weight:600;padding:0 4px;border:1px solid currentColor;border-radius:2px;line-height:1.35}
+.pp-door-i{display:grid;place-items:center;min-height:0;padding:12px}
+.pp-door-f{position:relative;display:grid;place-items:center;width:var(--door-icon,64px);height:var(--door-icon,64px)}
+.pp-door-f svg{width:78%;height:78%}
+.pp-door-s{padding:6px 10px 8px;border-top:1px dotted var(--ui-line-strong);font:400 13.5px/1.35 var(--ui-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-door:hover,.pp-door:focus-visible{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
+.pp-door:hover{box-shadow:var(--ui-hover)}
+.pp-door:hover .pp-cm,.pp-door:focus-visible .pp-cm{border-color:var(--ui-accent-ink)}
+.pp-door:hover .pp-door-h,.pp-door:focus-visible .pp-door-h,.pp-door:hover .pp-door-s,.pp-door:focus-visible .pp-door-s{border-color:color-mix(in srgb,var(--ui-accent-ink) 45%,transparent)}
+.pp-door:active{box-shadow:var(--ui-press)}
+
+/* ---------- legend line ---------- */
+.pp-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font:400 12px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.pp-legend>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+/* a ramp in five solid steps (no gradients): PPUI.ramp() */
+.pp-ramp{display:inline-flex;border:1px solid var(--ui-line-strong)}
+.pp-ramp i{display:block;width:9px;height:9px;background:color-mix(in srgb,var(--ui-accent) var(--p),var(--ui-ramp-from,var(--ui-card)))}
+
+/* ---------- status shapes: colour plus shape, never colour alone ---------- */
+.pp-st{display:inline-block;flex:none;width:10px;height:10px;vertical-align:middle}
+.pp-st.pain{border-radius:50%;background:var(--ui-pain)}                         /* filled dot */
+.pp-st.watch{border-radius:50%;border:2px solid var(--ui-watch)}                 /* ring */
+.pp-st.medical{border-radius:1px;background:var(--ui-medical)}                   /* square */
+.pp-st.cleared{height:2px;width:10px;background:var(--ui-cleared)}               /* dash */
+
+/* ---------- icons (PPUI.icon): 1.5 px line drawings in the text colour ---------- */
+.pp-icon{display:inline-block;width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.pp-door-f .pp-icon{width:78%;height:78%}
+.pp-icon *{vector-effect:non-scaling-stroke}
+
+@media (prefers-reduced-motion:reduce){.pp-btn,.pp-door,.pp-chip{transition:none}}
