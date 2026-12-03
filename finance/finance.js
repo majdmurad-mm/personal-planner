@@ -1,3 +1,6 @@
+/* ARCHIVED (Money redesign, December 2026): the old "Monthly history" snapshot page with its file import is no longer
+   reachable from Money; balances and transactions come only from bank reads (push_finance, update_balance). Kept, not
+   deleted. */
 /* Finance page: renders one snapshot (see finance/sample.js for the shape). No number lives in this file;
    everything comes from the snapshot. A null renders as "not provided yet", never as 0. */
 (function () {

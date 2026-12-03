@@ -388,3 +388,20 @@ nothing" problem).
 **Test** (`_Memory/tests/moneyactions.js`): five clicks on each of the three cards in a row; after every click only
 that card changed and the order did not move; after the saves came back every card shows its last click; all 15
 clicks were saved by id. The same test on the earlier code fails.
+
+## Step 2: the Finanzguru import, archived
+
+**What "Finanzguru" was in the code by now:** the name itself was already gone; what remained was the monthly snapshot
+import that brought in the exported finance file, as a connector tool (`import_finance_snapshot`) and as a
+drop-a-file box on the old "Monthly history" page.
+
+**Archived, not deleted:** the tool and its validation moved to `archive/finance-snapshot-import/` (outside the
+deployed function, so the connector no longer offers it: 118 owner tools instead of 119). The old "Monthly history"
+page (`finance/finance.js` and its sample and river files) is no longer reachable from Money and is marked archived
+in its header; its files stay. Snapshots already stored stay in the database and are still read: the hero chart's
+older months and Spending "From the monthly snapshot". `get_finance_snapshot` stays for reading them back.
+
+**Sources now:** `push_finance` (Claude reading the banks in the browser) and `update_balance`, as written in
+`docs/CONNECTOR.md`. `get_finance` view `freshness` lists what to read next (unchanged, checked by the tests).
+*Other option:* keep the snapshot page as a read-only history (rejected: its months are now in the hero chart and
+Spending, and the page was built around the file import).

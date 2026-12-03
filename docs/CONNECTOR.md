@@ -127,7 +127,7 @@ The agent connector still serves its tools under their old names, so the Agent P
 
 ## Tools that stayed as they were (74)
 
-`apply_plan`, `browse_onedrive_folders`, `cluster_knowledge`, `connector_info`, `create_action`, `create_event`, `create_goal`, `create_item`, `create_person`, `create_project`, `edit_action`, `edit_event`, `edit_goal`, `edit_item`, `edit_note`, `edit_person`, `edit_project`, `finish_spider_web`, `geocode_address`, `get_agenda`, `get_backlog`, `get_decision`, `get_exercise_progress`, `get_family_tree`, `get_health_summary`, `get_horizon`, `get_item`, `get_knowledge_item`, `get_location_history`, `get_month`, `get_next_session`, `get_person_context`, `get_spider_web`, `get_sync_status`, `get_today_overview`, `get_workout_history`, `import_finance_snapshot`, `list_knowledge_sources`, `log_checkin`, `log_contact`, `log_transaction`, `mail_attachment`, `mail_folders`, `mail_get`, `mail_search`, `map_knowledge`, `memory_archive`, `memory_save`, `mute_item`, `plan_day`, `plan_week`, `quick_add`, `read_scans`, `save_person_research`, `save_whatsapp_chat`, `schedule_from_backlog`, `search_everything`, `search_items`, `search_knowledge`, `set_action_decision`, `set_item_location`, `set_item_type`, `set_main_thing`, `set_milestone`, `set_person_situation`, `set_relationship`, `set_sleep_correction`, `spider_note`, `spin_thread`, `start_spider_web`, `unweave`, `weave_theme`, `weekly_review`, `write_health_brief`
+`apply_plan`, `browse_onedrive_folders`, `cluster_knowledge`, `connector_info`, `create_action`, `create_event`, `create_goal`, `create_item`, `create_person`, `create_project`, `edit_action`, `edit_event`, `edit_goal`, `edit_item`, `edit_note`, `edit_person`, `edit_project`, `finish_spider_web`, `geocode_address`, `get_agenda`, `get_backlog`, `get_decision`, `get_exercise_progress`, `get_family_tree`, `get_health_summary`, `get_horizon`, `get_item`, `get_knowledge_item`, `get_location_history`, `get_month`, `get_next_session`, `get_person_context`, `get_spider_web`, `get_sync_status`, `get_today_overview`, `get_workout_history`, `list_knowledge_sources`, `log_checkin`, `log_contact`, `log_transaction`, `mail_attachment`, `mail_folders`, `mail_get`, `mail_search`, `map_knowledge`, `memory_archive`, `memory_save`, `mute_item`, `plan_day`, `plan_week`, `quick_add`, `read_scans`, `save_person_research`, `save_whatsapp_chat`, `schedule_from_backlog`, `search_everything`, `search_items`, `search_knowledge`, `set_action_decision`, `set_item_location`, `set_item_type`, `set_main_thing`, `set_milestone`, `set_person_situation`, `set_relationship`, `set_sleep_correction`, `spider_note`, `spin_thread`, `start_spider_web`, `unweave`, `weave_theme`, `weekly_review`, `write_health_brief`
 
 ## Voice edition: `/mcp-voice`
 
@@ -357,3 +357,11 @@ to Work; Time keeps hours and admin. Shared code: `supabase/functions/_shared/wo
 - Google rule: titles, dates and status only. Transactions and invoices can't be linked to a Google project, its info
   bar never offers money, and `project_stats` returns no amounts for it.
 - The journal is never changed: a note is only linked.
+
+
+## Money: sources (Money redesign, December 2026)
+
+Balances and transactions come only from Claude reading the banks in the browser (`push_finance`) and from
+`update_balance`. The monthly snapshot import (`import_finance_snapshot`, the exported finance file) is retired and
+archived in `archive/finance-snapshot-import/`; snapshots already stored are still read (`get_finance_snapshot`, the
+Money history and Spending "from the monthly snapshot"). `get_finance` view `freshness` lists what to read next.
