@@ -146,14 +146,17 @@
       for (var c = 1; c <= bands; c++) {
         var m = s.m.filter(function (p) { return p.band === c; }); if (!m.length) continue;
         m.sort(function (x, y) { return y.score - x.score || (x.name < y.name ? -1 : 1); });
-        var b = BAND[c], pad = Math.min(2.4, (s.a1 - s.a0) * .12), span = (s.a1 - s.a0 - 2 * pad) * Math.PI / 180,
+        /* the band's name sits at the top, in the gap between the first and last sector: dots next to that gap keep clear of it */
+        var b = BAND[c], pad = Math.min(2.4, (s.a1 - s.a0) * .12), clear = ((BANDS[c].length * .66 * 12 * K) / 2 + r + 9 * K) / ((b[0] + b[1]) / 2) * 180 / Math.PI - top / 2,
+          padA = s === secs[0] ? Math.max(pad, Math.min(clear, (s.a1 - s.a0) * .7)) : pad, padB = s === secs[secs.length - 1] ? Math.max(pad, Math.min(clear, (s.a1 - s.a0) * .7)) : pad,
+          span = (s.a1 - s.a0 - padA - padB) * Math.PI / 180,
           maxRows = Math.max(1, Math.floor((b[1] - b[0]) / (r * 2.6)) + 1), rows = 1, per;
         for (;;) { var rm0 = b[0] + (b[1] - b[0]) * (rows === 1 ? .5 : 0); per = Math.max(1, Math.floor(span * rm0 / (r * (c <= 2 ? 4.2 : 2.7)))); if (per * rows >= m.length || rows >= maxRows) break; rows++; }
         per = Math.ceil(m.length / rows);
         m.forEach(function (p, i) {
           var row = Math.floor(i / per), inRow = Math.min(per, m.length - row * per), col = i - row * per,
             rr = rows === 1 ? (b[0] + b[1]) / 2 : b[0] + (b[1] - b[0]) * row / (rows - 1),
-            t = (col + .5 + (row % 2 ? .25 : 0)) / inRow, ang = (s.a0 + pad + (s.a1 - s.a0 - 2 * pad) * Math.min(.98, Math.max(.02, t))) * Math.PI / 180;
+            t = (col + .5 + (row % 2 ? .25 : 0)) / inRow, ang = (s.a0 + padA + (s.a1 - s.a0 - padA - padB) * Math.min(.98, Math.max(.02, t))) * Math.PI / 180;
           p.x = Math.cos(ang) * rr; p.y = Math.sin(ang) * rr; p.r = r; p.ang = ang;
         });
       }

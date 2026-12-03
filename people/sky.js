@@ -43,7 +43,7 @@
     }).join("") + "</defs>";
     /* rings: thin ink lines between the bands; each band named at the top, in the gap the sectors leave open */
     for (c = 1; c <= bands; c++) h += '<circle class="ring" r="' + C.RLINE[c] + '"/>';
-    for (c = 1; c <= bands; c++) h += '<text class="bandl" style="font-size:' + fs(12) + 'px" x="0" y="' + (-(C.RLINE[c] - 7 * K)).toFixed(1) + '">' + BANDS[c].toUpperCase() + "</text>";
+    for (c = 1; c <= bands; c++) h += '<text class="bandl" style="font-size:' + fs(12) + 'px" x="0" y="' + (-(C.RLINE[c] - 4 * K)).toFixed(1) + '">' + BANDS[c].toUpperCase() + "</text>";
     /* groups: a coloured arc and a name per sector, a faint dotted divider between sectors */
     secs.forEach(function (s, i) {
       if (secs.length > 1) { var a = (s.a0 - 1.3) * Math.PI / 180; h += '<line class="sdiv" x1="' + (Math.cos(a) * C.BAND[1][0] * .8).toFixed(1) + '" y1="' + (Math.sin(a) * C.BAND[1][0] * .8).toFixed(1) + '" x2="' + (Math.cos(a) * C.RLINE[bands]).toFixed(1) + '" y2="' + (Math.sin(a) * C.RLINE[bands]).toFixed(1) + '"/>'; }

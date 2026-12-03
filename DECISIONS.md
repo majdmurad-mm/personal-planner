@@ -968,3 +968,50 @@ Branch v2, December 2026. Notes about people stay private: nothing below names a
 - **Two save bugs found and fixed:**
   - Band moves were saved but not logged.
   - Two refreshes overlapping while saving could log a move twice. The 26 duplicate log rows were archived.
+
+## Step 7: connector
+
+- **New tools:** `explain_connection`, `pin_band`, `get_people_stat` and `person_photo`. The owner connector now has
+  122 tools. `get_character` now carries the People stat.
+- **Voice:** a new tool, `circle`, answers "how's my circle doing?" in one or two sentences, with no names and no
+  notes.
+- **Same formula as the page.** Note text is only counted, never returned, and "Your view" is never read.
+- **`person_photo set` takes an https link** (JPEG, PNG or WebP, at most 300 KB) and stores it as it is. The server
+  cannot crop. The picture is shown in a circle everywhere, and uploads from the page are cropped and resized to
+  256 px. *Other option:* resize on the server. Rejected, because it would need an image library in the edge
+  function.
+- **Pins:** a pin moves the person at once and logs the move with reason `pin`. Unpinning leaves them where they are,
+  and the score moves them one band at a time from there.
+- **Connector version 2.1.0.** It deploys only from master, so the new tools go live when v2 is merged.
+- **Tests:** `_Memory/tests/mcptest/people7.mjs`, 17 checks on made-up rows. The Work connector test still passes.
+
+## Step 8: checks
+
+- **`_Memory/tests/pp8test.js`, 98 checks, all passing** on the invented sample people. It covers 1280×720, 1570×585
+  and 390×844 (phone), each in light and dark, with reduced motion in the dark runs. It checks:
+  - no overlapping Inner or Close names, none sitting on a dot, none left unplaced, and no band name under a dot;
+  - names and band names at least 12 px on screen, body text at least 14 px, labels at least 12 px;
+  - text contrast at least 4.5:1;
+  - keyboard only: one tab stop, arrow keys between people, Enter opens a person, Escape closes and returns focus;
+    table headers sort with Enter, and Enter on a name opens it;
+  - Tree `[ Fit ]` shows every node;
+  - the phone shows Inner and Close only, with `[ Show all ]`, and the table becomes cards;
+  - the right panel's three sections;
+  - no console errors.
+- **On the real data,** in the signed-in app:
+  - 16 Inner and Close names with 0 overlaps;
+  - no console errors;
+  - band history stable across reloads.
+  These checks read counts only, never names.
+- **At 1570×585 the stage now fits without scrolling.** Its minimum height went from 560 to 380 px. Dots next to the
+  top gap keep clear of the band names.
+- **Screenshots** use the invented people with every name blurred anyway: `_Memory/tests/shots/people/check-*`
+  (git-ignored).
+
+## Not done, or not checked
+
+- **Uploading a photo to real storage was not tried.** It would have put a file on a real person. The bucket and its
+  policy match `work-icons`, which works. The crop and resize run in the browser and were checked on sample data
+  only.
+- **The connector tools run against made-up rows only** until v2 is merged and deployed.
+- **The old People test (`pptest.js`) checks the old neon palette and views.** `pp8test.js` replaces it.
