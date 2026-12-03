@@ -34,6 +34,7 @@ import "../_shared/freetime.js"; // sets globalThis.PPFree: the same free-time f
 import "../_shared/fin.js"; // sets globalThis.PPFin: finance by bank and account (the Finance page uses the same code)
 import "../_shared/day.js"; // sets globalThis.PPDay: one day built from the planner's tables (the Day page uses the same code)
 import "../_shared/time.js"; // sets globalThis.PPTime: hours per area, free hours and the life timeline (the Time page uses the same code)
+import "../_shared/pillars.js"; // sets globalThis.PPPillars: the six pillars, the area → pillar reading and the stat contract (Home uses the same code)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
 
 // ---- Secrets / environment -------------------------------------------------
@@ -309,9 +310,56 @@ const FOLD = new Set([
 const LEGACY: Record<string, any> = {};   // folded owner tools, by old name
 // deno-lint-ignore no-explicit-any
 const ALL_DEFS: Record<string, any> = {}; // every tool, by name (the voice tools reuse them)
+// ---- Pillars (Planner V2): goals, projects, tasks, events and notes carry a pillar link next to the old area text.
+// The create and edit tools below accept pillar and second_pillars; an old area name still works and the link
+// follows it. The tool itself is unchanged: the link is written after it has saved.
+// deno-lint-ignore no-explicit-any
+const PPPillars: any = (globalThis as any).PPPillars;
+const PILLAR_TOOLS: Record<string, string> = { create_goal: "goals", edit_goal: "goals", create_project: "projects", edit_project: "projects", create_action: "actions", edit_action: "actions",
+  create_event: "events", edit_event: "events", save_note: "journal", edit_note: "journal", create_item: "item", edit_item: "item" };
+const PILLAR_FIELDS = {
+  pillar: z.string().max(20).optional().describe("health, money, time, people, spirit or skills (an old area name works too)"),
+  second_pillars: z.array(z.string().max(20)).max(5).optional().describe("other pillars this also feeds"),
+};
+// deno-lint-ignore no-explicit-any
+function pillarWrap(name: string, inner: (args: any, ctx: any) => any, needArea = false) {
+  // deno-lint-ignore no-explicit-any
+  return async (args: any, ctx: any) => {
+    const P = PPPillars; let pillar: string | undefined, seconds: string[] | undefined, table = PILLAR_TOOLS[name];
+    if (args && typeof args === "object") {
+      if (args.pillar !== undefined && args.pillar !== null) { pillar = P.parse(args.pillar); if (!pillar) return fail("unknown pillar \"" + args.pillar + "\"; use health, money, time, people, spirit or skills"); }
+      if (Array.isArray(args.second_pillars)) { seconds = args.second_pillars.map((x: string) => P.parse(x)); if ((seconds as (string | null)[]).some((x) => !x)) return fail("unknown pillar in second_pillars; use health, money, time, people, spirit or skills"); }
+      args = { ...args }; delete args.pillar; delete args.second_pillars;
+      const area = typeof args.area === "string" ? args.area : Array.isArray(args.areas) && args.areas.length ? args.areas[0] : undefined;
+      if (pillar === undefined && area) pillar = P.fromArea(area) || undefined;                                   // the link follows the area
+      else if (pillar && area === undefined && /^create_/.test(name)) args.area = P.areaFor(pillar);              // and a new row keeps an area text too
+      if (needArea && args.area === undefined) return fail("give a pillar (health, money, time, people, spirit, skills) or an area");
+    }
+    // an edit that only changes the pillar link: nothing for the tool itself to do
+    const onlyLink = /^edit_/.test(name) && (pillar !== undefined || seconds !== undefined) && args && Object.keys(args).filter((k) => k !== "id" && args[k] !== undefined).length === 0;
+    const res = onlyLink ? ok({ ok: true, id: args.id }) : await inner(args, ctx);
+    if (pillar === undefined && seconds === undefined) return res;
+    // deno-lint-ignore no-explicit-any
+    let out: any; try { out = JSON.parse(res.content[0].text); } catch { return res; }
+    if (!out || out.error) return res;
+    const id = out.id || (out.item && out.item.id) || (out.note && out.note.id) || (args && args.id);
+    if (!id) return res;
+    if (table === "item") { if (out.item && out.item.kind) table = out.item.kind === "event" ? "events" : "actions"; else { const f = await itemFind(String(id)); if (!f) return onlyLink ? fail("no item with that id") : res; table = f.table; } }
+    const p: Record<string, unknown> = {}; if (pillar !== undefined) p.pillar = pillar; if (seconds !== undefined) p.second_pillars = Array.from(new Set(seconds.filter((x) => x !== pillar)));
+    const up = await db.from(table).update(p).eq("id", id).eq("user_id", OWNER).select("id");
+    if (onlyLink && !up.error && !(up.data || []).length) return fail("nothing found with that id");
+    if (up.error) out.pillar_note = "saved, but the pillar link was not written: " + up.error.message; else { if (pillar !== undefined) out.pillar = pillar; if (seconds !== undefined) out.second_pillars = p.second_pillars; }
+    return ok(out);
+  };
+}
 // deno-lint-ignore no-explicit-any
 function tool(name: string, def: any, audience?: Audience) {
   const who = audience || (AGENT_READABLE.has(name) ? "both" : "owner");
+  if (PILLAR_TOOLS[name] && def.handler && def.inputSchema && typeof def.inputSchema.extend === "function") {
+    // a required area becomes optional: a pillar alone is enough, and the wrapper refuses a call with neither
+    const shape = def.inputSchema.shape || {}, needArea = !!shape.area && typeof shape.area.isOptional === "function" && !shape.area.isOptional();
+    def = { ...def, inputSchema: def.inputSchema.extend(needArea ? { ...PILLAR_FIELDS, area: shape.area.optional() } : PILLAR_FIELDS), handler: pillarWrap(name, def.handler, needArea) };
+  }
   const inner = def.handler;
   // deno-lint-ignore no-explicit-any
   if (inner) def = { ...def, handler: (args: any, ctx: any) => {
@@ -6172,6 +6220,52 @@ async function mirrorHealthMilestone(row: any) {
   } catch (_e) { /* the timeline copy is best effort; the Health counter is already saved */ }
 }
 
+// ============================ PILLARS V2: THE CHARACTER ============================
+// Six pillars, one stat each (supabase/functions/_shared/pillars.js holds the contract). get_character gives all
+// six in one call; a pillar that is not built yet says "coming" and never carries an invented value.
+// deno-lint-ignore no-explicit-any
+async function pillarRows(): Promise<any[]> {
+  const r = await db.from("pillars").select("key,name,colour_token,icon,position,stat_function,holds").order("position");
+  return !r.error && r.data && r.data.length ? r.data : PPPillars.LIST;
+}
+// deno-lint-ignore no-explicit-any
+const PILLAR_STATS: Record<string, () => Promise<any>> = {
+  get_health_stat: async () => {
+    const today = berlinToday(), from = addDays(today, -36);
+    const r = await db.from("health_daily").select("date,sleep_score,resting_hr,hrv_avg,body_battery_high,stress_avg").eq("user_id", OWNER).is("archived_at", null).gte("date", from);
+    if (r.error) throw new Error(r.error.message);
+    return PPPillars.healthStat(r.data || [], today);
+  },
+  get_money_stat: async () => {
+    const raw = await finRaw(1); if (!raw.accounts.length) return PPPillars.moneyStat({});
+    return PPPillars.moneyStat(PPFin.stat(PPFin.model(raw, berlinToday())));
+  },
+  get_time_stat: async () => {
+    const raw = await timeRaw(), T = PPTime;
+    return PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free));
+  },
+};
+// deno-lint-ignore no-explicit-any
+async function characterNow(): Promise<any[]> {
+  const list = await pillarRows(), stats: Record<string, unknown> = {};
+  // deno-lint-ignore no-explicit-any
+  await Promise.all(list.map(async (p: any) => {
+    const fn = PILLAR_STATS[p.stat_function]; if (!fn) return;
+    try { stats[p.key] = await fn(); } catch (e) { stats[p.key] = PPPillars.stat(p.key, { value: null, label: "could not be read", status: "no_data", note: String((e as Error).message || e).slice(0, 120) }); }
+  }));
+  return PPPillars.character(stats, list);
+}
+tool("get_character", {
+  description: "The character in one call: the six pillars (Health, Money, Time, People, Spirit, Skills), each with its stat: value, label, trend, the date the data is from, and status (ok, no_data, or coming for a pillar not built yet).",
+  inputSchema: z.object({}),
+  handler: async () => ok({ pillars: await characterNow(), data_parts: PPPillars.DATA.map((d: { name: string; holds: string }) => ({ name: d.name, holds: d.holds })) }),
+});
+tool("get_health_stat", {
+  description: "The Health stat in short: readiness (0–100, the Health page's formula), its trend against the 30-day average, and the date it is from. For the full status bar use get_body.",
+  inputSchema: z.object({}),
+  handler: async () => { try { return ok(await PILLAR_STATS.get_health_stat()); } catch (e) { return fail(String((e as Error).message || e)); } },
+});
+
 // ============================ MERGED TOOLS (owner endpoint) ============================
 // Tools that share a pattern are served as one tool with a kind / action / mode / view. Each route calls
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
@@ -6803,7 +6897,13 @@ vtool("milestone", "Add a milestone to the life timeline: what happened and when
   if (res.error) return "I couldn't add that milestone: " + res.error;
   return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + ", " + PPTime.sayDate(w.date, w.precision) + ".";
 });
+vtool("character", "The six pillars in two sentences: the stats that exist, and which are still to come.", z.object({}), async () => {
+  return PPPillars.say(await characterNow());
+});
 const SERVER_INSTRUCTIONS = [
+  "The planner has six pillars, what the owner has: Health, Money, Time (which includes work and admin projects), People, Spirit and Skills. Each has one stat; get_character gives all six, and People, Spirit and Skills are still to come, so never state a value for them. Goals, projects, tasks, events and notes take a pillar (and second_pillars); the old area names still work.",
+  "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
+  "The journal is the owner's. Never write a note to it unless the owner asks for that note; your own observations go to agent memory (From Claude) or a day summary.",
   "The user's personal planner (one person, Europe/Berlin time).",
   "For 'what's my day', a morning check-in or any voice conversation, call get_today_overview first: one small call with times and titles. Use get_agenda, list_* or search tools only when more detail is needed.",
   "In voice mode the answer is spoken: keep it short, lead with times and titles, never read out ids, JSON or long lists, and prefer one tool call over several.",

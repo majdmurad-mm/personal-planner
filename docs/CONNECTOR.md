@@ -2,7 +2,7 @@
 
 The owner connector (`/mcp`) used to list 146 tools. Claude voice calls stopped loading it, probably because voice mode
 skips large connectors. Tools that share a pattern are now **merged into one tool with a `kind`, `action`, `mode` or `view`**,
-and a separate **voice edition** (`/mcp-voice`) serves 19 small tools.
+and a separate **voice edition** (`/mcp-voice`) serves 20 small tools.
 
 Nothing was dropped. Each merged route checks the arguments against the old tool's own schema and then runs the old tool's code,
 so results, permissions, privacy (items kept from Claude stay hidden), archive-never-delete and activity-log entries are unchanged.
@@ -11,8 +11,8 @@ A field that belongs to another kind is refused with a message naming the allowe
 | | Tools | tools/list size |
 |---|---|---|
 | Owner connector before | 146 | 130,939 bytes (≈ 36.4k tokens) |
-| Owner connector now | **113** | about 136,000 bytes (≈ 38k tokens) |
-| Voice edition (`/mcp-voice`) | **19** | about 4,600 bytes (≈ 1.3k tokens) |
+| Owner connector now | **115** | about 140,000 bytes (≈ 39k tokens) |
+| Voice edition (`/mcp-voice`) | **20** | about 4,800 bytes (≈ 1.3k tokens) |
 | Agent connector (agent token, unchanged) | 28 | 25,195 bytes |
 
 The size falls less than the count because every field the old tools took is still there. Most of the remaining weight sits in
@@ -155,6 +155,7 @@ Write tools take a name, not an id, and match it loosely. If nothing fits, they 
 | `body` (where, what, clear, recovering) | A quick body note: 'right knee, sore after squats'. Asks which side when unclear; clear or recovering updates it. |
 | `week` | How the week looks, in two short sentences: free hours left, the busiest day and the biggest block of time. |
 | `milestone` (title, when, kind) | Add a milestone to the life timeline. `when` is a date, a month (2014-09) or just a year. |
+| `character` | The six pillars in two sentences: the stats that exist, and which are still to come. |
 
 ### Add it in claude.ai as "Planner Voice"
 
@@ -307,3 +308,25 @@ Planner V2 step 3 (migrations `supabase/migrations/20261203*`). Every number com
   of a habit inside the sleep window is not counted as time in an area.
 - `set_health` milestone counters stay in `health_milestones` for the Health page; a copy goes onto the timeline as a
   milestone of kind health.
+
+## Six pillars and the Data parts (Planner V2 phase 1)
+
+Migrations `supabase/migrations/20261204*`. The shared code is `supabase/functions/_shared/pillars.js` (PPPillars);
+Home uses the same file.
+
+- Pillars, what the owner has: Health, Money, Time (with work and admin projects), People, Spirit, Skills. Table
+  `pillars` (key, name, colour token, icon, order, stat function). Data parts, where data comes from: Numbers, Things
+  (the Command Center), My words (notes, day summaries, From Claude), Others' words (Communication), Knowledge.
+- The stat contract: each pillar has one function `get_<pillar>_stat` returning value, display, label, trend,
+  trend_good, as_of and status (ok, no_data, coming). Built: `get_health_stat` (readiness), `get_money_stat` (net worth;
+  the tool returns the Money details, the contract form is in `get_character`), `get_time_stat` (free hours this week).
+  People, Spirit and Skills report `coming` and never carry a value.
+- `get_character`: the six stats in one call, plus the five Data parts. Voice `character` says it in two sentences.
+- Pillar parameter: `create_goal`, `edit_goal`, `create_project`, `edit_project`, `create_action`, `edit_action`,
+  `create_event`, `edit_event`, `create_item`, `edit_item` and `edit_note` take `pillar` and `second_pillars` (a key, a
+  pillar name or an old area name). An old `area` alone still works and sets the matching pillar (Career and
+  Maintenance → time, Growth → skills, Sol → spirit). A pillar alone on a create also stores the matching area text,
+  so older pages keep showing it. An edit with only a pillar changes only the link.
+- The old area text is never removed. Reading a row's pillar: its link first, else its area (`pillar_of()` in SQL,
+  `PPPillars.of` in code).
+- The journal is the owner's: the instructions tell Claude never to write a note unless asked.
