@@ -1200,7 +1200,7 @@ tool("finance_freshness", {
 // ---- Money V2: views for get_finance, the stat, To check, categorise, update_balance ----
 const eurR = (v: number | null) => v == null ? null : Math.round(v * 100) / 100;
 tool("get_finance_net_worth", {
-  description: "Net worth over time: per date what you own, what you owe and net worth (my share of a shared account; debts as owed), how many accounts had a reading on that date, and whether the date came only from the monthly snapshot. Plus today's net worth and its change since last month.",
+  description: "Net worth over time. monthly: one entry per month from its last COMPLETE date (every account read); months known only from the older snapshot give what you owned (snapshot: true) without net worth. allDates: every date with how many accounts had a reading. Plus today's net worth, whether it is complete (an account not read in 14 days makes it incomplete) and its change since last month.",
   inputSchema: z.object({}),
   handler: async () => {
     // deno-lint-ignore no-explicit-any
@@ -1213,8 +1213,10 @@ tool("get_finance_net_worth", {
     const M = PPFin.model(raw, berlinToday());
     return ok({
       ...PPFin.stat(M),
+      notReadYet: M.missing,
+      monthly: PPFin.nwHistory(nw.data || [], raw.balances),
       // deno-lint-ignore no-explicit-any
-      history: (nw.data || []).map((r: any) => { const d = String(r.as_of).slice(0, 10); return { date: d, own: eurR(Number(r.assets)), owe: eurR(Number(r.debts)), netWorth: eurR(Number(r.net_worth)), accountsRead: r.accounts_with_value, accounts: r.accounts, complete: r.accounts_with_value >= r.accounts, fromSnapshot: !!(src[d] && src[d].snap && !src[d].other) }; }),
+      allDates: (nw.data || []).map((r: any) => { const d = String(r.as_of).slice(0, 10); return { date: d, own: eurR(Number(r.assets)), owe: eurR(Number(r.debts)), netWorth: eurR(Number(r.net_worth)), accountsRead: r.accounts_with_value, accounts: r.accounts, complete: r.accounts_with_value >= r.accounts, fromSnapshot: !!(src[d] && src[d].snap && !src[d].other) }; }),
       note: "A date where not every account was read leaves those accounts out; it is not comparable with a complete date.",
     });
   },

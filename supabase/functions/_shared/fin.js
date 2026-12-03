@@ -43,7 +43,7 @@
       var hist = (byAcc[a.id] || []).slice().sort(function (x, y) { return day(x.as_of) < day(y.as_of) ? -1 : 1; });
       var last = hist[hist.length - 1] || null, prev = null; hist.forEach(function (h) { if (day(h.as_of) <= prevEnd) prev = h; });
       var det = Object.assign({}, a.details || {}, (last && last.details) || {}), lt = LT[a.id];
-      if (lt) { if (num(lt.rate_pct) != null) det.rate = +lt.rate_pct; if (num(lt.monthly_payment) != null) det.monthlyPayment = +lt.monthly_payment; if (num(lt.original_amount) != null) det.original = +lt.original_amount; if (lt.end_date) det.endDate = day(lt.end_date); if (lt.lender) det.lender = lt.lender; }
+      if (lt) { if (num(lt.rate_pct) != null) det.rate = +lt.rate_pct; if (num(lt.monthly_payment) != null) det.monthlyPayment = +lt.monthly_payment; if (num(lt.original_amount) != null) det.original = +lt.original_amount; if (lt.end_date) det.endDate = day(lt.end_date); if (lt.start_date) det.startDate = day(lt.start_date); if (lt.lender) det.lender = lt.lender; }
       var debt = F.isDebt(a, det), share = num(a.my_share) == null ? 1 : +a.my_share;
       // a debt is what is owed, whichever sign the bank or an import used
       var owed = function (v) { v = num(v); return v == null ? null : debt ? Math.abs(v) : v; };
@@ -56,6 +56,9 @@
         var p = F.payoff(bal, det.rate, det.monthlyPayment), orig = num(det.original) != null ? +det.original : (o.history.length > 1 ? Math.max.apply(null, o.history.map(function (h) { return h.v; })) : null);
         o.loan = { rate: num(det.rate), payment: num(det.monthlyPayment), monthsLeft: num(det.monthsLeft) != null ? +det.monthsLeft : p.months, futureInterest: num(det.futureInterest) != null ? +det.futureInterest : p.interest, original: orig, progress: orig && bal != null ? Math.max(0, Math.min(1, 1 - bal / orig)) : null, lender: det.lender || null };
         o.loan.payoffDate = o.loan.monthsLeft != null ? F.addMonths(today, o.loan.monthsLeft) : (det.endDate || null);
+        // the original amount unknown: how much of the term has passed (start to payoff), marked as time, not money
+        var t0 = det.startDate, t1 = o.loan.payoffDate || det.endDate;
+        o.loan.timeProgress = o.loan.progress == null && t0 && t1 && t1 > t0 ? Math.max(0, Math.min(1, diff(t0, today) / diff(t0, t1))) : null;
       }
       return o;
     });
@@ -75,8 +78,42 @@
       change: comparable.length ? r2(comparable.reduce(function (s, a) { return s + a.mine - a.prevMine; }, 0)) : null, changeSince: comparable.length ? prevEnd : null,
       cash: own.length ? r2(own.reduce(function (s, a) { return s + a.balance; }, 0)) : null, cashFloor: floor,
       loans: loans, loanDebt: debtHave.length ? r2(debtHave.reduce(function (s, a) { return s + a.balance * a.share; }, 0)) : null,
+      // net worth is complete only when every account has a reading from the last F.STALE_DAYS days
+      incomplete: accounts.some(function (a) { return a.stale; }), missing: accounts.filter(function (a) { return a.stale; }).map(function (a) { return F.bankName(a.bank) + " " + a.name; }),
       needsRefresh: accounts.filter(function (a) { return a.stale; }).sort(function (x, y) { return (y.ageDays == null ? 1e9 : y.ageDays) - (x.ageDays == null ? 1e9 : x.ageDays); })
     };
+  };
+
+  /* net worth per month for the hero bars. A month shows its last COMPLETE date (every account read on or before it);
+     a date with accounts missing is left out, never drawn as a drop. Months known only from the older snapshot show
+     what you owned that month (snapshot: true), labelled, because the snapshot did not hold every debt. */
+  F.nwHistory = function (rows, balances) {
+    var src = {}; (balances || []).forEach(function (b) { var d = day(b.as_of); src[d] = src[d] || { snap: 0, other: 0 }; src[d][b.source === "snapshot" ? "snap" : "other"]++; });
+    var by = {};
+    (rows || []).slice().sort(function (a, b) { return day(a.as_of) < day(b.as_of) ? -1 : 1; }).forEach(function (r) {
+      var d = day(r.as_of), m = d.slice(0, 7), snap = !!(src[d] && src[d].snap && !src[d].other), complete = num(r.accounts) != null && +r.accounts_with_value >= +r.accounts;
+      if (snap) { if (num(r.assets) != null && (!by[m] || by[m].snapshot)) by[m] = { month: m, date: d, snapshot: true, own: r2(+r.assets), owe: null, netWorth: null }; return; }
+      if (complete) by[m] = { month: m, date: d, snapshot: false, own: num(r.assets) == null ? null : r2(+r.assets), owe: num(r.debts) == null ? null : r2(+r.debts), netWorth: num(r.net_worth) == null ? null : r2(+r.net_worth) };
+    });
+    return Object.keys(by).sort().map(function (k) { return by[k]; });
+  };
+  /* a monthly snapshot category that holds rent AND a one-off deposit (named "Rent+deposit: <place>"): the rent part is
+     the place's monthly figure from the snapshot's property list and stays a fixed cost; the rest is a one-off deposit,
+     not a fixed cost. Without a monthly figure for the place, the line stays whole and is marked. */
+  F.splitDeposit = function (cats, property) {
+    var placeOf = function (s) { var i = String(s).indexOf(":"); return F.norm(i < 0 ? "" : String(s).slice(i + 1)); };
+    var rentFor = function (place) { var p = (property || []).filter(function (x) { return place && F.norm(x.item).indexOf(place) === 0 && num(x.monthly) != null; })[0]; return p ? Math.abs(+p.monthly) : null; };
+    var out = [];
+    (cats || []).forEach(function (c) {
+      var name = String(c.category || ""), v = num(c.amount);
+      if (!/^\s*rent\s*\+\s*deposit\b/i.test(name) || v == null) { out.push(c); return; }
+      var place = name.indexOf(":") < 0 ? "" : name.slice(name.indexOf(":") + 1).trim(), rent = rentFor(placeOf(name)), abs = Math.abs(v), sg = v < 0 ? -1 : 1;
+      if (rent == null) { out.push(Object.assign({}, c, { mixed: true })); return; }
+      var r = Math.min(abs, rent), dep = r2(abs - r);
+      out.push(Object.assign({}, c, { category: "Rent" + (place ? ": " + place : ""), amount: r2(sg * r), splitFrom: name }));
+      if (dep > 0) out.push(Object.assign({}, c, { category: "Deposit" + (place ? ": " + place : ""), amount: r2(sg * dep), oneOff: true, splitFrom: name }));
+    });
+    return out;
   };
 
   /* ---------- transactions ---------- */
@@ -209,7 +246,7 @@
   };
   /* the Money stat (the Character page will read this later) */
   F.stat = function (M) {
-    return { netWorth: M.netWorth, changeSinceLastMonth: M.change, cash: M.cash, cashFloor: M.cashFloor, cashAboveFloor: M.cash == null ? null : r2(M.cash - M.cashFloor), debt: M.debts, loanDebt: M.loanDebt,
+    return { netWorth: M.netWorth, complete: !M.incomplete, accountsNotRead: M.missing.length, changeSinceLastMonth: M.change, cash: M.cash, cashFloor: M.cashFloor, cashAboveFloor: M.cash == null ? null : r2(M.cash - M.cashFloor), debt: M.debts, loanDebt: M.loanDebt,
       lastUpdated: M.accounts.reduce(function (m, a) { return a.asOf && (!m || a.asOf > m) ? a.asOf : m; }, null) };
   };
   F.similar = function (t, txs) { var c = norm(t.counterparty); return c ? (txs || []).filter(function (x) { return x.id !== t.id && !x.archived_at && norm(x.counterparty) === c; }) : []; };
