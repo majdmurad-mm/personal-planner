@@ -20272,10 +20272,10 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "15", healthLoading = null;
+  var HEALTH_VER = "16", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
-    var files = ["body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "figure", "body3d", "bodypage", "subpages", "health"];
+    var files = ["body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "bodypage", "subpages", "health"];
     healthLoading = files.reduce(function(chain, f){
       return chain.then(function(){
         return new Promise(function(resolve, reject){
