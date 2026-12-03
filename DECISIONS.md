@@ -1298,3 +1298,32 @@ Branch v2, December 2026.
 - **Today's column** is raised and lit in purple.
 - **Fit:** seven columns plus a 150 px tray fit the width without scrolling sideways.
 - **Phone:** one day at a time (‹ › or swipe), with the counters on top in two columns.
+
+## Step 3: admin projects
+
+- **What counts as an admin project:** a project linked to Planner, or one with no own pillar under a Planner goal.
+  - Open ones are raised cards. Each shows: an icon (click it to change it or upload one, the same picker as Work),
+    the name, its goal, a status ring (solid active, dashed waiting, thin paused), the next deadline (the earliest
+    open task date or the project's due date, from today on), the open task count, and a progress bar (done of all
+    its tasks).
+  - Waiting and paused projects are flatter and greyed, and a waiting one shows "Waiting on:" with its first waiting
+    task, or "not noted yet".
+  - Done projects fold into "Done (n)".
+- **A card opens the standard project template** (the Work template, which takes any project): info bar, plus
+  Overview, Tasks, Communication, Documents and Notes. Checked on real data.
+  - The sidebar then marks Work while the template is open. *Other option:* a copy of the template under Planner.
+    Rejected, because two templates would drift apart.
+- **`[ + Project ]`** creates a Planner project with status active and an info bar of status and progress.
+- **Icons:** four thin-line icons were added to the shared set: steering wheel, house with a key, floor plan,
+  stacked sheets.
+- **Seeded from what is in the planner, not invented.** The 5 Planner projects are:
+  - the 3 driving-licence projects, each given the steering wheel;
+  - the home-sale project, given the house with a key;
+  - the ownership-transfer project, given the stacked sheets.
+
+  The icons were set by a one-off data update, not committed.
+- **No project exists for the flat, the sublet or unpacking.** Those are tasks under the "clean and organised home"
+  goal (now Planner) and loose tasks; they show in the week and the tray. A flat project can be added with
+  `[ + Project ]`, and its tasks moved into it in the template.
+- **Not sure** (also listed in step 1): the guarantee paperwork project (People) and the 2027 trip (People) were left
+  where they are.
