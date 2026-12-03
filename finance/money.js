@@ -121,6 +121,7 @@
     var kfmt = function (v) { return Math.abs(v) >= 1000 ? (v / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + "k" : String(Math.round(v)); };
     /* hero: one bar per month. A complete month is its net worth (solid); a month from the older snapshot is what you owned
        then (lighter, hatched, labelled), so the change to real net worth never reads as a crash. */
+    var capR = function (w, h) { return Math.max(1, Math.min(w / 2, h / 2, 9)).toFixed(1); };   // a capsule end, never more than the bar allows
     function heroBars(W, H, D) {
       var s = D.hist.slice(-12); if (!s.length) return '<p class="none">Bars appear with the first complete bank read.</p>';
       var val = function (p) { return p.snapshot ? p.own : p.netWorth; };
@@ -133,9 +134,10 @@
       s.forEach(function (p, i) {
         var v = val(p); if (v == null) return; var x = slot * i + (slot - bw) / 2, y0 = y(0), y1 = y(v), top = Math.min(y0, y1), h = Math.max(1, Math.abs(y1 - y0));
         // a complete month: what you own (light) behind its net worth (solid), so it compares with the snapshot months
-        if (!p.snapshot && p.own != null) { var oy = y(Math.max(0, p.own)); g += '<rect class="own" x="' + x.toFixed(1) + '" y="' + oy.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, y0 - oy).toFixed(1) + '" rx="2"/>'; }
-        g += '<rect class="' + (p.snapshot ? "own" : "net") + (i === n - 1 ? " last" : "") + '" x="' + (p.snapshot ? x : x + bw * 0.2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + (p.snapshot ? bw : bw * 0.6).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2"/>';
-        if (p.snapshot) g += '<rect class="ownh" x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="url(#hbh)"/>';
+        if (!p.snapshot && p.own != null) { var oy = y(Math.max(0, p.own)); g += '<rect class="own" x="' + x.toFixed(1) + '" y="' + oy.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, y0 - oy).toFixed(1) + '" rx="' + capR(bw, y0 - oy) + '"/>'; }
+        g += '<rect class="' + (p.snapshot ? "own" : "net") + (i === n - 1 ? " last" : "") + '" x="' + (p.snapshot ? x : x + bw * 0.2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + (p.snapshot ? bw : bw * 0.6).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + capR(p.snapshot ? bw : bw * 0.6, h) + '"/>';
+        if (h > 8) g += '<rect class="caphi" x="' + ((p.snapshot ? x : x + bw * 0.2) + 3).toFixed(1) + '" y="' + (top + 2).toFixed(1) + '" width="' + Math.max(2, (p.snapshot ? bw : bw * 0.6) - 6).toFixed(1) + '" height="2" rx="1"/>';
+        if (p.snapshot) g += '<rect class="ownh" x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + capR(bw, h) + '" fill="url(#hbh)"/>';
         if (n <= 8 || i % 2 === (n - 1) % 2) g += '<text class="ax" x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle">' + esc(monS(p.month)) + "</text>";
         var t = monL(p.month) + (p.snapshot ? ": what you owned " + T(p.own) + " (older snapshot, debts not included)" : ": net worth " + T(p.netWorth) + ", what you own " + T(p.own) + " (" + dmy(p.date) + ")");
         g += '<rect class="hit" x="' + (slot * i).toFixed(1) + '" y="0" width="' + slot.toFixed(1) + '" height="' + H + '" tabindex="0" role="img" aria-label="' + esc(t) + '" data-tip="' + esc(t) + '"/>';

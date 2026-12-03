@@ -219,3 +219,38 @@ svg :focus-visible{box-shadow:none;outline:2px solid var(--ui-accent);outline-of
   .mx-t span{display:block;margin-top:4px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===== Depth pass (shared/ui/tokens.css): Money's pieces raised, sunk, engraved and lit ===== */
+.mx.ppui,.tip.ppui{--glow-c:#E0A800}
+.mx.ppui[data-theme=dark],.tip.ppui[data-theme=dark]{--glow-c:#F2C230}
+/* the hero: a raised, lit yellow slab with a highlight edge and a soft yellow halo */
+.mx-hero{background:var(--mx-yellow) var(--lit);box-shadow:var(--lit-edge),var(--elev-2),var(--glow)}
+.mx-inc{border-color:rgba(27,27,25,.35);background:rgba(27,27,25,.07);box-shadow:inset 0 1px 2px rgba(27,27,25,.28),0 1px 0 rgba(255,255,255,.35)}
+/* bars: raised capsules with a top highlight; the older-snapshot ones lighter and hatched, same shape */
+.mx-hero .hb rect.net,.mx-hero .hb rect.own{filter:drop-shadow(0 1px 1px rgba(27,27,25,.28))}
+.mx-hero .hb .own{fill-opacity:.26}
+.mx-hero .hb .caphi{fill:#fff;fill-opacity:.32;pointer-events:none}
+.mx-line{box-shadow:0 -1px 0 rgba(255,255,255,.25)}
+/* action cards raised; the status buttons a well with a raised, lit current one */
+.mx-act{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+.mx-act.waiting{border-color:color-mix(in srgb,var(--glow-c) 60%,var(--frame-line))}
+.seg{display:inline-flex;gap:3px;padding:3px;border-radius:calc(var(--ui-radius) + 3px);background:var(--surface-well);box-shadow:var(--inset);justify-self:start}
+.seg .pp-btn{min-height:28px}
+.seg .pp-btn:not([aria-pressed=true]){background:transparent;border-color:transparent;box-shadow:none}
+.seg .pp-btn:not([aria-pressed=true]):hover{background:var(--surface-1);box-shadow:var(--elev-1);transform:none}
+/* door icons glow in yellow */
+.mx-door .pp-door-f svg{filter:var(--icon-glow)}
+/* sub-pages */
+.mx-panel{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-2)}
+.mx-tile{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+.mx-need{box-shadow:var(--frame);border-color:color-mix(in srgb,var(--glow-c) 70%,var(--frame-line))}
+.mx-src{box-shadow:none}
+.row{transition:background-color var(--depth-ms) ease}
+.ic svg{filter:var(--icon-glow)}
+.prog{height:14px;border-radius:7px;background:var(--surface-well);border-color:var(--frame-line);box-shadow:var(--inset)}
+.prog i{background:var(--ui-fill) linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 55%);border-right:0;border-radius:7px;box-shadow:0 0 10px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent)}
+.cap rect.in,.cap rect.fx,.cap rect.fl{filter:drop-shadow(0 1px 1px rgba(var(--sh-key),.3))}
+.bub .cc{filter:drop-shadow(0 2px 3px rgba(var(--sh-key),.22))}
+.ch .nd{filter:var(--icon-glow)}
+.tip{background:var(--surface-2);border-color:var(--frame-line);box-shadow:var(--elev-3)}
+.wm-more{box-shadow:none}
