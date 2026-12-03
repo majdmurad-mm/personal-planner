@@ -205,7 +205,8 @@
       L.meshes.forEach(function (o) {
         var c = (kp[o.name] || p["*"] || {}).color;
         if (!c) { o.userData.base = L.mat; }
-        else { if (!cache[c]) { cache[c] = L.mat.clone(); cache[c].color.set(c); L.extra.push(cache[c]); } o.userData.base = cache[c]; }
+        else { var gl = (kp[o.name] || p["*"] || {}).glow || 0, ck = c + "|" + gl;   // load colours look lit, not painted: a little of their own light, more for "high"
+          if (!cache[ck]) { cache[ck] = L.mat.clone(); cache[ck].color.set(c); if (cache[ck].emissive) { cache[ck].emissive.set(c); cache[ck].emissiveIntensity = 0.1 + 0.32 * gl; } L.extra.push(cache[ck]); } o.userData.base = cache[ck]; }
         if (o !== V.sel) o.material = o.userData.base;
       });
       applyOpacity(l);
@@ -230,7 +231,7 @@
     function addFloor(c, y) {
       var cv = document.createElement("canvas"); cv.width = cv.height = 128; var g = cv.getContext("2d"), rg = g.createRadialGradient(64, 64, 4, 64, 64, 64);
       rg.addColorStop(0, "rgba(0,0,0,1)"); rg.addColorStop(0.45, "rgba(0,0,0,.55)"); rg.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
-      var tex = new T.CanvasTexture(cv), mat = new T.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: theme === "dark" ? 0.42 : 0.16, depthWrite: false });
+      var tex = new T.CanvasTexture(cv), mat = new T.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: theme === "dark" ? 0.55 : 0.24, depthWrite: false });
       floor = new T.Mesh(new T.PlaneGeometry(0.62, 0.42), mat); floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, y + 0.002, c.z); floor.renderOrder = 0; scene.add(floor);
     }
     function homeDir() { return new T.Vector3(Math.sin(AZIM) * Math.cos(ELEV), Math.sin(ELEV), Math.cos(AZIM) * Math.cos(ELEV)); }
@@ -356,7 +357,8 @@
       renderer = new T.WebGLRenderer({ canvas: canvas, antialias: (window.devicePixelRatio || 1) < 2, alpha: true, powerPreference: "high-performance" });
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); renderer.setClearColor(0x000000, 0);   // fully transparent: the page shows through
       scene = new T.Scene(); scene.background = null; cam = new T.PerspectiveCamera(30, 1, 0.01, 50);
-      scene.add(new T.HemisphereLight(0xffffff, 0x444444, 2.1)); var keyLight = new T.DirectionalLight(0xffffff, 1.6); keyLight.position.set(1.5, 2.5, 3); scene.add(keyLight); var rim = new T.DirectionalLight(0xffffff, 0.7); rim.position.set(-2, 1, -2.5); scene.add(rim);
+      scene.add(new T.HemisphereLight(0xffffff, 0x444444, 2.1)); var keyLight = new T.DirectionalLight(0xffffff, 1.6); keyLight.position.set(1.5, 2.5, 3); scene.add(keyLight); /* rim light: from behind and above, so the body's edge catches light and it lifts off the page (depth pass) */
+      var rim = new T.DirectionalLight(0xffffff, 1.9); rim.position.set(-1.6, 3.2, -3); scene.add(rim); var rim2 = new T.DirectionalLight(0xffffff, 0.8); rim2.position.set(2.4, 2.2, -2.6); scene.add(rim2);
       controls = new L.OrbitControls(cam, canvas); controls.enableDamping = !reduced(); controls.dampingFactor = 0.12; controls.minDistance = 0.25; controls.maxDistance = 7; controls.enablePan = true; controls.screenSpacePanning = true; controls.keys = {};
       controls.addEventListener("change", draw); controls.addEventListener("start", pause);
       hl = new T.MeshStandardMaterial({ color: SELECTED[theme], emissive: HIGHLIGHT[theme], emissiveIntensity: 0.25, roughness: 0.6, side: T.DoubleSide });
@@ -434,7 +436,7 @@
       theme = t === "dark" ? "dark" : "light";
       if (!T) return;
       Object.keys(V.layers).forEach(function (l) { var L = V.layers[l]; if (L.mat) { L.mat.color.set(BASE_COLOR[theme][l]); applyPaint(l); } });
-      hl.color.set(SELECTED[theme]); hl.emissive.set(HIGHLIGHT[theme]); if (floor) floor.material.opacity = theme === "dark" ? 0.42 : 0.16; draw();
+      hl.color.set(SELECTED[theme]); hl.emissive.set(HIGHLIGHT[theme]); if (floor) floor.material.opacity = theme === "dark" ? 0.55 : 0.24; draw();
     };
     V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { rot: { on: ROT.on, held: ROT.held, hover: ROT.hover, wait: Math.max(0, Math.round(ROT.until - performance.now())), turning: turning() }, ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, markers: markers ? markers.children.filter(function (x) { return x.userData.solid; }).length : 0, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
     V.destroy = function () { V.dead = true; clearTimeout(ROT.wake); cancelAnimationFrame(raf); if (io) io.disconnect(); if (ro) ro.disconnect(); document.removeEventListener("visibilitychange", onVis); if (renderer) renderer.dispose(); root.remove(); };

@@ -65,7 +65,7 @@
     if (S.load3d && MP && v && v.parts) {
       Object.keys(MP.GROUPS).forEach(function (g) {
         var s = md.sets[g] || 0; if (!s) return;
-        MP.partsOf(g).forEach(function (x) { var node = v.nodeOf(x.name); if (node) p.muscles[node] = { color: loadColor(s * x.weight, th) }; });   // helpers count half
+        MP.partsOf(g).forEach(function (x) { var node = v.nodeOf(x.name); if (node) p.muscles[node] = { color: loadColor(s * x.weight, th), glow: Math.max(0, Math.min(1, (s * x.weight) / LOAD_HIGH)) }; });   // helpers count half
       });
     }
     (ex.notes || []).forEach(function (n) {

@@ -232,3 +232,34 @@
 .hp .hs-msg:empty{display:none}
 /* the condition dot on Medical as the same outlined badge (watch: a ring with a dot) */
 .hp .hs-dot2{width:14px;height:14px;background:transparent;border:1.5px solid var(--ui-watch);border-radius:50%;box-shadow:inset 0 0 0 2.5px var(--ui-paper),inset 0 0 0 10px var(--ui-watch);vertical-align:-2px}
+
+/* ===== Depth pass (shared/ui/tokens.css): Health's own pieces raised, sunk or engraved ===== */
+/* segment tabs: the track is a well, the current one a raised, lit pill */
+.hp .seg,.hp .hs-seg,.hp .range{gap:3px;padding:3px;border-radius:calc(var(--ui-radius) + 3px);background:var(--surface-well);box-shadow:var(--inset)}
+.hp .seg button,.hp .hs-seg button,.hp .range button{transition:box-shadow var(--depth-ms) ease,background-color var(--depth-ms) ease}
+.hp .seg button:hover,.hp .hs-seg button:hover,.hp .range button:hover{border-color:transparent;background:var(--surface-1);box-shadow:var(--elev-1)}
+.hp .seg button[aria-pressed=true],.hp .hs-seg button[aria-pressed=true],.hp .hs-seg button.on,.hp .range button[aria-pressed=true],.hp .bp-ctrl .seg button[aria-pressed=true]{background:var(--ui-fill) var(--lit);box-shadow:var(--lit-edge),var(--elev-1),var(--glow)}
+/* layer chips on the 3D body: a well with raised, lit chips */
+.hp .b3-layers{gap:4px;padding:4px;border-radius:calc(var(--ui-radius) + 4px);background:var(--surface-well);box-shadow:var(--inset)}
+.hp .b3-top .pp-btn,.hp .b3-zoom .pp-btn{box-shadow:var(--elev-1)}
+.hp .b3-pop,.hp .b3-res,.hp .tip,.hp .pop,.hp .hs-tip{background:var(--surface-2);border-color:var(--frame-line);box-shadow:var(--elev-3)}
+/* inputs: wells with a glow ring on focus */
+.hp input:not([type=checkbox]):not([type=radio]):not([type=range]),.hp select,.hp textarea{background-color:var(--surface-well);border-color:var(--frame-line);box-shadow:var(--inset)}
+.hp input:focus,.hp select:focus,.hp textarea:focus{border-color:var(--glow-c);box-shadow:var(--inset),var(--glow)}
+/* frames engraved; the pieces inside raised */
+.hp .hs-card,.hp .card.dsec,.hp .sec{border-color:var(--frame-line);box-shadow:var(--frame)}
+.hp .hs-card>h2:first-child,.hp .card.dsec>h2:first-child,.hp .sec>.sec-h>h2{background:var(--surface-0)}
+.hp .tile,.hp .pcard,.hp .rec,.hp .pillar,.hp .comp,.hp .w,.hp .hs-rot li,.hp .hs-acts li,.hp .bp-note,.hp .bp-mk,.hp .bp-mx>div{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+/* body notes: raised rows with glowing badges */
+.hp .bp-jump{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-list);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.hp .bp-jump:hover{border-color:color-mix(in srgb,var(--glow-c) 55%,var(--frame-line));box-shadow:var(--elev-1),var(--glow-soft);transform:translateY(-1px)}
+.hp .bp-jump:active{box-shadow:var(--inset);transform:none}
+.hp .bp-note.open{border-color:var(--glow-c);box-shadow:var(--elev-1),var(--glow)}
+.hp .hs-btn,.hp .btn,.hp .back,.hp .expand,.hp .dl-t,.hp .bp-acts button{background-image:var(--sheen);border-color:var(--frame-line);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.hp .hs-btn:hover,.hp .btn:hover,.hp .back:hover,.hp .expand:hover,.hp .bp-acts button:hover{box-shadow:var(--elev-2),var(--glow-soft);transform:translateY(-1px)}
+.hp .hs-btn:active,.hp .btn:active,.hp .back:active,.hp .bp-acts button:active{box-shadow:var(--inset);transform:none}
+.hp .hs-btn:not(.ghost),.hp .bp-panel .primary,.hp .bp-meas .primary{background-image:var(--lit);box-shadow:var(--lit-edge),var(--elev-1),var(--glow)}
+.hp .err,.hp .bp-warn,.hp .hs-msg.pp-bad,.hp .bp-msg.pp-bad{box-shadow:var(--glow-alert)}
+/* the load ramp and legend swatches look lit */
+.hp .hx-grad{box-shadow:var(--inset);border-radius:3px}
+@media (prefers-reduced-motion:reduce){.hp .bp-jump:hover,.hp .hs-btn:hover,.hp .btn:hover,.hp .back:hover{transform:none}}
