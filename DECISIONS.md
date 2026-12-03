@@ -359,3 +359,11 @@ Invented data on the test pages (screenshots hold no real health data), plus the
 
 **Found and fixed while checking:** the drawing loop could queue two frames per frame during a turn and crash the tab
 (change 2); a filled card in dark mode would have shown a dark icon (change 1, new fill green).
+
+## Follow-up: starting layers (owner's request)
+
+All three layers are on when the Body page opens: muscles at 50 % opacity, organs at 50 %, skeleton at 100 %, so the
+skeleton and organs show through the muscles. The opacity sliders open at those values. Muscles at 50 % no longer
+hide pins behind them (only layers above 60 % count as "in front"), so a pin on a bone under a muscle shows solid.
+The muscle-load colours show at half strength through the see-through muscles; raise the muscle slider to see them
+fully.

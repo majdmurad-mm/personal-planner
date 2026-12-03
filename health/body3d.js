@@ -21,6 +21,8 @@
    bottom left (the small arrow, or a long press on the chip, opens that layer's opacity slider), and one legend line
    inside the bottom edge with the credit.
 
+   Layers: muscles, skeleton and organs are all on at the start; muscles and organs at 50 % opacity, skeleton at 100 %.
+
    Camera: in perspective from a three-quarter angle above (30° over eye level, turned 45°), like a model on a table,
    turning slowly around the vertical axis (one turn in 45 s). Pointing at the body, dragging, zooming, clicking or the
    keys pause it; it resumes 5 s after the last of these. Front / Back / Left / Right (and flying to a part) hold that
@@ -46,7 +48,8 @@
   var ROUGH = { outer: 0.9, muscles: 0.92, skeleton: 0.85, organs: 0.9 };
   var HIGHLIGHT = { light: 0x00793D, dark: 0x5CCB89 };          // Health green: a selected part fills with it and glows a little
   var SELECTED = { light: 0x00793D, dark: 0x5CCB89 };
-  var DEFAULT_OPACITY = { outer: 1, muscles: 1, skeleton: 1, organs: 1 };
+  /* start: all three layers on; muscles and organs half see-through so the skeleton shows through them */
+  var DEFAULT_OPACITY = { outer: 1, muscles: 0.5, skeleton: 1, organs: 0.5 };
   var TURN_MS = 45000, RESUME_MS = 5000, ELEV = 30 * Math.PI / 180, AZIM = 45 * Math.PI / 180;   // one turn in 45 s; 30° above, 45° round
   /* GLTFLoader cleans node names the way three.js PropertyBinding does: spaces → _, and . : / [ ] dropped */
   function key(n) { return String(n).replace(/\s/g, "_").replace(/[\[\]\.:\/]/g, ""); }
@@ -79,7 +82,7 @@
   }
   var P = window.PPBody3D = {};
   P.LAYERS = ["muscles", "skeleton", "organs"];          // the outer body (MakeHuman) is archived: tools/anatomy/archive
-  P.START = ["muscles", "skeleton"];
+  P.START = ["muscles", "skeleton", "organs"];
   /* the plain colours, for pages that paint parts (the load ramp starts here) */
   P.baseColor = function (layer, theme) { var c = P_BASE_HEX[theme === "dark" ? "dark" : "light"][layer]; return c == null ? null : "#" + ("00000" + c.toString(16)).slice(-6); };
   P.supported = function () {
@@ -135,7 +138,7 @@
       '<div class="b3-layers" role="group" aria-label="Layers">' + LAYERS.map(function (l) {
         return '<span class="b3-lc" data-l="' + l + '"><button type="button" class="pp-chip" data-layer="' + l + '" aria-pressed="' + (START.indexOf(l) >= 0) + '">' + NAMES[l] + '<span class="b3-st"></span></button>' +
           '<button type="button" class="pp-chip b3-more" data-more="' + l + '" aria-expanded="false" aria-label="' + NAMES[l] + ' opacity" title="' + NAMES[l] + ' opacity">' + icon("caret") + "</button>" +
-          '<div class="b3-pop" hidden><label>' + NAMES[l] + ' opacity <b class="b3-opv">100 %</b><input type="range" min="0" max="100" value="100" data-op="' + l + '" aria-label="' + NAMES[l] + ' opacity"></label></div></span>';
+          '<div class="b3-pop" hidden><label>' + NAMES[l] + ' opacity <b class="b3-opv">' + Math.round(DEFAULT_OPACITY[l] * 100) + ' %</b><input type="range" min="0" max="100" value="' + Math.round(DEFAULT_OPACITY[l] * 100) + '" data-op="' + l + '" aria-label="' + NAMES[l] + ' opacity"></label></div></span>';
       }).join("") + "</div>" +
       '<div class="b3-zoom" role="group" aria-label="Zoom"><button type="button" class="pp-btn icon sm" data-z="in" aria-label="Zoom in" title="Zoom in">' + icon("plus") + '</button><button type="button" class="pp-btn icon sm" data-z="out" aria-label="Zoom out" title="Zoom out">' + icon("minus") + "</button></div>" +
       '<div class="b3-tip" hidden></div>' +
