@@ -846,7 +846,7 @@ Everything in `shared/ui/components.css`:
 - **Token names:** the older `shared/areas.css` also defines `--elev-1` for the old pages. Inside the new look ours
   win, and the old pages keep theirs.
 
-# People redesign (live constellation, tree, table)
+# Decisions: People redesign (live constellation, tree, table)
 
 Branch v2, December 2026. Notes about people stay private: nothing below names anyone or quotes a note or a score.
 
@@ -865,8 +865,9 @@ Branch v2, December 2026. Notes about people stay private: nothing below names a
 - **The formula lives in one file, `supabase/functions/_shared/people.js` (`PPPeopleScore`).** The page and the
   connector both load it.
   - **score = 0.50 × tie + 0.25 × tone + 0.25 × contact**, each part 0–100.
-  - **Tie** comes from the person's tie type: strong 95, steady 70, faint 42, strained 22, conflict 8. If no tie type
-    is set it is read from the old circle (90 / 72 / 55 / 38 / 25); with neither, 45.
+  - **Tie** = 60 % the circle the owner placed them in (1 → 100, 2 → 75, 3 → 50, 4 → 28, 5 → 15) + 40 % their tie
+    type (strong 95, steady 70, faint 42, strained 22, conflict 8; steady when not set). Never placed in a circle:
+    counted as Wider. (Revised on day one, see step 6.)
   - **Tone** comes from every mention, each counted as positive, neutral or strained:
     - notes and day summaries that link the person, name them in full, or use a first name only they have;
     - situation notes, which count 1.5×.
@@ -877,8 +878,9 @@ Branch v2, December 2026. Notes about people stay private: nothing below names a
   - **Contact** = 70 % recency + 30 % frequency.
     - Recency decays over twice their rhythm, or 60 days if no rhythm is set.
     - Frequency counts the days with a mention or contact in the last 90 days, full at 8.
-    - No contact or mention ever recorded means 50: unknown, not distant.
-  - **Bands:** inner 70 or more, close 55 or more, good 40 or more, wider below 40.
+    - No contact or mention ever recorded means 30: unknown leans quiet.
+  - **Bands:** inner 66 or more, close 53 or more, good 45 or more, wider below 45. With no signals at all, everyone
+    lands in the band of their circle, at least 3 points clear of a line; notes and contact move them from there.
   - *Why tie weighs half:* how deep a bond is should outweigh one quiet month. Tone and contact then move people
     within that.
   - *Other options:* equal thirds, which drifted family outward within weeks of silence; or tone-heavy, which made
@@ -895,3 +897,74 @@ Branch v2, December 2026. Notes about people stay private: nothing below names a
   reading would then have to be written twice (SQL and JS), and the brief asks for one place.
 - **The tone word lists are generic** (English plus a few German words) and are in the public file. They contain no
   personal data.
+
+## Steps 2–5: views
+
+- **Only Constellation, Tree and Table.** Clusters, List, Cards and the parked 3D graph all send you to the
+  constellation, whether from an old link or a remembered view. Their code is kept: the previous page is in
+  `people/archive/v9/`, and the Clusters code is still in `index.html`, unused. *Other option:* delete the code.
+  Rejected, because the rule is archive, never delete.
+- **Constellation:**
+  - Four fixed bands, with thin ink rings between them. Each band is named at the top, in a gap the sectors leave
+    open.
+  - Inside a band, the highest scores sit on the inner row.
+  - One sector per group with two or more people, up to seven, biggest first; everyone else is in "Other".
+    *Why:* 7 + Other is the most colours that stay apart.
+  - **Dots:** all the same size, 9.5 px radius. Brightness falls by band (100 / 86 / 64 / 46 %).
+  - **Markers:** a photo replaces the initials. A small diamond means pinned. A chevron means a band move in the last
+    30 days; it points in or out. A dot means an open thread.
+  - **Labels:**
+    - Inner and Close names are always shown. Each tries spots around its dot, nearest first, then further out with a
+      leader line, until it overlaps no other label, dot or You.
+    - Good and Wider names show on hover, keyboard focus, or when zoomed in past 1.6×.
+  - **Ties:** hidden until `[ Show connections ]`. The hovered, focused or open person's own ties always show.
+  - **Keyboard:** one tab stop for the map. The arrow keys move to the nearest person in that direction (within
+    60°), Enter opens them, Home goes back near You, Escape closes. *Other option:* every dot a tab stop, which
+    meant 130 tab presses.
+  - **Phone:** Inner and Close only, with `[ Show all ]`. On a phone the map lets the page scroll until you zoom.
+- **Group colours:** seven calm hues plus a neutral for Other, as tokens in `people.css`, light and dark.
+  - Checked with the dataviz palette validator. The first six pass in light mode; in dark the closest pair is in the
+    6–8 "needs a second cue" band.
+  - The seventh (rose) is close to teal for some colour-blind readers.
+  - That is acceptable because every group also has a labelled arc and its own sector, so colour is never the only
+    cue.
+  - The old neon colours chosen per group (the social_group_colors table) are no longer used on this page.
+- **Tree:** same layout, but each "around you" branch is as wide as it needs to be, so the tree fills the width.
+  - `[ Fit ]` shows everything.
+  - The first view shows the family block across the full width when fitting everything would make the text too
+    small.
+  - Names grow at most 1.35× when zoomed out, so they never run into each other.
+- **Table:**
+  - Default sort is band, then score.
+  - Every column header is a sort button and says how it is sorted.
+  - Rows have a 4 px group-coloured left edge and a group chip; clicking a row opens the person.
+  - The Archived filter is only on the table.
+  - On a phone the rows become cards.
+
+## Step 6: right panel, stat, and a formula fix
+
+- **The right panel shows on all three views.**
+  - **Needs attention**, in order:
+    1. open threads;
+    2. strained ties mentioned in the last 30 days;
+    3. people who drifted out a band in the last month;
+    4. Inner people with no mention or contact for 30 days (or none on record), and Close people with none for 60;
+    5. overdue rhythms.
+  - It shows ten, then "and N more".
+  - **Coming up:** birthdays and events in the next 30 days. "Tell Claude a birthday" is the main way; the form is
+    folded under "Or type it here".
+  - **Recently updated:** situation notes from the last 60 days and band moves from the last 30.
+  - An empty section says one short line.
+- **`get_people_stat`** reports the close circle (Inner and Close bands) as positive, neutral or strained, with a trend
+  against 30 days ago. Its value is the circle's average tone. It reads "strained" if more than a quarter of the
+  circle sounds strained, even when the average is fine. The Character tile shows the word.
+- **The formula was revised on day one.** The first version pushed most people into Close on the second load: an
+  unset tie counts as steady, and "no contact on record" counted as neutral. Two changes fixed it:
+  - the owner's circle is now part of the tie, and an unknown contact leans quiet;
+  - the bands written by the first version were reset to everyone's starting band (migration `009300`, with a backup
+    and a rollback), and the moves logged that day were archived.
+  - After the reset, 33 people were placed by their score for the first time. On the next load, one person moved in
+    a band.
+- **Two save bugs found and fixed:**
+  - Band moves were saved but not logged.
+  - Two refreshes overlapping while saving could log a move twice. The 26 duplicate log rows were archived.

@@ -146,17 +146,17 @@
       return p.saved.scoreOn !== today || p.saved.band !== p.band || p.saved.bandSince !== p.bandSince || p.saved.score !== p.score;
     });
     if (!todo.length) return;
+    todo.forEach(function (p) { S.persisted[p.id + "|" + p.band + "|" + p.score + "|" + today] = 1; });   // marked before any save, so an overlapping refresh never writes twice
     var chunk = function (i) {
       var part = todo.slice(i, i + 8); if (!part.length) { if (o.onScored) o.onScored(); return; }
       Promise.all(part.map(function (p) {
-        S.persisted[p.id + "|" + p.band + "|" + p.score + "|" + today] = 1;
         var sc = p.sc, row = { connection_score: p.score, score_on: today, band: p.band, band_since: p.bandSince,
           connection_parts: { tie: sc.parts.tie, tone: sc.parts.tone, contact: sc.parts.contact, tie_type: sc.tieType, mentions_90: sc.mentions90, positive: sc.pos, neutral: sc.neu, strained: sc.neg, days_since: sc.daysSince, v: sc.v } };
         return o.sb.from("people").update(row).eq("id", p.id).then(function (r) {
           if (r.error) throw r.error;
           var rp = rawPerson(p.id); if (rp) { rp.connectionScore = p.score; rp.scoreOn = today; rp.band = p.band; rp.bandSince = p.bandSince; rp.connectionParts = row.connection_parts; }
           if (o.onScored) o.onScored(p.id, { connectionScore: p.score, scoreOn: today, band: p.band, bandSince: p.bandSince, connectionParts: row.connection_parts });
-          if (p.moved && (p.moved.from !== p.saved.band || p.moved.reason === "first")) {
+          if (p.moved && p.saved.band !== p.band) {   // the database did not have this move yet: log it once
             var h = { user_id: o.userId, person_id: p.id, from_band: p.moved.from, to_band: p.moved.to, reason: p.moved.reason, changed_on: today, score: p.score };
             return o.sb.from("person_band_history").insert(h).select().single().then(function (x) { if (!x.error && x.data) S.history.unshift(x.data); });
           }
@@ -286,7 +286,7 @@
   function opts(key, title, items, cur) { return S.open !== key ? "" : '<div class="opts"><div class="pp-label">' + title + "</div>" + items.map(function (i) { return '<button class="pp-chip" data-set="' + key + ":" + i[0] + '" aria-pressed="' + (String(cur) === String(i[0])) + '">' + (i[2] || "") + esc(i[1]) + "</button>"; }).join("") + "</div>"; }
   function bar(label, v, note) { return '<li><span>' + esc(label) + '</span><span class="cbar" role="img" aria-label="' + esc(label) + " " + v + ' of 100"><i style="width:' + v + '%"></i></span><span class="cv">' + v + "</span><small>" + esc(note) + "</small></li>"; }
   function connHtml(p) {
-    var sc = p.sc, tieNote = sc.tieType === "from circle" ? "read from their first circle; set a tie below" : sc.tieType === "unknown" ? "no tie type yet" : "a " + sc.tieType + " tie";
+    var sc = p.sc, tieNote = "their circle and " + (/not set/.test(sc.tieType) ? "a steady tie (not set yet; set it below)" : "a " + sc.tieType + " tie");
     var toneNote = sc.mentions90 ? sc.toneWord + " · " + sc.pos + " positive, " + sc.neu + " neutral, " + sc.neg + " strained in 90 days" : "no recent mentions, so neutral";
     var conNote = sc.daysSince == null ? "no contact or mention on record" : "last " + C.ago(sc.daysSince);
     return '<div class="conn"><div class="pp-label">Connection</div><div class="ch"><b>' + esc(BANDS[p.band]) + "</b>" + (p.pinned ? '<span class="pinned">pinned by you</span>' : "") + (p.arrow ? '<span class="arwt">' + (p.arrow === "in" ? "↑ moved in" : "↓ drifted out") + "</span>" : "") + '<span class="cs">' + p.score + "<small>/100</small></span></div>" +

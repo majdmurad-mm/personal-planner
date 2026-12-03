@@ -5,9 +5,9 @@
    THE FORMULA (also written down in DECISIONS.md, "People redesign")
    score (0–100) = 0.50 × tie + 0.25 × tone + 0.25 × contact
 
-   tie (0–100), the kind of bond, from the person's quality (set by voice or on their panel):
-       strong 95 · steady (ok) 70 · faint (weak) 42 · strained 22 · conflict 8.
-       No quality yet: from the circle they were first placed in (1 → 90, 2 → 72, 3 → 55, 4 → 38, 5 → 25); neither: 45.
+   tie (0–100), the kind and depth of the bond: 60 % the circle the owner placed them in (1 → 100, 2 → 75, 3 → 50,
+       4 → 28, 5 → 15) and 40 % their tie type (strong 95 · steady 70 · faint 42 · strained 22 · conflict 8; steady
+       when not set). Never placed in a circle: counted as Wider (28), so nobody starts close without a reason.
    tone (0–100), how things sound lately, from every mention: notes and day summaries that name or link the person,
        and the situation notes on their panel (those count 1.5×). Each mention is positive (+1), neutral (0) or
        strained (−1): words in the sentences that name the person, else the note's own mood tags (±0.5).
@@ -16,9 +16,11 @@
    contact (0–100), recency and frequency: the last contact or mention, whichever is later.
        recency = 100 × e^(−days / τ), τ = 2 × their rhythm (at least 14 days) or 60 days without one;
        frequency = 100 × min(1, distinct days with a mention or contact in the last 90 days / 8).
-       contact = 0.7 × recency + 0.3 × frequency. Never any contact or mention on record: 50 (unknown, not distant).
+       contact = 0.7 × recency + 0.3 × frequency. Never any contact or mention on record: 30 (unknown leans quiet).
 
-   BANDS: inner ≥ 70 · close ≥ 55 · good ≥ 40 · wider below 40.
+   BANDS: inner ≥ 66 · close ≥ 53 · good ≥ 45 · wider below 45. With no signals at all, everyone lands in the band of
+   their circle (circle 1 → 69, 2 → 56, 3 → 49, 4 → 42, 5 → 38, all 3+ points clear of a line); notes and contact
+   then move them from there.
    MOVEMENT (settle): a pin always wins. Otherwise a person moves at most one band at a time and only when the score
    is 3 points past the line (no flicker). Inward moves happen at once; outward moves wait until they have been in
    their band for 21 days, so someone who is not mentioned drifts out slowly, a band at a time, never suddenly.
@@ -29,11 +31,11 @@
   S.VERSION = 1;
   S.W = { tie: 0.5, tone: 0.25, contact: 0.25 };
   S.BANDS = [null, { n: 1, key: "inner", name: "Inner" }, { n: 2, key: "close", name: "Close" }, { n: 3, key: "good", name: "Good" }, { n: 4, key: "wider", name: "Wider" }];
-  S.CUT = { 1: 70, 2: 55, 3: 40 };          // lowest score for bands 1, 2, 3 (below 40 is band 4)
+  S.CUT = { 1: 66, 2: 53, 3: 45 };          // lowest score for bands 1, 2, 3 (below 45 is band 4)
   S.MARGIN = 3; S.OUT_WAIT = 21; S.ARROW_DAYS = 30; S.HALF = 45;
   S.TIE = { strong: 95, ok: 70, weak: 42, strained: 22, conflict: 8 };
   S.TIE_NAME = { strong: "strong", ok: "steady", weak: "faint", strained: "strained", conflict: "conflict" };
-  S.CIRCLE_TIE = { 1: 90, 2: 72, 3: 55, 4: 38, 5: 25 };
+  S.CIRCLE_TIE = { 1: 100, 2: 75, 3: 50, 4: 28, 5: 15 }; S.UNKNOWN_CONTACT = 30;
   S.QUIET = { 1: 30, 2: 60 };               // days without a mention before an inner / close person needs attention
 
   var POS = ("great good lovely love loved loving happy glad grateful thankful thanks fun laughed laugh enjoyed enjoy nice warm kind " +
@@ -117,8 +119,9 @@
   /* One person's score on a given day. p: people row (snake_case or the page's camelCase). ms: their mentions. */
   S.compute = function (p, ms, today) {
     ms = (ms || []).filter(function (m) { return m.date && m.date <= today; });
-    var q = p.quality, circle = p.circle, tieV = S.TIE[q] != null ? S.TIE[q] : S.CIRCLE_TIE[circle] != null ? S.CIRCLE_TIE[circle] : 45;
-    var tieType = S.TIE_NAME[q] || (S.CIRCLE_TIE[circle] != null ? "from circle" : "unknown");
+    var q = p.quality, circle = p.circle, qv = S.TIE[q] != null ? S.TIE[q] : S.TIE.ok, cv = S.CIRCLE_TIE[circle] != null ? S.CIRCLE_TIE[circle] : S.CIRCLE_TIE[4];
+    var tieV = Math.round(0.6 * cv + 0.4 * qv);
+    var tieType = S.TIE_NAME[q] || "steady (not set)";
     var sw = 0, st = 0, pos = 0, neu = 0, neg = 0;
     ms.forEach(function (m) { var w = m.w * Math.exp(-days(m.date, today) / S.HALF); sw += w; st += w * m.tone; if (days(m.date, today) <= 90) { if (m.tone > 0) pos++; else if (m.tone < 0) neg++; else neu++; } });
     var tone = sw ? clamp(50 + 50 * (st / sw) * Math.min(1, sw / 1.2)) : 50;
@@ -126,7 +129,7 @@
     var last = lc && (!lm || lc > lm) ? lc : lm, rhythm = p.rhythm_days || p.rhythmDays || null, tau = rhythm ? Math.max(14, rhythm * 2) : 60;
     var dset = {}; ms.forEach(function (m) { if (days(m.date, today) <= 90) dset[m.date] = 1; }); if (lc && lc <= today && days(lc, today) <= 90) dset[lc] = 1;
     var nDays = Object.keys(dset).length, since = last && last <= today ? days(last, today) : null;
-    var contact = since == null ? 50 : clamp(0.7 * 100 * Math.exp(-since / tau) + 0.3 * 100 * Math.min(1, nDays / 8));
+    var contact = since == null ? S.UNKNOWN_CONTACT : clamp(0.7 * 100 * Math.exp(-since / tau) + 0.3 * 100 * Math.min(1, nDays / 8));
     var score = clamp(S.W.tie * tieV + S.W.tone * tone + S.W.contact * contact);
     return { score: score, band: S.bandOf(score), parts: { tie: tieV, tone: tone, contact: contact },
       tieType: tieType, toneWord: S.toneWord(tone), mentions90: pos + neu + neg, pos: pos, neu: neu, neg: neg,
@@ -163,7 +166,7 @@
     var b = p.band_pin || p.bandPin || p.band || r.band, bits = [];
     bits.push("tone " + r.toneWord + (r.mentions90 ? " from " + r.mentions90 + " mention" + (r.mentions90 > 1 ? "s" : "") + " in 90 days" : " (no recent mentions)"));
     bits.push(r.daysSince == null ? "no contact on record" : r.daysSince === 0 ? "in touch today" : "last in touch or mentioned " + r.daysSince + " day" + (r.daysSince > 1 ? "s" : "") + " ago");
-    bits.push(r.tieType === "from circle" ? "a tie read from their circle" : r.tieType === "unknown" ? "no tie type set" : "a " + r.tieType + " tie");
+    bits.push(/not set/.test(r.tieType) ? "no tie type set" : "a " + r.tieType + " tie");
     var head = (p.band_pin || p.bandPin) ? "Pinned to " + S.bandName(b) + " by you (the score alone says " + S.bandName(r.band) + ", " + r.score + ")" : "In " + S.bandName(b) + " with a score of " + r.score;
     return head + ": " + bits.join(", ") + ".";
   };

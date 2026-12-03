@@ -128,3 +128,4 @@ rolled-back transaction first (after the rollback: 0 new columns left).
 | 20261210009000_people_backup | 2026-12-03 | Supabase SQL editor (people, situations, links copied to backup_20261210) |
 | 20261210009100_people_connection | 2026-12-03 | same run (108 people start in a band from their circle, 33 without one) |
 | 20261210009200_people_photos_bucket | 2026-12-03 | same run (private bucket people-photos, per-user folder policy) |
+| 20261210009300_people_bands_reset | 2026-12-03 | Supabase SQL editor, run twice while the formula was settled (counts after: 108 with a starting band, 33 without, 0 live history) |

@@ -20300,7 +20300,7 @@
   }
   /* People page (constellation and list). Same pattern as Health: loaded on first open, in order, and
      versioned against the service worker's cache-first rule: bump PEOPLE_VER with each release of people/*. */
-  var PEOPLE_VER = "10", peopleLoading = null, peopleNotesMemo = null;
+  var PEOPLE_VER = "13", peopleLoading = null, peopleNotesMemo = null;
   // The 3D graph is parked: it only shows after localStorage.setItem("pp_people_3d", "1").
   function people3dEnabled(){ try{ return localStorage.getItem("pp_people_3d") === "1"; } catch(e){ return false; } }
   function peopleLoadScripts(){
@@ -21630,7 +21630,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "9", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "10", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -21660,6 +21660,15 @@
       var st = finAcc.state || await finAccFetch();
       if(!st || !st.accounts || !st.accounts.length) return window.PPPillars.moneyStat({});
       return window.PPPillars.moneyStat(window.PPFin.stat(window.PPFin.model(st, todayStr())));
+    },
+    /* People: how the close circle (inner and close bands) feels, from the shared connection score (_shared/people.js) */
+    get_people_stat: async function(){
+      if(!window.PPPeopleScore) await new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = "supabase/functions/_shared/people.js?v=" + PEOPLE_VER; el.onload = resolve; el.onerror = reject; document.head.appendChild(el); });
+      if(!window.PPPillars) await homeLoadScripts();
+      var r = await sb.from("person_situations").select("person_id,noted_on,text,mood,archived_at").is("archived_at", null).limit(5000);
+      if(r.error) throw r.error;
+      var people = state.people.map(function(p){ return { id:p.id, name:p.name, quality:p.quality, circle:p.circle, last_contact_at:p.lastContactAt, rhythm_days:p.rhythmDays, band:p.band, band_pin:p.bandPin, in_memory:p.inMemory, archived_at:p.archivedAt }; });
+      return window.PPPillars.peopleStat(window.PPPeopleScore.stat(people, peopleNotesRaw(), r.data || [], todayStr()));
     },
     get_time_stat: async function(){
       await timeLoadScripts();
