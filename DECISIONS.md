@@ -337,3 +337,25 @@ ring, recovering a half-filled dot (new, so recovering notes are told apart from
 check. Used in the notes list, the legend, the header's sick status, and the Medical conditions list.
 
 **The 3D body is the exception:** no tile, frame or raised panel; only its floor shadow anchors it (change 4).
+
+## Checks (Health improvements)
+
+Invented data on the test pages (screenshots hold no real health data), plus the real page in the owner's browser.
+
+- **Sizes and themes:** the Body page fits without scrolling at 1,570 × 585, 1,440 × 900, 1,280 × 720 and
+  1,920 × 1,080, light and dark; the phone layout stacks (strip, body, cards 2 × 2, notes).
+- **Keyboard only:** the door cards, routes, Back, the 3D controls and the opacity slider all work.
+- **Turning:** starts 30° above at 45°; one turn in about 44 s on the owner's computer (4.1° every half second,
+  frames 8.5 ms); a drag or click pauses it and it resumes after 5 s; [ Front ] holds and [ Reset ] resumes; still
+  with reduced motion; stops while the tab is hidden (a hidden browser window correctly showed no turning).
+- **No box:** 214 pixels around the body equal the page background exactly in light (rgb 241, 238, 231) and dark
+  (rgb 22, 25, 29); the stage and canvas have a transparent background and no border, radius or shadow.
+- **Load gradient:** muscles carry the green → yellow → red scale; the legend shows the bar and the steps.
+- **No gradients, glass or blur** on any Health page except the load legend bar (it shows the scale itself); the
+  glows are soft shadows, not blur.
+- **Errors:** none on any Health page, at any size, in either theme; none in the real planner.
+- **Nothing lost** and **connector**: the earlier checks (every old item still on its page) and the Health connector
+  tests still pass.
+
+**Found and fixed while checking:** the drawing loop could queue two frames per frame during a turn and crash the tab
+(change 2); a filled card in dark mode would have shown a dark icon (change 1, new fill green).
