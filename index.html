@@ -20,8 +20,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="shared/areas.css?v=3">
+<link id="ppuiFonts" rel="stylesheet" href="shared/ui/fonts.css?v=2">
+<link rel="stylesheet" href="shared/ui/tokens.css?v=2">
 <script src="shared/areas.js?v=3"></script>
-<script src="shared/nav.js?v=1" defer></script>
+<script src="shared/nav.js?v=2" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script>
   // Applied synchronously, before first paint, so a saved dark-mode preference doesn't flash light
@@ -2279,7 +2281,7 @@
   /* Milestones everywhere else: the diamond prefix is added in JS (◆), this just tints Gantt bars. */
   .gantt-bar.gantt-milestone{ border-style:double; border-width:3px; font-weight:600; }
 </style>
-<link rel="stylesheet" href="shared/nav.css?v=3">
+<link rel="stylesheet" href="shared/nav.css?v=4">
 </head>
 <body>
 
@@ -2311,7 +2313,7 @@
 <div id="appRoot" hidden>
 <div class="app">
   <button class="sidebar-toggle-btn" id="sidebarToggleBtn" type="button" aria-label="Toggle menu" title="Toggle menu">☰</button>
-  <aside class="term nv" aria-label="Main navigation">
+  <aside class="term nv ppui" aria-label="Main navigation">
     <div class="term-body">
       <span class="brand-sub" id="todayLabel" hidden></span>
       <header class="nv-mast">
@@ -20278,7 +20280,7 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "28", healthLoading = null;
+  var HEALTH_VER = "29", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
     var files = ["../shared/ui/ppui", "body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "strip", "bodypage", "subpages", "health"];
@@ -20491,7 +20493,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "13", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "14", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -21492,7 +21494,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "6", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "8", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
@@ -21623,7 +21625,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "4", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "9", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -21789,7 +21791,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "7", workLoading = null, workHandle = null;
+  var WORK_VER = "9", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap) return Promise.resolve();
     if(workLoading) return workLoading;

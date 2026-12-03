@@ -79,6 +79,8 @@
 
   function wire() {
     var nav = $("#sideNav"); if (!nav) return;
+    // depth pass: each page link and the active pill glow in the link's own colour (shared/ui/tokens.css)
+    [].forEach.call(nav.querySelectorAll(".side-link"), function (l) { l.classList.add("pp-glowc"); }); var ink = $("#nvInk"); if (ink) ink.classList.add("pp-glowc");
     mast(); avatar(); placeInk();
     new MutationObserver(function () { requestAnimationFrame(placeInk); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ["class"] });
     var em = $("#userEmailLabel"); if (em) new MutationObserver(avatar).observe(em, { childList: true, characterData: true, subtree: true });

@@ -28,11 +28,13 @@
   /* hide amounts: one setting on this device, shared with Money ([ hide € ]). Not set yet = hidden here, as before; a click
      on the blurred value shows it for this visit. */
   function hideOn() { try { return localStorage.getItem("pp_hide_amounts") !== "0"; } catch (e) { return true; } }
+  /* the shared depth tokens (shared/ui/tokens.css), found next to this page's own stylesheet */
+  function uiTokens(o) { var c = (o && o.css) || "home/home.css", q = c.indexOf("?") >= 0 ? c.slice(c.indexOf("?")) : ""; return c.replace(/home\/home\.css.*$/, "shared/ui/tokens.css") + q; }
   H.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light";
     var S = { stats: {}, pending: {}, things: null, unblur: false, today: o.today || "" };
-    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + esc(o.css || "home/home.css") + '"><div class="hm" data-theme="' + theme + '"></div>';
+    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + esc(uiTokens(o)) + '"><link rel="stylesheet" href="' + esc(o.css || "home/home.css") + '"><div class="hm ppui" data-theme="' + theme + '"></div>';
     var hm = root.querySelector(".hm"), pillars = (o.pillars || []).slice().sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
     var call = function (name) { var a = [].slice.call(arguments, 1); return Promise.resolve(o[name] ? o[name].apply(null, a) : null); };
 
@@ -48,7 +50,7 @@
       var label = s && s.label ? s.label : (loading ? "reading…" : "");
       var foot = coming ? '<span class="tag">coming</span>' : noData ? '<span class="tr none">no data yet</span>' : trend(s);
       var asOf = s && s.as_of ? '<time datetime="' + esc(s.as_of) + '">' + (s.as_of === S.today ? "today" : "from " + dm(s.as_of)) + "</time>" : "";
-      return '<button class="tile' + (coming ? " coming" : "") + '" data-pillar="' + esc(p.key) + '" style="' + tok(p.colour_token || "none") + '" aria-label="' + esc(p.name + ": " + (coming ? "coming" : (blur ? "hidden, tap to show" : value) + " " + label) + (s && s.as_of ? ", data from " + s.as_of : "")) + '">' +
+      return '<button class="tile pp-glowc' + (coming ? " coming" : "") + '" data-pillar="' + esc(p.key) + '" style="' + tok(p.colour_token || "none") + '" aria-label="' + esc(p.name + ": " + (coming ? "coming" : (blur ? "hidden, tap to show" : value) + " " + label) + (s && s.as_of ? ", data from " + s.as_of : "")) + '">' +
         '<span class="th"><i class="ic">' + (ICON[p.icon] || ICON.spark) + "</i><b>" + esc(p.name) + "</b></span>" +
         '<span class="v' + (blur ? " blur" : "") + '"' + (blur ? ' data-blur="1"' : "") + ">" + esc(value) + "</span>" +
         '<span class="lab">' + esc(label) + "</span>" +
@@ -94,7 +96,7 @@
   G.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light", model = o.model;
-    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + esc(o.css || "home/home.css") + '"><div class="hm pg" data-theme="' + theme + '"></div>';
+    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + esc(uiTokens(o)) + '"><link rel="stylesheet" href="' + esc(o.css || "home/home.css") + '"><div class="hm pg ppui" data-theme="' + theme + '"></div>';
     var hm = root.querySelector(".hm");
     function draw() {
       var m = typeof model === "function" ? model() : model; hm.dataset.theme = theme;

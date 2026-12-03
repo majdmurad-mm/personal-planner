@@ -63,3 +63,39 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 @container hm (max-width:460px){.tiles{gap:8px}.tile{padding:12px;min-height:150px}.tile .v{font-size:27px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @container hm (max-width:640px){.pg .statbox{justify-items:start;text-align:left}.pg .top{align-items:flex-start}}
+
+/* ===== Depth pass: Home and the plain pages in the shared look (shared/ui/tokens.css): raised tiles with glowing
+   pillar icons, engraved frames, mono display headings. "Coming" tiles stay flat and dashed. ===== */
+.hm.ppui{--bg:var(--surface-0);--card:var(--surface-1);--inset:var(--surface-well);--text:var(--ui-ink);--muted:var(--ui-muted);--line:var(--frame-line);--track:var(--frame-line);
+  --serif:var(--ui-display);--sans:var(--ui-sans);--r:var(--ui-radius);background:var(--surface-0);color:var(--ui-ink);font-family:var(--ui-sans)}
+.hm.ppui :focus-visible{outline:none;box-shadow:var(--ui-focus);border-radius:var(--ui-radius)}
+.hm.ppui h1{font:400 26px/1.1 var(--ui-display);text-transform:uppercase;letter-spacing:.04em}
+.hm.ppui h2{font:400 17px/1.25 var(--ui-display);text-transform:uppercase;letter-spacing:.03em}
+.hm.ppui .eyebrow,.hm.ppui .lab2{font:500 12px/1.3 var(--ui-mono);letter-spacing:var(--ui-track)}
+.hm.ppui .btn{border:1px solid var(--frame-line);border-radius:var(--ui-radius);background:var(--surface-1) var(--sheen);box-shadow:var(--elev-1);font:500 12.5px/1 var(--ui-mono);text-transform:uppercase;letter-spacing:.04em;transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.hm.ppui .btn:hover{box-shadow:var(--elev-2),var(--glow-soft);transform:translateY(-1px)}
+.hm.ppui .btn:active{box-shadow:var(--inset);transform:none}
+/* an engraved frame around each section, raised rows inside */
+.hm.ppui .card{background:transparent;border:1px solid var(--frame-line);box-shadow:var(--frame)}
+.hm.ppui .tile{background:var(--surface-1) var(--sheen);border:1px solid var(--frame-line);box-shadow:var(--elev-1);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease,border-color var(--depth-ms) ease}
+.hm.ppui .tile:hover,.hm.ppui .tile:focus-visible{border-color:color-mix(in srgb,var(--glow-c) 55%,var(--frame-line));box-shadow:var(--elev-2),var(--glow);transform:translateY(-1px)}
+.hm.ppui .tile:active{box-shadow:var(--inset);transform:none}
+.hm.ppui .tile .th b{font:600 12px/1 var(--ui-mono);letter-spacing:var(--ui-track)}
+.hm.ppui .tile .ic{background:var(--surface-2) var(--sheen);border:1px solid var(--frame-line);border-radius:var(--ui-radius);box-shadow:var(--elev-list);color:var(--c)}
+.hm.ppui .tile .ic svg{filter:var(--icon-glow)}
+.hm.ppui .tile:hover .ic svg{filter:var(--icon-glow-strong)}
+.hm.ppui .tile .v{font:400 clamp(26px,4cqw,34px)/1.15 var(--ui-mono)}
+.hm.ppui .tile.coming,.hm.ppui .tile.coming:hover{background:transparent;border-style:dashed;box-shadow:none;transform:none}
+.hm.ppui .tile.coming .ic{background:transparent;box-shadow:none;border-style:dashed}
+.hm.ppui .tile.coming .ic svg{filter:none}
+.hm.ppui .tag{font:600 12px/1.4 var(--ui-mono);border-radius:2px}
+.hm.ppui .today .main{border:1px solid var(--frame-line);background:var(--surface-1) var(--sheen);border-radius:var(--ui-radius);box-shadow:var(--elev-1)}
+.hm.ppui .next{gap:6px}
+.hm.ppui .next button,.hm.ppui .list button,.hm.ppui .list .row{padding:8px 10px;border:1px solid var(--frame-line);border-radius:var(--ui-radius);background:var(--surface-1) var(--sheen);box-shadow:var(--elev-list);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.hm.ppui .list{gap:6px}
+.hm.ppui .next button:hover,.hm.ppui .list button:hover{box-shadow:var(--elev-1),var(--glow-soft);transform:translateY(-1px)}
+.hm.ppui .next .dot{box-shadow:0 0 6px color-mix(in srgb,var(--c) var(--glow-a2),transparent)}
+.hm.ppui .soon{border-style:dashed;box-shadow:none}
+.hm.ppui .soonlist li{border-radius:var(--ui-radius);background:var(--surface-1) var(--sheen);border:1px solid var(--frame-line);box-shadow:var(--elev-list)}
+.hm.ppui.pg .statbox .v{font:400 32px/1.1 var(--ui-mono)}
+@media (prefers-reduced-motion:reduce){.hm.ppui .tile:hover,.hm.ppui .btn:hover,.hm.ppui .next button:hover,.hm.ppui .list button:hover{transform:none}}

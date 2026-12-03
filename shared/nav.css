@@ -172,3 +172,38 @@ html[data-theme="dark"] .nv #themeToggleBtn .moon{ display:none; } html[data-the
   html[data-sidebar-collapsed] .nv .nv-data.closed > .side-link{ display:flex; }
   html[data-sidebar-collapsed] .nv .nv-group.nv-rule{ margin:10px 0; width:28px; }
 }
+
+/* ===== Depth pass: the sidebar in the shared look (shared/ui/tokens.css; the aside carries class "ppui").
+   An engraved panel on the solid ground; the active page is a raised, lit pill with its pillar's glow; icons are small
+   raised tiles with glowing outline icons; the date is in the mono display face. ===== */
+.term.nv.ppui{ --nv-bg:var(--surface-0); --nv-card:var(--surface-2); --nv-line:var(--frame-line); --nv-disp:var(--ui-display); --nv-shadow:var(--elev-1);
+  background:var(--surface-0); border-right:1px solid var(--frame-line); box-shadow:inset -1px 0 0 var(--hi), inset -8px 0 14px -10px rgba(var(--sh-key),.22); }
+html[data-theme="dark"] .term.nv.ppui{ color-scheme:dark; }
+.nv.ppui :focus-visible{ outline:none; box-shadow:var(--ui-focus); border-radius:var(--ui-radius); }
+.nv.ppui .nv-date{ font:400 22px/1.1 var(--ui-display); letter-spacing:.02em; text-transform:uppercase; margin:10px 0 14px; }
+.nv.ppui .nv-eye{ font:500 10.5px/1.3 var(--ui-mono); }
+.nv.ppui .nv-mini, .nv.ppui .nv-av{ font-family:var(--ui-display); }
+.nv.ppui .nv-day{ background:var(--surface-well); box-shadow:var(--inset); }
+.nv.ppui .nv-day .nv-now{ box-shadow:0 0 0 2px var(--surface-0), 0 0 8px rgba(var(--sh-key),.3); }
+.nv.ppui .side-link{ border-radius:calc(var(--ui-radius) + 2px); transition:color var(--depth-ms) ease; }
+.nv.ppui .side-link:hover{ background:transparent; }
+.nv.ppui .side-link .nv-ic{ border-radius:var(--ui-radius); background:var(--surface-1) var(--sheen); border:1px solid var(--frame-line); box-shadow:var(--elev-list); color:var(--ci,var(--nv-ink)); transition:box-shadow var(--depth-ms) ease, transform var(--depth-ms) ease; }
+.nv.ppui #navHome .nv-ic{ color:var(--nv-ink); }
+.nv.ppui .side-link .nv-ic svg{ filter:var(--icon-glow); }
+.nv.ppui .side-link:hover .nv-ic{ transform:translateY(-1px); box-shadow:var(--elev-1), var(--glow-soft); }
+.nv.ppui .side-link:hover .nv-ic svg, .nv.ppui .side-link.active .nv-ic svg{ filter:var(--icon-glow-strong); }
+.nv.ppui .side-link:active .nv-ic{ box-shadow:var(--inset); transform:none; }
+.nv.ppui .side-link.active .nv-ic{ box-shadow:var(--elev-list), var(--glow-soft); }
+.nv.ppui .nv-data .side-link .nv-ic{ background:var(--surface-1) var(--sheen); box-shadow:var(--elev-list); }
+/* the active pill */
+.nv.ppui .nv-ink{ border-radius:calc(var(--ui-radius) + 2px); background:var(--surface-2) var(--sheen); border:1px solid var(--frame-line); box-shadow:var(--elev-1), var(--glow); }
+.nv.ppui #sideNav:has(#navHome.active) .nv-ink{ box-shadow:var(--elev-1); }
+.nv.ppui .nv-ink::after{ box-shadow:0 0 8px color-mix(in srgb, var(--glow-c) var(--glow-a1), transparent); }
+.nv.ppui .nv-pulse{ border-radius:var(--ui-radius); border:1px solid var(--frame-line); box-shadow:var(--frame); }
+.nv.ppui .nv-pulse:hover{ background:transparent; box-shadow:var(--frame), var(--glow-soft); }
+.nv.ppui .nv-bars i{ box-shadow:inset 0 1px 0 rgba(255,255,255,.3); }
+.nv.ppui .nv-btn, .sidebar-toggle-btn{ border-radius:var(--ui-radius); }
+.nv.ppui .nv-btn:hover{ background:var(--surface-1); box-shadow:var(--elev-1); }
+.nv.ppui .nv-btn:active{ box-shadow:var(--inset); }
+.nv.ppui .side-link-badge{ box-shadow:var(--elev-list); }
+@media (prefers-reduced-motion:reduce){ .nv.ppui .side-link:hover .nv-ic{ transform:none; } }

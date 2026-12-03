@@ -143,7 +143,7 @@
 }
 /* glow recipes: worked out where the colour is known (the page, or an element with its own colour) */
 .ppui{--glow-c:var(--ui-accent)}
-.ppui .pp-glowc{--glow-c:var(--g,var(--c,var(--ui-accent)))}
+.ppui .pp-glowc{--glow-c:var(--g,var(--c,var(--ci,var(--ui-accent))))}
 .ppui,.ppui .pp-glowc{
   --glow:0 0 0 1px color-mix(in srgb,var(--glow-c) var(--glow-a1),transparent),0 0 14px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent),0 0 28px color-mix(in srgb,var(--glow-c) var(--glow-a3),transparent);
   --glow-soft:0 0 0 1px color-mix(in srgb,var(--glow-c) var(--glow-a2),transparent),0 0 12px color-mix(in srgb,var(--glow-c) var(--glow-a3),transparent);
