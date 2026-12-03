@@ -491,3 +491,143 @@ account filed under "other" shows no "Other" prefix.
 `moneyactions.js` (step 1) and the connector tests (money4, money5, money7, fintool) pass too. The real page was also
 checked in Chrome with amounts hidden: main light and dark, a hovered card, and each sub-page. 0 amounts showed as
 plain text.
+
+# Decisions: Time redesign (Life metro map, Year Time Matrix, Week cards)
+
+No health values, amounts, names or places in this file: counts only.
+
+## Step 1: data fixes
+
+- **"Not set" means not counted.** Until now the work hours were stored as an assumption (`work_source = default`,
+  Mon–Fri 9–18). Now only hours you gave (`set`) count. Until then, free hours leave work out and every view says
+  "assumed", with a "Set your work hours" button. The work block isn't drawn and no work hours are invented.
+  *Other option:* keep subtracting 9–18 and call it assumed. Rejected, because that invents your hours.
+- **The work block counts in the past only from a start day.** I added a new optional setting, "Work counts from"
+  (`work_since`), through a migration with a backup and a rollback, applied live (1 settings row backed up).
+  - Left empty, it starts at the beginning of your ongoing work chapter on the timeline.
+  - Without such a chapter, it starts on the day the hours were set.
+  - *Other option:* count it back to 1991. Rejected, because that invents work.
+- **Work hours = the block, plus logged work beyond it.** A done work task inside the block hours, or with no time on a
+  block day, is already covered by the block and isn't counted twice. Work tasks outside the block (evenings,
+  weekends) are added on top. "Where the hours went", free hours and the Year matrix all use this.
+- **Pillars, not areas.** Every item is read by its own `pillar` first, then by the old area text:
+  - Career → Work
+  - Maintenance → Time (admin)
+  - Relationships → People
+  - Growth → Skills (items moved to Spirit already carry their own pillar)
+  - Health → Health
+  - Finance → Money
+  - Sol → Spirit
+  - Anything else shows "No pillar".
+- **Done-at:** a done task without a finish time counts on its planned date, and its hover says "date assumed".
+- **"My week" by voice:** the connector's `settings` (`set`, `planner`) now takes the sleep window and `work_since`,
+  and marks the hours as set. The Settings page has a "My week" section that opens the form on the Time page.
+- **Chapters and milestones by voice:** `chapter` and `milestone` now do add, edit, archive and **confirm** (one, or
+  `all: true` for every proposed one). **Note:** the connector only deploys from master, so the new voice options work
+  once v2 is merged.
+
+## Step 2: Life, the metro map
+
+- **Lanes, top to bottom:** Places, Study and work, People, Health, Projects.
+  - Places is in Time orange (where your time was lived).
+  - Study is Skills purple and work is Work orange.
+  - People is blue, Health is green, and Projects take their project's pillar colour.
+- **Lines:** each lane is a thin rail from birth to today, dashed into the future.
+  - A chapter runs on it as a thick line.
+  - A chapter that runs alongside another branches off at 45° and merges back.
+  - Chapters that only touch stay on one line.
+- **Stations:** three sizes by kind of milestone. Big = education, work, move, with a concentric burst. Medium =
+  travel, health, personal, deadlines. Small = the rest.
+- **Labels:** only big stations get a label, on a leader line in up to 3 rows above (upper lanes) or 2 rows below. A
+  label that can't find a free row isn't drawn at that zoom; it shows on hover or focus. Lane names sit in a gutter
+  at the left. Chapter names show on their line only when the whole name fits and no station is under it. A test
+  checks 10 zoom levels for clipped or overlapping labels.
+- **Chapter bands:** the place chapters on the main Places lane are the faint bands. Their name shows at the top only
+  when it fits whole.
+- **Density:** small ticks along each lane:
+  - workouts on Health;
+  - work and learning tasks on Study;
+  - other tasks on Projects;
+  - contacts and people events on People;
+  - notes and day summaries on Places.
+  Zoomed out, they bundle to one mark per month, sized by count.
+- **The compressed scale** gives each year a width of 0.3 + 3.2 × log10(1 + how much data the year has). An empty year
+  is 0.3 wide; a busy one is 6–9 times that. The future gets half the width of the busiest recent year. [ Even scale ]
+  switches back, and the choice is remembered on this device. The scale line always says which one is on.
+- **Moving around:**
+  - drag, wheel, pinch or [ − ] [ + ];
+  - ← → + − Home End on the map;
+  - every station and chapter is also a real button after the map, so Tab reaches them and focus shows its tooltip.
+- **Clicking:** a station zooms to a month around its day and opens a small panel ("Open 1 Feb"). A chapter opens its
+  panel. Once days are wide enough, a strip of day cells appears and a click opens the Day page.
+- **Editing is by voice:** the panels are read-only and end with "tell Claude …". The "24 proposed" counter opens a
+  read-only list. The page reads its data again every 30 s while open, and when you come back to the tab, so a
+  voice edit shows without a reload.
+
+## Step 3: Year, the Time Matrix
+
+- **Layout:** 12 rows of up to 31 day rectangles, with a [ ‹ 2026 › ] switch.
+- **All:** each day's strips are its pillar hours. A strip's width is its share of the day, and the strip height is
+  how full the day was (12 hours fills the rectangle).
+- **Pillar layers:** the day takes that pillar's colour, its strength is the score, red is bad, and hatched means no
+  data.
+- **Mood and Energy** are two more views on the same grid. Mood uses the Spirit colour and Energy the Health colour.
+- **Day scores** live in one place: `PPTime.SCORE` in `supabase/functions/_shared/time.js`. Each returns 0–1, bad,
+  or no data. 0.6 and up shows as full colour.
+  - **Health:** a sick or injured period, or a sleep score under 40, is red. Otherwise it's the average of sleep
+    score / 100 and training (0.6 plus training minutes / 150, up to 1; 0.2 without training). No data when there is
+    neither a sleep reading nor a workout.
+  - **Money:** received against spent. The colour runs from yellow to red by the spent share; the strength is
+    0.15 + 0.85 × money moved / a big day (the 90th percentile of daily totals). Before the first transaction: no
+    data. Today there are no transactions in 2026, so the layer is all hatched, which is honest.
+  - **People:** (contacts + people events) / 3 + people hours / 4 h. A day with none is quiet, never bad.
+  - **Work:** work hours / 8 h × 0.85 + 0.05 per work task done.
+  - **Time (admin):** admin hours / 1.5 h.
+  - **Skills:** learning hours / 2 h.
+  - **Spirit:** mood from notes' feelings and check-ins (never typed in). Under 35/100 is red.
+  - **Mood view:** Spirit's inputs plus sleep score and stress turned around (the Day page's mix).
+  - **Energy view:** the average of sleep score and Body Battery high. Under 35 is red.
+- **"No data" vs quiet:** for People, Work, Time and Skills, days before the first record are hatched and later days
+  without anything are quiet. Health, Spirit, Mood and Energy are hatched whenever that day has no reading.
+
+## Step 4: Week
+
+- **Header:** the range in big light numerals ("30 → 06"), with ‹ › and This week.
+- **Counters with rings:**
+  - work hours against the block (no target until set);
+  - training sessions against your weekly minimum;
+  - contacts against 3;
+  - spent against your average week (hidden until clicked, as on Present);
+  - learning against 3 h.
+  The rings for contacts and learning (3 and 3 h) are my choice. A counter filters the week.
+- **Cards:** filled when done, outlined when planned, coloured by pillar, showing time, title, project or goal, and
+  length. The work block is one card per work day, only once set.
+- **Below the week:** "Training weeks in a row" and "Most time this month" stay here.
+
+## Step 5: Present and Future
+
+- **Present:** a slim strip (energy, sleep, free left today, spent today), then the Command Center's Today, unchanged.
+  It keeps its own look; restyling it belongs to the Command Center. *Other option:* restyle it in place. Not done,
+  because it is shared with the Command Center page.
+- **Future:** the metro map from 8 months ago to the end, with events, deadlines and project due dates as stations.
+  Events with "trip" or "travel" in the title go on Places.
+- **Goals:** dated goals are bars from now to their due date with progress. Undated goals are chips with "N of M goals
+  have no due date".
+- **Load per week:** says "assumed" until the work hours are set.
+- **Where the hours went** (12 weeks, now by pillar) moved under the Year matrix.
+
+## Step 6: checks
+
+`_Memory/tests/tm6test.js` (made-up data), 35 checks passing:
+- every tab at 1280×720, 1570×585 and 390×844, light and dark, without sideways scroll or console errors;
+- Life edge to edge; labels clean at 10 zoom levels and both scales; the compressed scale widens busy years;
+- no editing box; the read-only proposed list; a voice edit appears without a reload;
+- keyboard only on Life, Year and Week tabs;
+- Year layers, red days, hatching, the Money gradient, every layer under 40 ms, keyboard and Enter opening a day;
+- Week cards, counters and filter, with and without the work block;
+- Future goals and load; the Present strip; saving My week;
+- reduced motion (no animated zoom); redraw speed.
+
+Also passing: `timelib.test.js` (63, now with work block and pillar checks), and the connector tests `time7.mjs` (now
+with confirm and My week), `pillars7`, `money7`, `fintool` and `body6`. The real page was checked in Chrome on your
+data: the Life map has 24 proposed items, and labels showed no overlap.

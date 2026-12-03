@@ -172,7 +172,7 @@
           cx.stroke(); cx.setLineDash([]);
           S.hits.push({ type: it.kind === "project" ? "project" : it.bad ? "health" : "chapter", it: it, x0: a, x1: b, y: yy, lane: ln });
           // its name on the line when it fits (never cut: only when the whole text fits inside the visible part)
-          var name = it.title || "", w = tw(name, 12, 500), va = Math.max(a, 4), vb = Math.min(b, W - 4);
+          var name = it.title || "", w = tw(name, 12, 500), va = Math.max(a, g0 + 4), vb = Math.min(b, W - 4);   // only inside the plot, never under the lane names
           var clash = S.stations.some(function (s2) { if (s2.lane !== ln || s2.sub !== it.sub) return false; var xs = X(s2.t); return xs > va + 2 && xs < va + w + 26; });
           if (!clash && ln.key !== "places" && vb - va > w + 24 && (it.sub || ln.n === 1)) { cx.fillStyle = S.col.paper; cx.fillRect(va + 10, yy - 7, w + 8, 14); text(name, va + 14, yy + 4, { size: 12, weight: 500, color: col }); }
         });

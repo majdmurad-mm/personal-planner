@@ -21492,7 +21492,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "5", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "6", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }

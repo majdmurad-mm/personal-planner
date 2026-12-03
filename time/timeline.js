@@ -1,3 +1,5 @@
+/* ARCHIVED (Time redesign, 2026-12-03): replaced by time/metro.js (Life map), time/matrix.js (Year) and time/week.js (Week).
+   No longer loaded by index.html; kept, not deleted. */
 /* The timeline: one continuous line of days, drawn on a canvas so it stays smooth from a whole life down to a week.
    What is drawn depends on how many pixels a day gets:
      life  (a day is under 0.6 px)  chapters as bands, milestones as pins, months as small bars of recorded hours
