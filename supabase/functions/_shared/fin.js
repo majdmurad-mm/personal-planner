@@ -180,10 +180,17 @@
     var n = Math.max(1, list.length - 1); Object.keys(catAvg).forEach(function (k) { catAvg[k] = r2(catAvg[k] / n); });
     return { months: list, toCheck: toCheck, internal: internal, average: { income: avg("income"), spend: avg("spend"), fixed: avg("fixed"), flexible: avg("flexible"), categories: catAvg } };
   };
-  /* recurring charges: the same counterparty charged in at least 2 of the last 4 months at a similar amount */
-  F.subscriptions = function (txs, today) {
-    var since = F.addMonths(day(today), -4), by = {};
-    (txs || []).forEach(function (t) { if (t.archived_at || num(t.amount) == null || +t.amount >= 0 || day(t.date) < since || t.internal) return; var k = norm(t.counterparty); if (!k) return; (by[k] = by[k] || []).push(t); });
+  /* subscriptions: the same counterparty charged in at least 2 of the last 4 months at a similar amount, in a fixed-cost
+     category (or not yet categorised). Rent, loan payments, transfers and savings are regular too, but not subscriptions. */
+  var NOT_SUB = /\b(rent|miete|kaltmiete|warmmiete|loan|kredit|darlehen|tilgung)\b/i;
+  F.subscriptions = function (txs, today, cats) {
+    var since = F.addMonths(day(today), -4), by = {}, idx = F.catIndex(cats);
+    (txs || []).forEach(function (t) {
+      if (t.archived_at || num(t.amount) == null || +t.amount >= 0 || day(t.date) < since || t.internal || (t.kind && t.kind !== "spending")) return;
+      var c = t.category ? idx[String(t.category).toLowerCase()] : null;
+      if (t.category && (!c || c.category_group !== "fixed" || NOT_SUB.test(t.category))) return;
+      var k = norm(t.counterparty); if (!k) return; (by[k] = by[k] || []).push(t);
+    });
     return Object.keys(by).map(function (k) {
       var l = by[k].slice().sort(function (a, b) { return day(a.date) < day(b.date) ? 1 : -1; }), months = {}; l.forEach(function (t) { months[day(t.date).slice(0, 7)] = 1; });
       var last = -l[0].amount, similar = l.filter(function (t) { return Math.abs(-t.amount - last) <= Math.max(1, last * 0.15); }).length;

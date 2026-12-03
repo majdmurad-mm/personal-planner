@@ -2327,7 +2327,7 @@
         <button class="side-link" data-section="day" data-tip="Day" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><circle cx="12" cy="14.5" r="1.6" fill="currentColor" stroke="none"/></svg></span><span class="nv-l">Day</span></button>
         <div class="nv-group">Life</div>
         <button class="side-link" data-section="health" data-tip="Health" type="button" style="--cs:var(--area-health-soft);--ci:var(--area-health-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/><path d="M7.5 12h2.2l1.3-2.2 2 4 1.2-1.8h2.3"/></svg></span><span class="nv-l">Health</span></button>
-        <button class="side-link" data-section="finance" data-tip="Finance" type="button" style="--cs:var(--area-task-soft);--ci:var(--area-task-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="10" cy="7.5" rx="5.5" ry="2.5"/><path d="M4.5 7.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4"/><path d="M8.5 16.4c.5 1.2 2.8 2.1 5.5 2.1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.7-2.1-4-2.4"/></svg></span><span class="nv-l">Finance</span></button>
+        <button class="side-link" data-section="finance" data-tip="Money" type="button" style="--cs:var(--area-task-soft);--ci:var(--area-task-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="10" cy="7.5" rx="5.5" ry="2.5"/><path d="M4.5 7.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4"/><path d="M8.5 16.4c.5 1.2 2.8 2.1 5.5 2.1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.7-2.1-4-2.4"/></svg></span><span class="nv-l">Money</span></button>
         <button class="side-link" data-section="people" data-tip="People" type="button" style="--cs:var(--area-people-soft);--ci:var(--area-people-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.2c2.3.1 4.2 1.9 4.8 4.3"/></svg></span><span class="nv-l">People</span></button>
         <button class="side-link" data-section="self" data-tip="Self" type="button" style="--cs:var(--area-sol-soft);--ci:var(--area-sol-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a4.25 4.25 0 0 1 0 8.5 4.25 4.25 0 0 0 0 8.5"/><circle cx="12" cy="7.75" r=".6" fill="currentColor"/><circle cx="12" cy="16.25" r=".6" fill="currentColor"/></svg></span><span class="nv-l">Self</span></button>
         <div class="nv-group">Sources</div>
@@ -20439,7 +20439,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "6", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "7", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -20482,31 +20482,42 @@
      banks and accounts and the snapshot dashboard is one click away as "Monthly history". */
   var finAcc = { state:null, handle:null, loading:null, mode:"accounts", pending:false, at:0 };   // state: null unknown | false no tables | data
   function finAccScripts(){
-    if(window.PPFinAccounts && window.PPFin) return Promise.resolve();
+    if(window.PPMoney && window.PPFin) return Promise.resolve();
     if(finAcc.loading) return finAcc.loading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    finAcc.loading = one("supabase/functions/_shared/fin.js?v=" + FINANCE_VER).then(function(){ return one("finance/accounts.js?v=" + FINANCE_VER); });
+    finAcc.loading = one("supabase/functions/_shared/fin.js?v=" + FINANCE_VER).then(function(){ return one("finance/money.js?v=" + FINANCE_VER); });
     finAcc.loading.catch(function(){ finAcc.loading = null; });
     return finAcc.loading;
   }
   async function finAccFetch(){
     var from = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
     var r = await Promise.all([
-      sb.from("fin_accounts").select("*").is("archived_at", null).order("position"), sb.from("fin_balances").select("account_id,as_of,balance,details").order("as_of"),
-      sb.from("fin_transactions").select("id,account_id,date,amount,counterparty,purpose,category,internal,archived_at").is("archived_at", null).gte("date", from).order("date", { ascending:false }).limit(5000),
-      sb.from("fin_rules").select("id,match,category,archived_at").is("archived_at", null), sb.from("fin_settings").select("cash_floor").maybeSingle()
+      sb.from("fin_accounts").select("*").is("archived_at", null).order("position"), sb.from("fin_balances").select("account_id,as_of,balance,details,source,import_id").order("as_of"),
+      sb.from("fin_transactions").select("id,account_id,date,amount,counterparty,purpose,category,kind,internal,archived_at").is("archived_at", null).gte("date", from).order("date", { ascending:false }).limit(5000),
+      sb.from("fin_rules").select("id,match,category,archived_at").is("archived_at", null), sb.from("fin_settings").select("cash_floor").maybeSingle(),
+      // V2 (supabase/migrations/20261202001100–001700); a missing table just gives an empty list
+      sb.from("fin_categories").select("id,name,category_group,fully_mine,position,archived_at").is("archived_at", null).order("position"),
+      sb.from("fin_imports").select("id,source,kind,bank,account_id,as_of,period_from,period_to,balances,rows_added,rows_skipped,rows_to_check,missing,created_at").order("created_at", { ascending:false }).limit(50),
+      sb.from("fin_loans").select("*"), sb.from("fin_holdings").select("account_id,as_of,name,isin,quantity,value,archived_at").is("archived_at", null).order("as_of"),
+      sb.from("fin_actions").select("id,title,status,rank,note,due,done_at,archived_at").is("archived_at", null), sb.from("fin_net_worth").select("as_of,assets,debts,net_worth,accounts_with_value,accounts").order("as_of")
     ]);
     if(r[0].error) return false;                                    // the tables are not there yet
-    return { accounts:r[0].data || [], balances:r[1].data || [], transactions:r[2].data || [], rules:r[3].data || [], settings:r[4].data || null };
+    var opt = function(x){ return x.error ? [] : (x.data || []); };
+    return { accounts:r[0].data || [], balances:r[1].error ? [] : r[1].data || [], transactions:opt(r[2]), rules:opt(r[3]), settings:r[4].data || null,
+      categories:opt(r[5]), imports:opt(r[6]), loans:opt(r[7]), holdings:opt(r[8]), actions:opt(r[9]), netWorth:opt(r[10]) };
   }
   async function finAccCategory(p){
     var ids = [p.id].concat(p.similarIds || []);
-    var u = await sb.from("fin_transactions").update({ category:p.category }).in("id", ids);
+    // the category's group decides what the transaction is (between my accounts, savings, loan payment); otherwise the sign does
+    var cat = ((finAcc.state && finAcc.state.categories) || []).filter(function(c){ return c.name.toLowerCase() === String(p.category).toLowerCase(); })[0], grp = cat ? cat.category_group : null;
+    var kind = grp === "internal" ? "internal" : grp === "investment" ? "investment" : grp === "loan" ? "loan_payment" : null;
+    var u = await sb.from("fin_transactions").update({ category:p.category, kind:kind, internal:kind === "internal" }).in("id", ids);
+    if(u.error && /kind/.test(u.error.message || "")) u = await sb.from("fin_transactions").update({ category:p.category }).in("id", ids);
     if(u.error) throw u.error;
     var rule = null;
     if(p.rule){ var ins = await sb.from("fin_rules").insert({ user_id:currentUser.id, match:String(p.rule).slice(0, 80), category:p.category }).select("id").single(); if(!ins.error) rule = ins.data.id; }
     pushUndo("file " + ids.length + (ids.length === 1 ? " transaction" : " transactions") + " under " + p.category, async function(){
-      await sb.from("fin_transactions").update({ category:null }).in("id", ids);
+      await sb.from("fin_transactions").update({ category:null, kind:null, internal:false }).in("id", ids);
       if(rule) await sb.from("fin_rules").update({ archived_at:new Date().toISOString() }).eq("id", rule);
       finAcc.state = await finAccFetch(); if(finAcc.handle && finAcc.state) finAcc.handle.update({ data:finAcc.state });
     });
@@ -20515,7 +20526,38 @@
   async function finAccSettings(p){
     var u = await sb.from("fin_settings").upsert({ user_id:currentUser.id, cash_floor:p.cashFloor, updated_at:new Date().toISOString() }, { onConflict:"user_id" });
     if(u.error) throw u.error;
-    for(var i = 0; i < (p.shares || []).length; i++){ var w = await sb.from("fin_accounts").update({ my_share:p.shares[i].share, updated_at:new Date().toISOString() }).eq("id", p.shares[i].id); if(w.error) throw w.error; }
+    for(var i = 0; i < (p.shares || []).length; i++){
+      var sh = p.shares[i], row = ((finAcc.state && finAcc.state.accounts) || []).filter(function(a){ return a.id === sh.id; })[0] || {};
+      var det = Object.assign({}, row.details || {}); if(sh.sharedWith !== undefined){ var nm = String(sh.sharedWith || "").trim().slice(0, 40); if(nm) det.sharedWith = nm; else delete det.sharedWith; }
+      var w = await sb.from("fin_accounts").update({ my_share:sh.share, details:det, updated_at:new Date().toISOString() }).eq("id", sh.id); if(w.error) throw w.error;
+    }
+    finAcc.state = await finAccFetch(); return finAcc.state;
+  }
+  /* Money V2: the action list, "fully mine" categories and category groups. Each is a small undoable save. */
+  async function finMoneyAction(p){
+    var before = ((finAcc.state && finAcc.state.actions) || []).filter(function(a){ return a.id === p.id; })[0];
+    var u = await sb.from("fin_actions").update({ status:p.status, done_at:p.status === "done" ? new Date().toISOString() : null, updated_at:new Date().toISOString() }).eq("id", p.id);
+    if(u.error) throw u.error;
+    if(before) pushUndo("mark “" + before.title + "” " + p.status, async function(){ await sb.from("fin_actions").update({ status:before.status, done_at:before.done_at || null }).eq("id", p.id); finAcc.state = await finAccFetch(); if(finAcc.handle && finAcc.state) finAcc.handle.update({ data:finAcc.state }); });
+    finAcc.state = await finAccFetch(); return finAcc.state;
+  }
+  async function finMoneyAddAction(p){
+    var ins = await sb.from("fin_actions").insert({ user_id:currentUser.id, title:p.title, status:"open", source:"me" }).select("id").single();
+    if(ins.error) throw ins.error;
+    pushUndo("add “" + p.title + "”", async function(){ await sb.from("fin_actions").update({ archived_at:new Date().toISOString() }).eq("id", ins.data.id); finAcc.state = await finAccFetch(); if(finAcc.handle && finAcc.state) finAcc.handle.update({ data:finAcc.state }); });
+    finAcc.state = await finAccFetch(); return finAcc.state;
+  }
+  async function finMoneyFullyMine(p){
+    var u = await sb.from("fin_categories").update({ fully_mine:!!p.value, updated_at:new Date().toISOString() }).in("id", p.ids);
+    if(u.error) throw u.error;
+    pushUndo((p.value ? "mark " : "unmark ") + p.ids.length + (p.ids.length === 1 ? " category" : " categories") + " as fully mine", async function(){ await sb.from("fin_categories").update({ fully_mine:!p.value }).in("id", p.ids); finAcc.state = await finAccFetch(); if(finAcc.handle && finAcc.state) finAcc.handle.update({ data:finAcc.state }); });
+    finAcc.state = await finAccFetch(); return finAcc.state;
+  }
+  async function finMoneyCatGroup(p){
+    var before = ((finAcc.state && finAcc.state.categories) || []).filter(function(c){ return c.id === p.id; })[0];
+    var u = await sb.from("fin_categories").update({ category_group:p.group, updated_at:new Date().toISOString() }).eq("id", p.id);
+    if(u.error) throw u.error;
+    if(before) pushUndo("move " + before.name + " to " + p.group, async function(){ await sb.from("fin_categories").update({ category_group:before.category_group }).eq("id", p.id); finAcc.state = await finAccFetch(); if(finAcc.handle && finAcc.state) finAcc.handle.update({ data:finAcc.state }); });
     finAcc.state = await finAccFetch(); return finAcc.state;
   }
   function finAccShow(mode){
@@ -20538,7 +20580,8 @@
       }
       var data = { data:finAcc.state, snapshot:(financeSnaps || [])[0] || null, theme:currentTheme(), today:todayStr() };
       if(finAcc.handle) finAcc.handle.update(data);
-      else finAcc.handle = window.PPFinAccounts.mount(document.getElementById("finAccHost"), Object.assign(data, { css:"finance/accounts.css?v=" + FINANCE_VER, onHistory:function(){ finAccShow("history"); }, onCategory:finAccCategory, onSettings:finAccSettings }));
+      else finAcc.handle = window.PPMoney.mount(document.getElementById("finAccHost"), Object.assign(data, { css:"finance/money.css?v=" + FINANCE_VER, areasCss:"shared/areas.css?v=" + FINANCE_VER, onHistory:function(){ finAccShow("history"); },
+        onCategory:finAccCategory, onSettings:finAccSettings, onAction:finMoneyAction, onAddAction:finMoneyAddAction, onFullyMine:finMoneyFullyMine, onCategoryGroup:finMoneyCatGroup }));
       finAccShow(finAcc.mode);
       if(financeHandle && financeTheme !== currentTheme()){ financeTheme = currentTheme(); financeHandle.setTheme(financeTheme); }
     }).catch(function(err){ console.warn(err); });
