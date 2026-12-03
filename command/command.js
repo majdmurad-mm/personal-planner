@@ -22,7 +22,7 @@
     var cc = root.querySelector(".cc"), $ = function (q) { return root.querySelector(q); };
 
     function shell() {
-      cc.dataset.theme = theme;
+      cc.dataset.theme = theme; if (o.only) cc.classList.add("only");
       cc.innerHTML = (S.sample ? '<div class="ribbon" role="note"><b>SAMPLE DATA</b> · invented items and names · nothing below is yours</div>' : "") +
         '<div class="wrap"><header class="top"><div class="seg" role="group" aria-label="View">' + VIEWS.map(function (v, i) { return '<button data-view="' + v[0] + '" aria-pressed="false" title="Press ' + (i + 1) + '">' + v[1] + "</button>"; }).join("") + '</div>' +
         '<div class="tools"><input class="in search" id="ccSearch" type="search" placeholder="Search ( / ) · Ctrl K" aria-label="Search everything" value=""><button class="btn wait" data-act="waiting" title="Proposals to approve, agent reports and what Claude changed">Waiting for you<span class="wbadge" id="ccWaitN" hidden></span></button><button class="btn" data-act="push" title="Reminders on your phone" aria-label="Reminders">🔔<span class="wide" style="display:inline"> Reminders</span></button><button class="btn pri wide addbtn" data-act="add">+ Add <kbd>N</kbd></button></div></header>' +
@@ -36,6 +36,7 @@
     }
     function draw() {
       if (S.view === "strategy") S.view = "areas";   // Strategy became the constellation in Big picture
+      if (o.only && !S.q) S.view = o.only;             // embedded in another page (Time → Present): one view, no tabs
       var v = S.q ? "search" : S.view; legend();
       var all = S.items; S.allItems = all; if (S.areaFilter) S.items = all.filter(function (i) { return C.areaKey(i.area) === S.areaFilter; });
       [].forEach.call(root.querySelectorAll(".seg button"), function (b) { b.setAttribute("aria-pressed", String(!S.q && b.dataset.view === S.view)); });
@@ -364,6 +365,7 @@
       if (k === "n") { e.preventDefault(); S.qa.date = null; open({ type: "quick" }); }
       else if (k === "/") { e.preventDefault(); $("#ccSearch").focus(); }
       else if (S.over) { if (k === "d" && S.over.type === "item") { var it = S.byId[S.over.id]; if (it && C.hasDone(it)) guard(toggleDone(it.id + "@" + (S.over.date || it.date || S.today))); } }
+      else if (o.only) return;
       else if (/^[1-7]$/.test(k)) { S.view = VIEWS[+k - 1][0]; S.q = ""; S.cursor = S.today; call("onView", S.view); draw(); }
       else if (k === "t") { S.view = "today"; S.cursor = S.today; draw(); }
       else if (k === "w" || k === "m" || k === "h") { S.view = { w: "week", m: "month", h: "horizon" }[k]; S.q = ""; S.cursor = S.today; call("onView", S.view); draw(); }

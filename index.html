@@ -2328,6 +2328,7 @@
         <div class="nv-group">Life</div>
         <button class="side-link" data-section="health" data-tip="Health" type="button" style="--cs:var(--area-health-soft);--ci:var(--area-health-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/><path d="M7.5 12h2.2l1.3-2.2 2 4 1.2-1.8h2.3"/></svg></span><span class="nv-l">Health</span></button>
         <button class="side-link" data-section="finance" data-tip="Money" type="button" style="--cs:var(--area-task-soft);--ci:var(--area-task-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="10" cy="7.5" rx="5.5" ry="2.5"/><path d="M4.5 7.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4"/><path d="M8.5 16.4c.5 1.2 2.8 2.1 5.5 2.1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.7-2.1-4-2.4"/></svg></span><span class="nv-l">Money</span></button>
+        <button class="side-link" data-section="time" data-tip="Time" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M6 9v6M18 9v6"/><path d="M12 5v3M12 16v3"/></svg></span><span class="nv-l">Time</span></button>
         <button class="side-link" data-section="people" data-tip="People" type="button" style="--cs:var(--area-people-soft);--ci:var(--area-people-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.2c2.3.1 4.2 1.9 4.8 4.3"/></svg></span><span class="nv-l">People</span></button>
         <button class="side-link" data-section="self" data-tip="Self" type="button" style="--cs:var(--area-sol-soft);--ci:var(--area-sol-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a4.25 4.25 0 0 1 0 8.5 4.25 4.25 0 0 0 0 8.5"/><circle cx="12" cy="7.75" r=".6" fill="currentColor"/><circle cx="12" cy="16.25" r=".6" fill="currentColor"/></svg></span><span class="nv-l">Self</span></button>
         <div class="nv-group">Sources</div>
@@ -3174,6 +3175,7 @@
     <!-- Finance: the snapshot dashboard (finance/finance.js, shadow root; see renderFinancePage). The older
          accounts and transactions view stays inside the Finance area page. -->
     <section id="financeSection" style="display:none;"></section>
+    <section id="timeSection" style="display:none;"></section>
 
     <!-- ===== AGENT MEMORY: the memory of the Agent PgM bots =====
          The planner is the agents' long-term memory. The Agent PgM bots write here directly through the
@@ -5470,8 +5472,10 @@
   // #section addresses (old bookmarks included): open that page, or the one that replaced it, once signed in
   var bootHash = (location.hash || "").replace(/^#\/?/, "").split(/[?&]/)[0];
   var dayWant = null;   // { date, tab } asked for by the address or by a link
+  var bootTimeTab = null;   // #time/past|present|future asked for by the address
   function dayParseHash(h){ var m = /^day(?:\/(\d{4}-\d{2}-\d{2}|trends|today))?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? { date:/^\d{4}/.test(m[1] || "") ? m[1] : null, tab:m[1] === "trends" ? "trends" : "day" } : null; }
   if(dayParseHash(bootHash)){ dayWant = dayParseHash(bootHash); bootHash = "day"; }
+  if(/^time\//.test(bootHash)){ var bootTime = /^time\/(past|present|future)$/.exec(bootHash); bootTimeTab = bootTime ? bootTime[1] : null; bootHash = "time"; }
   window.addEventListener("hashchange", function(){ var w = dayParseHash(location.hash); if(!w || !currentUser) return; dayWant = w; if(activeSection !== "day"){ showSection("day"); } else renderDay(); });
   // Open one date's Day page from anywhere in the planner.
   function openDay(date){ dayWant = { date:date || null, tab:"day" }; showSection("day"); renderAll(); }
@@ -5501,7 +5505,7 @@
     });
   }
 
-  var ALL_SECTION_IDS = ["focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection"].filter(function(id){ return id !== "inboxSection"; });
+  var ALL_SECTION_IDS = ["focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection"].filter(function(id){ return id !== "inboxSection"; });
   // Sidebar dropdown groups — a parent nav item with no page of its own, bundling a set of section
   // names under one submenu. See showSection() (active/auto-open) and the sideNav click handler
   // (data-toggle-submenu, open/close).
@@ -5517,6 +5521,7 @@
     }
     activeSection = name;
     if(name !== "day" && /^#\/?day(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if(name !== "time" && /^#\/?time(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); });
     ALL_SECTION_IDS.forEach(function(id){
       document.getElementById(id).style.display = (id === name + "Section") ? "" : "none";
@@ -20217,6 +20222,7 @@
     knowledge: [renderKnowledge],
     comm: [renderComm],
     day: [renderDay],
+    time: [renderTime],
     timeline: [renderTimeline],
     journal: [renderJournal],
     people: [renderPeople],
@@ -20610,7 +20616,7 @@
   /* Command Center (command/): one page for tasks, events, deadlines and time blocks. The module only
      draws; every save goes through the functions below, so the activity log and undo keep working.
      Bump COMMAND_VER with each release of command/*. */
-  var COMMAND_VER = "17", commandLoading = null, commandHandle = null;
+  var COMMAND_VER = "18", commandLoading = null, commandHandle = null;
   // Hours that count as booked in the free-time bars. Change here if the work pattern changes.
   var COMMAND_WORK = { days:[1, 2, 3, 4, 5], start:"09:00", end:"18:00" };
   function commandLoadScripts(){
@@ -20877,6 +20883,21 @@
       return fxChangeText(e) + " · " + (e.actor === "me" ? "you" : e.actor) + " · " + new Date(e.created_at).toLocaleString("en-GB", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) + (e.undone_at ? " · undone" : "");
     });
   }
+  function commandCallbacks(){
+    return {
+      onCreate: commandCreate, onPatch: commandPatch, onArchive: commandArchive, onHistory: commandHistory, onPush: commandPushAction, onPushSettings: commandPushSettings,
+      onSetMain: function(id){ return fxSetMain(id, todayStr()); },
+      onUndo: function(logId){ return fxUndo(logId); },
+      onOpenFull: function(id){ var hit = commandFind(id); if(hit && hit.table === "events") editEvent(id); else editAction(id); },
+      onOpenWorkout: commandOpenWorkout, onSetWorkoutTime: commandSetWorkoutTime, onOpenWaiting: function(){ openWaitDrawer(inboxPending().length ? "proposals" : inboxUnread().length ? "reports" : "history"); },
+      onGo: function(where){ var map = { health:"health", people:"people", finance:"finance", knowledge:"knowledge", work:null }; if(map[where]){ showSection(map[where]); renderAll(); } else if(commandHandle) commandHandle.setView("week"); },
+      onOpenGoal: function(id){ openGoalDetailPage(id); },
+      onOpenDay: function(date){ openDay(date); },
+      onOpenProject: function(id){ editProject(id); },
+      onNewGoal: function(){ openGoalModal(null); },
+      onNewProject: function(){ openProjectModal(null, null); }
+    };
+  }
   function renderCommand(){
     if(activeSection !== "command") return;
     var host = document.getElementById("commandSection");
@@ -20884,20 +20905,7 @@
       if(activeSection !== "command") return;
       var d = commandData();
       if(commandHandle){ commandHandle.update(d); return; }
-      commandHandle = window.PPCommand.mount(host, Object.assign(d, {
-        css: "command/command.css?v=" + COMMAND_VER, areas: CATEGORIES,
-        onCreate: commandCreate, onPatch: commandPatch, onArchive: commandArchive, onHistory: commandHistory, onPush: commandPushAction, onPushSettings: commandPushSettings,
-        onSetMain: function(id){ return fxSetMain(id, todayStr()); },
-        onUndo: function(logId){ return fxUndo(logId); },
-        onOpenFull: function(id){ var hit = commandFind(id); if(hit && hit.table === "events") editEvent(id); else editAction(id); },
-        onOpenWorkout: commandOpenWorkout, onSetWorkoutTime: commandSetWorkoutTime, onOpenWaiting: function(){ openWaitDrawer(inboxPending().length ? "proposals" : inboxUnread().length ? "reports" : "history"); },
-        onGo: function(where){ var map = { health:"health", people:"people", finance:"finance", knowledge:"knowledge", work:null }; if(map[where]){ showSection(map[where]); renderAll(); } else if(commandHandle) commandHandle.setView("week"); },
-        onOpenGoal: function(id){ openGoalDetailPage(id); },
-        onOpenDay: function(date){ openDay(date); },
-        onOpenProject: function(id){ editProject(id); },
-        onNewGoal: function(){ openGoalModal(null); },
-        onNewProject: function(){ openProjectModal(null, null); }
-      }));
+      commandHandle = window.PPCommand.mount(host, Object.assign(d, { css: "command/command.css?v=" + COMMAND_VER, areas: CATEGORIES }, commandCallbacks()));
       if(activityReady === null) loadActivityLog();
       renderInboxBadge();
     }).catch(function(err){
@@ -21435,6 +21443,127 @@
   /* ---------------- Day page: one date, everything about it (day/, read-only) ----------------
      The page and the connector share supabase/functions/_shared/day.js, which builds a day from the rows.
      Nothing is stored: dayLoad reads the live tables for the range asked for. Bump DAY_VER on every change. */
+  /* ---------------- Time (Planner V2) ----------------
+     The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
+     the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
+  var TIME_VER = "1", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  function timeParseHash(h){ var m = /^time(?:\/(past|present|future))?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? { tab:m[1] || null } : null; }
+  function timeLoadScripts(){
+    if(window.PPTimePage && window.PPTime && window.PPTimeline) return Promise.resolve();
+    if(timeLoading) return timeLoading;
+    var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
+    timeLoading = one("supabase/functions/_shared/time.js?v=" + TIME_VER).then(function(){ return one("time/timeline.js?v=" + TIME_VER); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
+    timeLoading.catch(function(){ timeLoading = null; });
+    return timeLoading;
+  }
+  async function timeFetch(){
+    var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
+    var one = function(q){ return q.then(function(r){ return r.error ? null : (r.data || null); }, function(){ return null; }); };
+    var today = todayStr(), now = new Date(), since = dateToLocalStr(new Date(Date.now() - 60 * 864e5));
+    var got = await Promise.all([
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done")),
+      rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions")),
+      rows(sb.from("habits").select("*")),
+      rows(sb.from("tracker_entries").select("variable_id,date,value")),
+      rows(sb.from("workouts").select("id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null)),
+      rows(sb.from("goals").select("id,title,category,due,ongoing,score,archived_at")),
+      rows(sb.from("projects").select("id,goal_id,title,categories,due,done,archived_at")),
+      rows(sb.from("life_chapters").select("*").is("archived_at", null)),
+      rows(sb.from("milestones").select("*").is("archived_at", null)),
+      one(sb.from("planner_settings").select("*").maybeSingle()),
+      rows(sb.from("health_daily").select("date,bed_time,wake_time,bed_time_corrected,wake_time_corrected,sleep_minutes,sleep_minutes_corrected,sleep_score,body_battery_now,body_battery_high,training_readiness").is("archived_at", null).gte("date", since)),
+      rows(sb.from("fin_transactions").select("date,amount,kind,internal").is("archived_at", null).eq("date", today)),
+      one(sb.from("health_settings").select("*").maybeSingle()),
+      rows(sb.from("health_status").select("status,start_date,end_date").is("archived_at", null))
+    ]);
+    var links = [], titles = {};
+    got[7].concat(got[8]).forEach(function(c){ (Array.isArray(c.links) ? c.links : []).forEach(function(l){ if(l && l.id) links.push(l); }); });
+    (state.journal || []).forEach(function(n){ if(links.some(function(l){ return l.kind === "note" && l.id === n.id; })) titles[n.id] = n.title || "Note"; });
+    var docIds = links.filter(function(l){ return l.kind === "doc"; }).map(function(l){ return l.id; });
+    if(docIds.length) (await rows(sb.from("knowledge_items").select("id,title").in("id", docIds.slice(0, 200)))).forEach(function(k){ titles[k.id] = k.title || "Document"; });
+    var hToday = got[10].filter(function(n){ return String(n.date).slice(0, 10) === today; })[0] || null;
+    if(hToday && hToday.sleep_minutes_corrected != null) hToday = Object.assign({}, hToday, { sleep_minutes:hToday.sleep_minutes_corrected });
+    var spend = got[11].filter(function(t){ return !t.internal && t.kind !== "internal" && t.kind !== "investment" && +t.amount < 0; });
+    timeFetchedAt = Date.now();
+    return {
+      today:today, nowMin:now.getHours() * 60 + now.getMinutes(), settings:got[9], actions:got[0], events:got[1], habits:got[2], ticks:got[3], workouts:got[4], goals:got[5], projects:got[6],
+      chapters:got[7], milestones:got[8], sleep:got[10], healthToday:hToday, spendToday:got[11].length ? spend.reduce(function(a, t){ return a - (+t.amount); }, 0) : null,
+      sessionsMin:got[12] && +got[12].sessions_min ? +got[12].sessions_min : 2, paused:got[13].filter(function(p){ return p.status && p.status !== "normal"; }),
+      people:(state.people || []).map(function(p){ return { id:p.id, name:p.name, year_met:p.yearMet || null }; }),
+      notes:(state.journal || []).map(function(n){ return { id:n.id, date:n.date, title:n.title || "" }; }), linkTitles:titles
+    };
+  }
+  // Chapters and milestones: every save can be undone; archive, never delete.
+  async function timeSaveRow(table, row, label){
+    var id = row.id, p = Object.assign({}, row); delete p.id; p.updated_at = new Date().toISOString(); p.source = "me";
+    if(id){
+      var was = await sb.from(table).select("*").eq("id", id).single();
+      var r = await sb.from(table).update(p).eq("id", id).select().single();
+      if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("That could not be saved."); }
+      if(was.data){ var back = {}; Object.keys(p).forEach(function(k){ back[k] = was.data[k]; }); pushUndo("change a " + label, async function(){ await sb.from(table).update(back).eq("id", id); if(timeHandle) timeHandle.update({ refresh:true }); }); }
+      return r.data;
+    }
+    var ins = await sb.from(table).insert(p).select().single();
+    if(ins.error){ dbErrorToast(ins.error, "Couldn't save"); throw new Error("That could not be saved."); }
+    pushUndo("add a " + label, async function(){ await sb.from(table).update({ archived_at:new Date().toISOString() }).eq("id", ins.data.id); if(timeHandle) timeHandle.update({ refresh:true }); });
+    return ins.data;
+  }
+  async function timeArchive(kind, id){
+    var table = kind === "chapter" ? "life_chapters" : "milestones";
+    var r = await sb.from(table).update({ archived_at:new Date().toISOString() }).eq("id", id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't archive"); throw new Error("That could not be archived."); }
+    pushUndo("archive a " + kind, async function(){ await sb.from(table).update({ archived_at:null }).eq("id", id); if(timeHandle) timeHandle.update({ refresh:true }); });
+  }
+  async function timeConfirm(kind, id){
+    var stamp = { source:"me", updated_at:new Date().toISOString() }, res = [];
+    if(kind === "all"){ res.push(await sb.from("life_chapters").update(stamp).eq("source", "proposed")); res.push(await sb.from("milestones").update(stamp).eq("source", "proposed")); }
+    else res.push(await sb.from(kind === "chapter" ? "life_chapters" : "milestones").update(stamp).eq("id", id));
+    var bad = res.filter(function(r){ return r.error; })[0];
+    if(bad){ dbErrorToast(bad.error, "Couldn't confirm"); throw new Error("That could not be confirmed."); }
+  }
+  async function timeSaveSettings(p){
+    var was = await sb.from("planner_settings").select("*").maybeSingle();
+    var row = { user_id:currentUser.id, work_days:p.work_days, work_start:p.work_start, work_end:p.work_end, sleep_start:p.sleep_start, sleep_end:p.sleep_end, work_source:"set", sleep_source:"set", updated_at:new Date().toISOString() };
+    var r = await sb.from("planner_settings").upsert(row, { onConflict:"user_id" });
+    if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("Your hours could not be saved."); }
+    if(was.data) pushUndo("change your hours", async function(){ var b = was.data; await sb.from("planner_settings").update({ work_days:b.work_days, work_start:b.work_start, work_end:b.work_end, sleep_start:b.sleep_start, sleep_end:b.sleep_end, work_source:b.work_source, sleep_source:b.sleep_source }).eq("user_id", b.user_id); if(timeHandle) timeHandle.update({ refresh:true }); });
+  }
+  // Present reuses the Command Center's Today page as it is: the same module, mounted with only its Today view.
+  function timeMountToday(el){
+    return Promise.all([commandLoadScripts(), commandActualFetch(), commandMoneyFetch().catch(function(){ return null; })]).then(function(){
+      if(activityReady === null) loadActivityLog();
+      return window.PPCommand.mount(el, Object.assign(commandData(), commandCallbacks(), { css:"command/command.css?v=" + COMMAND_VER, areas:CATEGORIES, only:"today" }));
+    });
+  }
+  function renderTime(){
+    if(activeSection !== "time") return;
+    var host = document.getElementById("timeSection"), want = timeWant || (bootTimeTab ? { tab:bootTimeTab } : {}); timeWant = null; bootTimeTab = null;
+    var setHash = function(tab){ var h = "#time/" + tab; if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); };
+    timeLoadScripts().then(function(){
+      if(activeSection !== "time") return;
+      if(timeHandle){
+        timeHandle.update({ theme:currentTheme(), tab:want.tab || undefined, refresh:Date.now() - timeFetchedAt > 20000, todayData:window.PPCommand ? commandData() : null });
+        setHash(timeHandle.state().tab); return;
+      }
+      timeHandle = window.PPTimePage.mount(host, {
+        css:"time/time.css?v=" + TIME_VER, areasCss:"shared/areas.css?v=1", theme:currentTheme(), tab:want.tab || "past", load:timeFetch, mountToday:timeMountToday,
+        onTab:setHash,
+        onOpenDay:function(date){ openDay(date); },
+        onOpenGoal:function(id){ openGoalDetailPage(id); },
+        onOpenNote:function(id){ showSection("self"); renderAll(); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
+        onOpenPerson:function(){ showSection("people"); renderAll(); },
+        onOpenDoc:function(){ showSection("knowledge"); renderAll(); },
+        onGo:function(where){ var map = { health:"health", finance:"finance", command:"command", people:"people" }; if(map[where]){ showSection(map[where]); renderAll(); } },
+        onSaveChapter:function(c){ return timeSaveRow("life_chapters", c, "chapter"); },
+        onSaveMilestone:function(m){ return timeSaveRow("milestones", m, "milestone"); },
+        onArchive:timeArchive, onConfirm:timeConfirm, onSaveSettings:timeSaveSettings
+      });
+      setHash(want.tab || "past");
+    }).catch(function(err){
+      if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Time page couldn’t load. Check your connection and open it again.</div>';
+      console.warn(err);
+    });
+  }
   var DAY_VER = "3", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore) return Promise.resolve();

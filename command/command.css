@@ -370,3 +370,6 @@ svg.finding .cn-n:not(.hit){opacity:.12}svg.finding .cn-ln{opacity:.12}.cn-n.hit
 .lg-ln{stroke:var(--cn-muted);stroke-width:1.2}.lg-ln2{stroke:var(--cn-muted);stroke-width:1.2;stroke-dasharray:3 4}
 @container cc (max-width:760px){.cn-wrap{height:clamp(360px,62vh,620px)}.cn-find{width:130px}.cn-leg{max-width:calc(100% - 24px)}}
 @media (prefers-reduced-motion:reduce){.cn-wrap svg .cn-n,.cn-wrap svg .cn-ln{transition:none}}
+
+/* embedded with one view only (Time → Present): no view tabs, and no full-page height */
+.cc.only .seg{display:none}.cc.only{min-height:0}

@@ -1,0 +1,380 @@
+/* Time, computed from the planner's own tables. Shared by the Time page (browser) and the connector
+   (get_time, get_timeline, get_time_stat, voice "week"), so both always say the same thing.
+   Pure functions: database rows in (snake_case, as stored), numbers out. Nothing is stored.
+   Dates are "YYYY-MM-DD" strings; day boundaries are Europe/Berlin. Minutes are minutes after midnight.
+
+   Rules (the same ones as the time_hours view in supabase/migrations):
+   - Area: one reading of the free-text area for every kind of row (T.area). Empty is "No area".
+   - A done task counts on the day it was done (done_at). If the log could not date it, it counts on its planned
+     date and is marked dated: "task_date". Open tasks count as planned on their date.
+   - Durations: the stored minutes; duration_source "default" is carried along so totals can mark defaults.
+   - Habits count on days they were ticked by hand (past) and on their scheduled days (ahead, unless paused).
+     The part of a habit inside the sleep window is not counted.
+   - Free hours = the day, minus the sleep window, minus work hours on work days, minus booked commitments
+     (events and time blocks). Planned = tasks and habits that will take up some of those free hours. */
+(function (g) {
+  var T = {}, TZ = "Europe/Berlin";
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var fmtDay = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+  T.berlinDate = function (ts) { try { return fmtDay.format(new Date(ts)); } catch (e) { return null; } };
+  T.ms = function (s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); };
+  T.iso = function (ms) { var d = new Date(ms); return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()); };
+  T.add = function (s, n) { return T.iso(T.ms(s) + n * 864e5); };
+  T.diff = function (a, b) { return Math.round((T.ms(b) - T.ms(a)) / 864e5); };
+  T.dow = function (s) { return new Date(T.ms(s)).getUTCDay(); };                 // 0 = Sunday
+  T.isoDow = function (s) { return ((T.dow(s) + 6) % 7) + 1; };                   // 1 = Monday … 7 = Sunday
+  T.monday = function (s) { return T.add(s, -((T.dow(s) + 6) % 7)); };
+  T.mins = function (t) { return t ? +String(t).slice(0, 2) * 60 + +String(t).slice(3, 5) : null; };
+  T.hhmm = function (m) { m = ((Math.round(m) % 1440) + 1440) % 1440; return pad(Math.floor(m / 60)) + ":" + pad(m % 60); };
+  T.hours = function (min) { return Math.round((min || 0) / 6) / 10; };           // one decimal
+  var day10 = function (v) { return v ? String(v).slice(0, 10) : null; };
+
+  /* ---------- areas: one answer for the five shapes ---------- */
+  T.AREAS = ["Career", "Finance", "Maintenance", "Health", "Growth", "Relationships", "Sol", "No area"];
+  var ALIAS = { finance: "Finance", money: "Finance", maintenance: "Maintenance", home: "Maintenance", admin: "Maintenance", career: "Career", work: "Career",
+    health: "Health", growth: "Growth", learning: "Growth", self: "Growth", relationships: "Relationships", people: "Relationships", sol: "Sol", life: "Sol" };
+  var KEY = { Finance: "task", Maintenance: "task", Career: "work", Health: "health", Growth: "growth", Relationships: "people", Sol: "sol", "No area": "none" };
+  /* Any stored shape (a name, an alias, a list whose first entry is the main area, empty) → the canonical area name. */
+  T.area = function (v) {
+    if (Array.isArray(v)) v = v[0];
+    return ALIAS[String(v == null ? "" : v).trim().toLowerCase()] || "No area";
+  };
+  T.areaKey = function (v) { return KEY[T.area(v)] || "none"; };                  // colour token: --area-<key>
+  T.index = function (raw) {
+    var x = { goals: {}, projects: {} };
+    (raw.goals || []).forEach(function (r) { x.goals[r.id] = r; });
+    (raw.projects || []).forEach(function (r) { x.projects[r.id] = r; });
+    return x;
+  };
+  T.areaOfAction = function (a, ix) {
+    if (a.category) return T.area(a.category);
+    var gl = a.parent_type === "goal" ? ix.goals[a.parent_id] : null, p = a.parent_type === "project" ? ix.projects[a.parent_id] : null;
+    if (!gl && p) gl = ix.goals[p.goal_id];
+    return T.area(gl ? gl.category : null);
+  };
+  T.areaOfProject = function (p, ix) { var own = T.area(p.categories); if (own !== "No area") return own; var gl = ix.goals[p.goal_id]; return T.area(gl ? gl.category : null); };
+  T.areaOfHabit = function (h, ix) { var gl = ix.goals[h.goal_id]; return T.area(gl ? gl.category : null); };
+
+  /* ---------- durations ---------- */
+  T.DEFAULT_MIN = { task: 30, deadline: 30, block: 60, event: 60, habit: 15 };
+  T.dur = function (row, kind) {
+    var m = row.duration_minutes;
+    if (m == null || m === "") return { min: T.DEFAULT_MIN[kind] || 30, def: true };
+    return { min: +m, def: row.duration_source === "default" };
+  };
+
+  /* ---------- repeating items: the same small RRULE subset as the Command Center ---------- */
+  var DOW = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  function rule(str) {
+    if (!str) return null;
+    var r = { freq: "", interval: 1, byday: [], bymonthday: [], until: null, count: null };
+    String(str).replace(/^RRULE:/i, "").split(";").forEach(function (p) {
+      var kv = p.split("="), k = (kv[0] || "").toUpperCase().trim(), v = (kv[1] || "").toUpperCase().trim();
+      if (k === "FREQ") r.freq = v; else if (k === "INTERVAL") r.interval = Math.max(1, parseInt(v, 10) || 1);
+      else if (k === "BYDAY") r.byday = v.split(",").map(function (x) { return x.replace(/^[+-]?\d+/, ""); }).filter(function (x) { return DOW.indexOf(x) >= 0; });
+      else if (k === "BYMONTHDAY") r.bymonthday = v.split(",").map(function (x) { return parseInt(x, 10); }).filter(function (x) { return x >= 1 && x <= 31; });
+      else if (k === "UNTIL") r.until = v.length >= 8 ? v.slice(0, 4) + "-" + v.slice(4, 6) + "-" + v.slice(6, 8) : null;
+      else if (k === "COUNT") r.count = parseInt(v, 10) || null;
+    });
+    return ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].indexOf(r.freq) < 0 ? null : r;
+  }
+  function hits(r, start, d) {
+    var n = T.diff(start, d); if (n < 0 || (r.until && d > r.until)) return false;
+    if (r.freq === "DAILY") return n % r.interval === 0;
+    if (r.freq === "WEEKLY") { var w = T.diff(T.monday(start), T.monday(d)) / 7; if (w % r.interval !== 0) return false; return r.byday.length ? r.byday.indexOf(DOW[T.dow(d)]) >= 0 : T.dow(d) === T.dow(start); }
+    var months = (+d.slice(0, 4) - +start.slice(0, 4)) * 12 + (+d.slice(5, 7) - +start.slice(5, 7)), dom = +d.slice(8, 10);
+    if (r.freq === "MONTHLY") { if (months % r.interval !== 0) return false; return r.bymonthday.length ? r.bymonthday.indexOf(dom) >= 0 : dom === +start.slice(8, 10); }
+    return months % (12 * r.interval) === 0 && dom === +start.slice(8, 10);
+  }
+  /* Dates an action or event falls on between from and to (inclusive). */
+  T.dates = function (row, from, to) {
+    var start = day10(row.date); if (!start) return [];
+    var r = rule(row.recurrence);
+    if (!r) return start >= from && start <= to ? [start] : [];
+    var out = [], skip = row.recurrence_exceptions || [], d = start < from && !r.count ? from : start, seen = 0, guard = 0;
+    while (d <= to && guard++ < 5000) { if (hits(r, start, d)) { seen++; if (r.count && seen > r.count) break; if (d >= from && skip.indexOf(d) < 0) out.push(d); } d = T.add(d, 1); }
+    return out;
+  };
+
+  /* ---------- habits ---------- */
+  var WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  T.ticked = function (v) { v = String(v == null ? "" : v).replace(/^"|"$/g, ""); return v === "true" || v === "1" || v === "yes"; };   // "auto" is not a tick by hand
+  /* Scheduled dates of a habit between from and to: its frequency, minus skipped dates, plus extra dates. */
+  T.habitDates = function (h, from, to) {
+    var born = day10(h.created_at) || from, stop = h.paused_at ? T.berlinDate(h.paused_at) : null, out = [], skip = h.skip_dates || [], seen = {};
+    var f = String(h.frequency || "daily").toLowerCase(), wd = Array.isArray(h.weekdays) ? h.weekdays : [], every = +h.custom_interval_days || 0;
+    for (var d = from < born ? born : from, n = 0; d <= to && n < 4000; d = T.add(d, 1), n++) {
+      if (stop && d >= stop) break;
+      var on = f === "weekly" ? (wd.length ? wd.indexOf(WD[T.dow(d)]) >= 0 : T.dow(d) === T.dow(born))
+        : f === "monthly" ? +d.slice(8, 10) === (+h.month_day || +born.slice(8, 10))
+        : every > 1 ? T.diff(born, d) % every === 0 : true;
+      if (on && skip.indexOf(d) < 0) { out.push(d); seen[d] = 1; }
+    }
+    (h.extra_dates || []).forEach(function (d) { if (d >= from && d <= to && !seen[d] && !(stop && d >= stop)) out.push(d); });
+    return out.sort();
+  };
+  T.habitOn = function (h, date) {
+    var o = (h.instance_overrides && h.instance_overrides[date]) || {}, m = o.durationMinutes != null ? +o.durationMinutes : (h.duration_minutes != null ? +h.duration_minutes : T.DEFAULT_MIN.habit);
+    return { time: T.mins(o.timeOfDay || h.time_of_day), min: m, def: o.durationMinutes == null && (h.duration_minutes == null || h.duration_source === "default") };
+  };
+
+  /* ---------- settings and windows ---------- */
+  T.settings = function (s) {
+    s = s || {};
+    return { workDays: s.work_days || [1, 2, 3, 4, 5], workStart: T.mins(s.work_start) != null ? T.mins(s.work_start) : 540, workEnd: T.mins(s.work_end) != null ? T.mins(s.work_end) : 1080,
+      sleepStart: T.mins(s.sleep_start), sleepEnd: T.mins(s.sleep_end), workSource: s.work_source || (s.work_start ? "set" : "default"), sleepSource: s.sleep_source || (s.sleep_start ? "set" : null),
+      birthDate: day10(s.birth_date), stored: !!s.user_id || !!s.work_start };
+  };
+  /* The usual sleep window. From settings; else the middle of the synced nights; else 23:30–07:30, marked "default". */
+  T.sleepWindow = function (raw) {
+    var s = T.settings(raw.settings);
+    if (s.sleepStart != null && s.sleepEnd != null) return { start: s.sleepStart, end: s.sleepEnd, source: s.sleepSource || "set" };
+    var beds = [], wakes = [];
+    (raw.sleep || []).forEach(function (n) { var b = T.mins(n.bed_time_corrected || n.bed_time), w = T.mins(n.wake_time_corrected || n.wake_time); if (b != null && w != null) { beds.push(b < 720 ? b + 1440 : b); wakes.push(w); } });
+    var mid = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.floor(a.length / 2)]; };
+    if (beds.length >= 5) return { start: Math.round(mid(beds) / 15) * 15 % 1440, end: Math.round(mid(wakes) / 15) * 15 % 1440, source: "garmin" };
+    return { start: 1410, end: 450, source: "default" };
+  };
+  /* Intervals of a daily window inside one day [0, 1440): a window that crosses midnight gives two. */
+  function windowParts(a, b) { return a == null || b == null ? [] : b > a ? [[a, b]] : [[0, b], [a, 1440]]; }
+  function union(iv) {
+    iv = iv.filter(function (x) { return x[1] > x[0]; }).sort(function (x, y) { return x[0] - y[0]; });
+    var out = [];
+    iv.forEach(function (x) { var l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push([x[0], x[1]]); });
+    return out;
+  }
+  function total(iv) { return iv.reduce(function (a, x) { return a + x[1] - x[0]; }, 0); }
+  function cut(iv, holes) {                                  // iv minus holes; both sorted unions
+    var out = [];
+    iv.forEach(function (x) { var s = x[0]; holes.forEach(function (h) { if (h[1] <= s || h[0] >= x[1]) return; if (h[0] > s) out.push([s, h[0]]); s = Math.max(s, h[1]); }); if (s < x[1]) out.push([s, x[1]]); });
+    return out;
+  }
+  function inside(iv, s, e) { return total(iv.map(function (x) { return [Math.max(x[0], s), Math.min(x[1], e)]; }).filter(function (x) { return x[1] > x[0]; })); }
+  /* Minutes of [start, start+len) that lie in the sleep window (the item may run past midnight). */
+  T.sleepOverlap = function (start, len, win) {
+    if (start == null || !win) return 0;
+    var parts = windowParts(win.start, win.end), e = start + len;
+    return inside(parts, start, Math.min(e, 1440)) + (e > 1440 ? inside(parts, 0, e - 1440) : 0);
+  };
+
+  /* ---------- entries: every piece of time, one per item per day ---------- */
+  /* Returns [{ date, area, kind: task|event|habit|workout, min, def, planned, title, id, time, dated }].
+     planned: false = it happened (done task, past event, ticked habit, workout); true = still ahead or open. */
+  T.entries = function (raw, from, to) {
+    var ix = T.index(raw), today = raw.today, out = [], win = T.sleepWindow(raw);
+    (raw.actions || []).forEach(function (a) {
+      if (a.all_day || a.someday) return;
+      var d = T.dur(a, a.kind || "task"), area = T.areaOfAction(a, ix), base = { area: area, kind: "task", min: d.min, def: d.def, title: a.title, id: a.id, time: T.mins(a.time_of_day) };
+      if (a.recurrence) {
+        var done = a.recurrence_done || [];
+        if (a.archived_at) return;
+        T.dates(a, from, to).forEach(function (dt) { var was = done.indexOf(dt) >= 0; if (was || dt >= today) out.push(Object.assign({ date: dt, planned: !was, dated: was ? "tick_date" : null }, base)); });
+        return;
+      }
+      if (a.done) {
+        var on = a.done_at ? T.berlinDate(a.done_at) : day10(a.date);
+        if (on && on >= from && on <= to) out.push(Object.assign({ date: on, planned: false, dated: a.done_at ? "done_at" : "task_date" }, base));
+      } else if (!a.archived_at && a.date) {
+        var dt = day10(a.date);
+        if (dt >= today && dt >= from && dt <= to) out.push(Object.assign({ date: dt, planned: true, dated: null }, base));
+      }
+    });
+    (raw.events || []).forEach(function (e) {
+      if (e.archived_at || e.all_day) return;
+      var d = T.dur(e, "event"), area = T.area(e.category);
+      T.dates(e, from, to).forEach(function (dt) { out.push({ date: dt, area: area, kind: "event", min: d.min, def: d.def, planned: dt > today, title: e.title, id: e.id, time: T.mins(e.time_of_day), dated: null }); });
+    });
+    var ticks = {};
+    (raw.ticks || []).forEach(function (t) { if (T.ticked(t.value)) (ticks[t.variable_id] = ticks[t.variable_id] || {})[day10(t.date)] = 1; });
+    (raw.habits || []).forEach(function (h) {
+      var area = T.areaOfHabit(h, ix), mine = ticks[h.tracker_variable_id] || {};
+      var put = function (dt, planned) { var o = T.habitOn(h, dt), m = Math.max(0, o.min - T.sleepOverlap(o.time, o.min, win)); if (m > 0) out.push({ date: dt, area: area, kind: "habit", min: m, def: o.def, planned: planned, title: h.title, id: h.id, time: o.time, dated: null }); };
+      Object.keys(mine).forEach(function (dt) { if (dt >= from && dt <= to && dt <= today) put(dt, false); });
+      if (to >= today) T.habitDates(h, from > today ? from : today, to).forEach(function (dt) { if (!mine[dt]) put(dt, true); });
+    });
+    (raw.workouts || []).forEach(function (w) {
+      var dt = day10(w.date); if (w.archived_at || !dt || dt < from || dt > to || w.duration_minutes == null) return;
+      out.push({ date: dt, area: "Health", kind: "workout", min: +w.duration_minutes, def: false, planned: false, title: w.routine || w.title || "Workout", id: w.id, time: w.started_at ? T.mins(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(w.started_at))) : null, dated: null });
+    });
+    return out;
+  };
+  /* Per day: { total, planned, def, by: { area: min }, plannedBy: { area: min }, defBy: { area: min of what happened that is a default }, kinds, n }. total = what happened. */
+  T.byDay = function (entries) {
+    var out = {};
+    entries.forEach(function (e) {
+      var d = out[e.date] = out[e.date] || { total: 0, planned: 0, def: 0, by: {}, plannedBy: {}, defBy: {}, kinds: {}, n: 0 };
+      if (e.planned) { d.planned += e.min; d.plannedBy[e.area] = (d.plannedBy[e.area] || 0) + e.min; }
+      else { d.total += e.min; d.by[e.area] = (d.by[e.area] || 0) + e.min; d.kinds[e.kind] = (d.kinds[e.kind] || 0) + e.min; }
+      if (e.def) { d.def += e.min; if (!e.planned) d.defBy[e.area] = (d.defBy[e.area] || 0) + e.min; } d.n++;
+    });
+    return out;
+  };
+
+  /* ---------- free hours ---------- */
+  /* One day: the free intervals after sleep, work and booked commitments, and how much of them is planned.
+     opts.fromMin: only count from this minute (today's "left"). */
+  T.freeDay = function (raw, date, entries, opts) {
+    var s = T.settings(raw.settings), win = T.sleepWindow(raw), from = opts && opts.fromMin != null ? opts.fromMin : 0;
+    var busy = windowParts(win.start, win.end), isWork = s.workDays.indexOf(T.isoDow(date)) >= 0;
+    if (isWork) busy.push([s.workStart, s.workEnd]);
+    busy = union(busy);
+    var free = cut([[from, 1440]], busy), available = total(free), booked = [], allDay = false;
+    (raw.events || []).forEach(function (e) { if (!e.archived_at && e.all_day && T.dates(e, date, date).length) allDay = true; });
+    entries.forEach(function (e) {
+      if (e.date !== date) return;
+      var fixed = e.kind === "event" || (e.kind === "task" && e.block);
+      if (fixed && e.time != null) booked.push([e.time, Math.min(1440, e.time + e.min)]);
+    });
+    if (allDay) booked = [[0, 1440]];
+    var open = cut(free, union(booked)), freeMin = total(open), planned = 0;
+    entries.forEach(function (e) {
+      if (e.date !== date || !e.planned || e.kind === "event" || (e.kind === "task" && e.block)) return;
+      planned += e.time != null ? inside(open, e.time, Math.min(1440, e.time + e.min)) : e.min;
+    });
+    return { date: date, work: isWork, available: available, booked: available - freeMin, free: freeMin, planned: Math.min(planned, freeMin), plannedRaw: planned };
+  };
+  /* A week (Monday to Sunday): free and planned hours per day and in total, and what is left from now. */
+  T.week = function (raw, monday) {
+    var today = raw.today, end = T.add(monday, 6), blocks = {};
+    (raw.actions || []).forEach(function (a) { if (a.kind === "block") blocks[a.id] = 1; });
+    var es = T.entries(raw, monday, end).map(function (e) { return blocks[e.id] ? Object.assign({ block: true }, e) : e; });
+    var days = [], left = 0, plannedLeft = 0;
+    for (var i = 0; i < 7; i++) {
+      var d = T.add(monday, i), f = T.freeDay(raw, d, es); days.push(f);
+      if (d > today) { left += f.free; plannedLeft += f.planned; }
+      else if (d === today) { var t = T.freeDay(raw, d, es, { fromMin: raw.nowMin != null ? Math.ceil(raw.nowMin / 5) * 5 : 0 }); left += t.free; plannedLeft += t.planned; f.left = t.free; f.plannedLeft = t.planned; }
+    }
+    var busiest = null, load = {};
+    es.forEach(function (e) { load[e.date] = (load[e.date] || 0) + e.min; });
+    days.forEach(function (f) { var m = (load[f.date] || 0); if (m > 0 && (!busiest || m > busiest.min)) busiest = { date: f.date, min: m }; });
+    var biggest = null; es.forEach(function (e) { if (!biggest || e.min > biggest.min) biggest = { title: e.title, min: e.min, area: e.area, date: e.date, kind: e.kind }; });
+    return { monday: monday, end: end, days: days, free: days.reduce(function (a, f) { return a + f.free; }, 0), planned: days.reduce(function (a, f) { return a + f.planned; }, 0),
+      left: left, plannedLeft: plannedLeft, busiest: busiest, biggest: biggest, entries: es };
+  };
+  /* The stat for the character screen: free hours this week, and how many of them are planned. */
+  T.stat = function (raw) {
+    var w = T.week(raw, T.monday(raw.today)), s = T.settings(raw.settings), win = T.sleepWindow(raw);
+    return { week_start: w.monday, free_hours: T.hours(w.free), planned_hours: T.hours(w.planned), free_hours_left: T.hours(w.left), planned_hours_left: T.hours(w.plannedLeft),
+      assumed: { work: s.workSource !== "set", sleep: win.source !== "set" }, sleep_source: win.source, work_source: s.workSource };
+  };
+  /* The weeks ahead: planned against free, so overloaded weeks show early. */
+  T.load = function (raw, weeks) {
+    var out = [], m = T.monday(raw.today);
+    for (var i = 0; i < (weeks || 12); i++) {
+      var w = T.week(raw, T.add(m, i * 7)), fixed = w.days.reduce(function (a, f) { return a + f.booked; }, 0), free = i === 0 ? w.left : w.free, planned = i === 0 ? w.plannedLeft : w.days.reduce(function (a, f) { return a + f.plannedRaw; }, 0);
+      out.push({ week: w.monday, free: T.hours(free), planned: T.hours(planned), booked: T.hours(fixed), over: planned > free, items: w.entries.filter(function (e) { return e.planned; }).length });
+    }
+    return out;
+  };
+
+  /* ---------- hours per area ---------- */
+  /* { from, to, areas: [{ area, hours, default_hours, planned_hours }], kinds, total_hours, default_hours, undated_by_log } */
+  T.hoursByArea = function (raw, from, to) {
+    var by = {}, kinds = {}, tot = 0, def = 0, guess = 0;
+    T.entries(raw, from, to).forEach(function (e) {
+      var a = by[e.area] = by[e.area] || { area: e.area, min: 0, def: 0, planned: 0 };
+      if (e.planned) { a.planned += e.min; return; }
+      a.min += e.min; tot += e.min; kinds[e.kind] = (kinds[e.kind] || 0) + e.min;
+      if (e.def) { a.def += e.min; def += e.min; }
+      if (e.dated === "task_date") guess++;
+    });
+    return { from: from, to: to, total_hours: T.hours(tot), default_hours: T.hours(def), tasks_dated_by_plan: guess,
+      areas: Object.keys(by).map(function (k) { return { area: k, hours: T.hours(by[k].min), default_hours: T.hours(by[k].def), planned_hours: T.hours(by[k].planned) }; }).sort(function (a, b) { return b.hours + b.planned_hours - a.hours - a.planned_hours; }),
+      kinds: Object.keys(kinds).reduce(function (o, k) { o[k] = T.hours(kinds[k]); return o; }, {}) };
+  };
+  /* The last n weeks, hours per area per week, with each area's average over the full weeks before this one. */
+  T.weeksByArea = function (raw, n) {
+    n = n || 12; var m = T.monday(raw.today), start = T.add(m, -(n - 1) * 7), es = T.entries(raw, start, T.add(m, 6)), weeks = [], sum = {};
+    for (var i = 0; i < n; i++) weeks.push({ week: T.add(start, i * 7), by: {}, def: 0, total: 0 });
+    es.forEach(function (e) { if (e.planned) return; var w = weeks[Math.floor(T.diff(start, e.date) / 7)]; if (!w) return; w.by[e.area] = (w.by[e.area] || 0) + e.min; w.total += e.min; if (e.def) w.def += e.min; });
+    var first = weeks.findIndex(function (w) { return w.total > 0; }), full = first < 0 ? [] : weeks.slice(first, n - 1);
+    full.forEach(function (w) { Object.keys(w.by).forEach(function (a) { sum[a] = (sum[a] || 0) + w.by[a]; }); });
+    var avg = {}; Object.keys(sum).forEach(function (a) { avg[a] = full.length ? sum[a] / full.length : null; });
+    return { weeks: weeks, average: avg, averageWeeks: full.length, current: weeks[n - 1] };
+  };
+  /* What took the most time between two dates: single items, biggest first. */
+  T.top = function (raw, from, to, n) {
+    var by = {};
+    T.entries(raw, from, to).forEach(function (e) { if (e.planned) return; var k = e.kind + ":" + e.title, x = by[k] = by[k] || { title: e.title, kind: e.kind, area: e.area, min: 0, times: 0, def: false }; x.min += e.min; x.times++; if (e.def) x.def = true; });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.min - a.min; }).slice(0, n || 5);
+  };
+  /* Training weeks in a row with at least `min` sessions. The week under way and paused weeks never break it. */
+  T.streak = function (workouts, min, today, paused) {
+    var per = {}, n = 0, m = T.monday(today);
+    (workouts || []).forEach(function (w) { var d = day10(w.date); if (d && !w.archived_at) per[T.monday(d)] = (per[T.monday(d)] || 0) + 1; });
+    for (var i = 0; i < 520; i++) {
+      var wk = T.add(m, -i * 7), c = per[wk] || 0, end = T.add(wk, 6);
+      if (c >= (min || 2)) { n++; continue; }
+      if (i === 0 || (paused || []).some(function (p) { return p.start_date <= end && (!p.end_date || p.end_date >= wk); })) continue;
+      break;
+    }
+    return n;
+  };
+
+  /* ---------- the life timeline ---------- */
+  var KIND_ORDER = { place: 0, education: 1, work: 1, relationship: 2, other: 3 };
+  /* Chapters with a lane each: grouped by kind (places first, then education and work, …); inside a group,
+     chapters that overlap in time go to separate lanes. Open chapters run to today. */
+  T.lanes = function (chapters, today) {
+    var list = (chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return Object.assign({}, c, { start: day10(c.start_date), end: day10(c.end_date) || today, ongoing: !c.end_date, group: KIND_ORDER[c.kind] != null ? KIND_ORDER[c.kind] : 3 }); })
+      .sort(function (a, b) { return a.group - b.group || (a.start < b.start ? -1 : a.start > b.start ? 1 : 0); });
+    var lanes = [], base = 0, cur = -1;
+    list.forEach(function (c) {
+      if (c.group !== cur) { cur = c.group; base = lanes.length; }
+      var i = base; while (lanes[i] != null && lanes[i] > c.start) i++;
+      lanes[i] = c.end; c.lane = i;
+    });
+    return { chapters: list, lanes: lanes.length };
+  };
+  T.milestoneDate = function (m) { return day10(m.date) || (m.year ? m.year + "-" + pad(m.month || 1) + "-01" : day10(m.sort_date)); };
+  T.milestonePrecision = function (m) { return m.date ? "day" : m.month ? "month" : "year"; };
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  T.sayDate = function (d, precision) { if (!d) return ""; var y = d.slice(0, 4), m = MON[+d.slice(5, 7) - 1]; return precision === "year" ? y : precision === "month" ? m + " " + y : +d.slice(8, 10) + " " + m + " " + y; };
+  /* Everything on the timeline between two dates. zoom: life | year | week. */
+  T.timeline = function (raw, from, to, zoom) {
+    var today = raw.today, L = T.lanes(raw.chapters, today), ix = T.index(raw);
+    var out = { from: from, to: to, zoom: zoom || "year", today: today,
+      chapters: L.chapters.filter(function (c) { return c.start <= to && c.end >= from; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: c.start, end: c.ongoing ? null : c.end, start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", area: c.area ? T.area(c.area) : null, summary: c.summary || null, lane: c.lane, proposed: c.source === "proposed" }; }),
+      milestones: (raw.milestones || []).filter(function (m) { var d = T.milestoneDate(m); return !m.archived_at && d && d >= from && d <= to; }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed" }; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }) };
+    if (zoom !== "life") {
+      out.events = []; out.deadlines = [];
+      (raw.events || []).forEach(function (e) { if (e.archived_at) return; T.dates(e, from, to).forEach(function (d) { out.events.push({ id: e.id, title: e.title, date: d, time: e.all_day ? null : (e.time_of_day ? String(e.time_of_day).slice(0, 5) : null), area: T.area(e.category), all_day: !!e.all_day }); }); });
+      (raw.actions || []).forEach(function (a) { if (a.archived_at || a.done || a.kind !== "deadline") return; T.dates(a, from, to).forEach(function (d) { out.deadlines.push({ id: a.id, title: a.title, date: d, area: T.areaOfAction(a, ix) }); }); });
+      (raw.projects || []).forEach(function (p) { var d = day10(p.due); if (!p.archived_at && !p.done && d && d >= from && d <= to) out.deadlines.push({ id: p.id, title: p.title, date: d, area: T.areaOfProject(p, ix), project: true }); });
+      out.events.sort(function (a, b) { return a.date < b.date ? -1 : 1; }); out.deadlines.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    }
+    out.goals = T.goals(raw).dated.filter(function (x) { return x.due >= from && today <= to; });
+    return out;
+  };
+  /* Goals for the future lanes: dated ones as bars from now to the due date, the rest in an undated lane. */
+  T.goals = function (raw) {
+    var dated = [], undated = [];
+    (raw.goals || []).forEach(function (x) {
+      if (x.archived_at) return;
+      var row = { id: x.id, title: x.title, area: T.area(x.category), progress: x.score != null && x.score !== "" ? Math.round(+x.score) : null, due: !x.ongoing && x.due ? day10(x.due) : null };
+      if (row.due) dated.push(row); else undated.push(row);
+    });
+    dated.sort(function (a, b) { return a.due < b.due ? -1 : 1; });
+    return { dated: dated, undated: undated };
+  };
+
+  /* ---------- spoken ---------- */
+  var DAYN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var sayH = function (min) { var h = Math.round(min / 60 * 2) / 2; return h === 1 ? "1 hour" : String(h).replace(".5", " and a half") + " hours"; };
+  T.sayH = sayH;
+  /* "How's my week": free hours, the busiest day, the biggest block. Two short sentences. */
+  T.sayWeek = function (raw) {
+    var w = T.week(raw, T.monday(raw.today)), parts = [];
+    parts.push("You have " + sayH(w.left) + " free left this week" + (w.plannedLeft >= 30 ? ", " + sayH(w.plannedLeft) + " of them planned" : ", nothing planned in them") + ".");
+    var ahead = w.entries.filter(function (e) { return e.date >= raw.today; }), load = {}, busiest = null, biggest = null;
+    ahead.forEach(function (e) { load[e.date] = (load[e.date] || 0) + e.min; if (!biggest || e.min > biggest.min) biggest = e; });
+    Object.keys(load).forEach(function (d) { if (!busiest || load[d] > load[busiest]) busiest = d; });
+    if (busiest) parts.push((busiest === raw.today ? "Today" : DAYN[T.dow(busiest)]) + " is the busiest day" + (biggest ? ", and the biggest block is " + biggest.title + ", " + sayH(biggest.min) : "") + ".");
+    else parts.push("Nothing is scheduled for the rest of the week.");
+    return parts.join(" ");
+  };
+
+  T._ = { union: union, cut: cut, total: total, windowParts: windowParts, rule: rule };
+  g.PPTime = T;
+  if (typeof module !== "undefined" && module.exports) module.exports = T;
+})(typeof globalThis !== "undefined" ? globalThis : this);
