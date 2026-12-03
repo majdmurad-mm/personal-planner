@@ -1015,3 +1015,67 @@ Branch v2, December 2026. Notes about people stay private: nothing below names a
   only.
 - **The connector tools run against made-up rows only** until v2 is merged and deployed.
 - **The old People test (`pptest.js`) checks the old neon palette and views.** `pp8test.js` replaces it.
+
+# Decisions: the Spirit pillar (mood, life force, day summaries, experiences)
+
+Branch v2, December 2026. This is the most private data in the planner. Nothing below quotes a journal entry, a summary,
+an emotion or a score. Tests use made-up rows, and screenshots are blurred.
+
+## Step 1: data
+
+- **Migrations** `20261211010000`–`010300`, each with a rollback.
+  - First, a dry run in a rolled-back transaction, with the rollbacks. Afterwards: 0 new columns, the new tables gone,
+    the Spirit events back. Then applied.
+  - `010000` backs up day_summaries, health_checkins and events into `backup_20261211`.
+  - `010100` adds:
+    - `day_summaries.cards`, with one live summary per day;
+    - `health_checkins.emotion` and `emotion2`;
+    - the tables `day_moods`, `journal_suggestions`, `experiences` and `spirit_settings`, all with RLS, each row its
+      owner's.
+  - `010200` adds the private `spirit-photos` bucket.
+  - `010300` moves the 2 events filed under Spirit into `experiences` and archives the events (kept).
+  - The type of the moved concert was corrected afterwards by a one-off data update, not committed.
+- **Day summary cards** live in `day_summaries.cards`, a jsonb list on the day's single summary.
+  - Each card: title, summary, kind (`practical` or `personal`), pillar, project, source, and for personal cards a
+    `tone` (−2…+2) and an emotion.
+  - The old bullet points (`summary`) stay for current callers and the Day page.
+  - *Why one row per day:* the brief asks to merge into the day's summary, never overwrite. A unique index on (owner,
+    date) for live rows makes that structural.
+  - *Other option:* a separate cards table. Rejected, because it adds a join everywhere for small, day-scoped data.
+- **Mood** is resolved in `supabase/functions/_shared/spirit.js` (`PPSpirit`), the same file for the page, Home and
+  the connector. Amplitude and emotion are resolved separately, each from the first source that has it:
+  1. a day the owner set or corrected (`day_moods`), confirmed;
+  2. the owner's check-in: mood 1–5 becomes −2…+2, and its emotion counts too; confirmed;
+  3. a guess, marked "guessed": the personal cards' tone and emotion count twice, the journal's mood tags once.
+     Only reflections count, as on the Mood map.
+  - A day with no source has no mood.
+  - Sleep and stress never enter mood.
+  - **Mood tags → emotions:**
+    - joyful, grateful, proud, hopeful, motivated → happy
+    - calm, reflective → calm
+    - tired → tired
+    - anxious → anxious
+    - stressed → overwhelmed
+    - frustrated, angry → angry
+    - sad → sad
+  - *Why stored corrections plus live guesses:* a correction must stick, while a guess should follow when a note is
+    edited. *Other option:* store every day's mood. Rejected, because stored guesses go stale.
+- **Life force** = min(100, Σ boost × 0.5^(days since the experience ended ÷ half-life)).
+  - **Half-life:** 21 days.
+  - **Boosts:**
+    - travel: 25 + 5 per day away, at most 60
+    - concert: 18
+    - event: 14
+    - nice thing: 9
+    - inspiration: 6
+  - **Size:** small × 0.6, medium × 1, big × 1.5. Travel scales by its length instead.
+  - All of these are settings in `spirit_settings`, with the defaults in the code.
+  - Planned experiences count only once they happen. With no experiences at all the value is blank, not 0.
+  - *Why these numbers:* a two-week trip fills a little over half the battery and fades to a quarter in three weeks.
+    A good month of evenings and a concert keeps it around 40–60. Nine quiet weeks bring it down to about an eighth.
+  - *Other options:* a linear drain, which drops abruptly to zero; or a baseline floor, which would hide the "only
+    work" stretch the brief wants to see.
+- **The Spirit stat** (`PPPillars.spiritStat`): its value is life force when there is one, else the week's mood
+  average. The display shows both: "good · calm · life force 62". The trend follows life force.
+- **Tests:** `_Memory/tests/s1test.js`, 18 checks on made-up rows. They cover guessed vs confirmed, an empty week, a
+  trip boosting the battery, a long empty stretch draining it, settings, and "fewer than five examples hidden".

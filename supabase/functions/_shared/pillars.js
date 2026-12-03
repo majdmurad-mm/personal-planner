@@ -123,6 +123,16 @@
     return P.stat("people", { value: v, display: v == null ? null : st.word, label: "close circle", trend: st.trend || null, trend_good: !st.trend || st.trend === "steady" ? null : st.trend === "up", as_of: st.as_of || null,
       note: v == null ? "Nobody is in the inner or close band yet." : st.n + " people: " + st.pos + " positive, " + st.neu + " neutral, " + st.neg + " strained" });
   };
+  /* Spirit: two scores, from PPSpirit.stat() (_shared/spirit.js): the past week's mood (word and main emotion) and
+     today's life force (0–100). value is life force when there is one, else the mood average; display shows both. */
+  P.spiritStat = function (st) {
+    st = st || {}; var m = st.mood || {}, l = st.life_force || null;
+    var has = (m.known_days || 0) > 0 || l;
+    var disp = has ? [m.word ? m.word + (m.emotion ? " · " + m.emotion : "") : null, l ? "life force " + l.value : null].filter(Boolean).join(" · ") : null;
+    var trend = l ? l.trend : m.trend || null;
+    return Object.assign(P.stat("spirit", { value: !has ? null : l ? l.value : m.avg, display: disp, label: "mood · life force", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
+      note: !has ? "No mood or experiences yet." : (m.words ? "Week: " + m.words : "No mood this week") + (l ? "; life force " + l.value : "") }), { mood: m, life_force: l });
+  };
   /* The six stats in pillar order. stats: { key: stat }. Missing ones are "coming". */
   P.character = function (stats, list) {
     return (list || P.LIST).slice().sort(function (a, b) { return a.position - b.position; }).map(function (p) { var s = stats && stats[p.key]; return Object.assign({ name: p.name, colour_token: p.colour_token }, s || P.coming(p.key, P.comingLabel(p.key))); });
@@ -132,7 +142,7 @@
     var word = { up: "up", down: "down", steady: "steady" }, have = chars.filter(function (c) { return c.status === "ok"; }), none = chars.filter(function (c) { return c.status !== "ok"; });
     var a = have.map(function (c) {
       var v = c.pillar === "money" ? Math.round(c.value).toLocaleString("en-GB") + " euros" : c.pillar === "time" ? String(c.value).replace(/\.0$/, "") + " free hours left this week" : String(c.value);
-      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.pillar === "people" ? "close circle " + c.display : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
+      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.pillar === "people" ? "close circle " + c.display : c.pillar === "spirit" ? "spirit " + c.display : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
     });
     var s1 = a.length ? a.join("; ").replace(/^./, function (ch) { return ch.toUpperCase(); }) + "." : "No pillar has a value yet.";
     var noData = none.filter(function (c) { return c.status === "no_data"; }).map(function (c) { return c.name; }), coming = none.filter(function (c) { return c.status === "coming"; }).map(function (c) { return c.name; });

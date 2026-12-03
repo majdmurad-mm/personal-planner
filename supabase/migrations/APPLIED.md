@@ -129,3 +129,14 @@ rolled-back transaction first (after the rollback: 0 new columns left).
 | 20261210009100_people_connection | 2026-12-03 | same run (108 people start in a band from their circle, 33 without one) |
 | 20261210009200_people_photos_bucket | 2026-12-03 | same run (private bucket people-photos, per-user folder policy) |
 | 20261210009300_people_bands_reset | 2026-12-03 | Supabase SQL editor, run twice while the formula was settled (counts after: 108 with a starting band, 33 without, 0 live history) |
+
+Spirit pillar step 1 (day summary cards, mood, journal suggestions, experiences, life force settings, photo bucket).
+Dry run with the rollbacks in a rolled-back transaction first. Note: the SQL editor now offers "Run and enable RLS";
+use "Run without RLS" (every new table enables RLS itself; the auto-added step ran after the rollbacks and failed).
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261211010000_spirit_backup | 2026-12-03 | Supabase SQL editor (backup_20261211) |
+| 20261211010100_spirit_data | 2026-12-03 | same run |
+| 20261211010200_spirit_photos_bucket | 2026-12-03 | same run (private bucket spirit-photos) |
+| 20261211010300_spirit_move_items | 2026-12-03 | same run (2 Spirit events moved to experiences, events archived) |
