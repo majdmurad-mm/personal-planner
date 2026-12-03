@@ -169,7 +169,7 @@ h1[tabindex="-1"]:focus{outline:none}
 .wm-badge .wmono text{font:600 20px var(--ui-display)}
 .wm-badge .wimg{object-fit:contain;border-radius:4px}
 .wm-gt{display:grid;gap:2px;min-width:0}
-.wm-gt b{font:400 17px/1.15 var(--ui-display);text-transform:uppercase;letter-spacing:.02em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wm-gt b{font:400 15px/1.15 var(--ui-display);text-transform:uppercase;letter-spacing:.02em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .wm-gt small{font:400 12.5px/1.2 var(--ui-mono);color:var(--ui-muted)}
 .wm-ico{position:absolute;right:6px;bottom:6px;width:24px;height:24px;border-radius:4px;color:var(--ui-muted);font-size:13px;display:grid;place-items:center}
 .wm-ico:hover,.wm-ico:focus-visible{color:var(--ui-ink);background:var(--ui-sunk)}
