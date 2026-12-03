@@ -17,7 +17,7 @@ Z-Anatomy also bundles a few models under non-commercial licences (named in its 
 out (`EXCLUDE_SOURCES`), so everything it writes stays CC BY-SA, and its report says how many parts were left out.
 
 The source files are never committed here. The converted files are adaptations, so they carry CC BY-SA 4.0 and
-live, with their licence file, in the separate assets repository.
+live, with their licence file, in Supabase storage (see Storage below).
 
 ## Budget
 
@@ -29,3 +29,15 @@ live, with their licence file, in the separate assets repository.
 | Organs | 220,000 | under 5 MB |
 
 `report.json` lists the real triangles and bytes per layer against these numbers.
+
+## Storage
+
+The converted files live in the public Supabase storage bucket `anatomy` (migration
+`supabase/migrations/20261206005000_anatomy_bucket.sql`: anyone can read, only the owner can write), in a versioned
+folder: `anatomy/v1/` holds outer.glb, muscles.glb, skeleton.glb, organs.glb, parts.json and LICENSE.txt.
+
+Every file is uploaded with `cacheControl: "31536000"` (one year), so browsers keep it and a repeat visit loads the
+3D body without touching the network. Because of that, **never overwrite a file in `v1/`**: a browser that already has
+it would keep the old copy for up to a year. A new conversion goes into a new folder (`v2/`), and the page and the
+connector switch to it (`anatomyBase()` in health/bodypage.js, `anatomyParts()` in planner-mcp, and
+`shared/build-region-parts.js` for body_region_parts).
