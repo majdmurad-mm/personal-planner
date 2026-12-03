@@ -351,3 +351,7 @@ h1[tabindex="-1"]:focus{outline:none}
 .wo-goal{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
 @media (prefers-reduced-motion:reduce){.wm-nb:hover,.wm-card:hover,.wk.ppui .btn:hover{transform:none}}
 .wk.ppui .tabs{width:fit-content;max-width:100%;flex-wrap:wrap}
+
+/* an admin project (Planner pillar) in the standard template: Planner purple instead of Work orange */
+.wk.ppui.is-planner{--ui-accent:var(--area-planner,#6331A0);--ui-fill:var(--area-planner,#6331A0);--ui-fill-ink:#F4F1EB;--ui-glow:rgba(99,49,160,.30);--glow-c:var(--area-planner,#6331A0)}
+.wk.ppui.is-planner[data-theme=dark]{--ui-accent:#B691D4;--ui-fill:#7A4BB0;--ui-glow:rgba(182,145,212,.34);--glow-c:#B691D4}

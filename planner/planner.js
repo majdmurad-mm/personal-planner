@@ -142,7 +142,7 @@
       el.innerHTML = h;
       var f = S.focusKey ? el.querySelector(S.focusKey) : fsel ? el.querySelector(fsel) : null; S.focusKey = null;
       if (f) f.focus();
-      if (S.menu) { var m = el.querySelector(".menu button"); if (m && !f) m.focus(); }
+      if (S.menu && S.menuFocus) { var m = el.querySelector(".menu button"); if (m) m.focus(); } S.menuFocus = false;
       if (S.adding != null) { var inp = el.querySelector(".addf input"); if (inp) inp.focus(); }
     }
 
@@ -182,7 +182,7 @@
       if (d("act") === "older") { S.older = !S.older; render(); return; }
       if (d("act") === "newproj") { S.newProj = !S.newProj; render(); if (S.newProj) { var ni = el.querySelector(".np input"); if (ni) ni.focus(); } return; }
       if (d("st")) { var c = findCard(d("st")); if (c) setStatus(c, c.status === "done" ? "open" : "done"); return; }
-      if (d("menu")) { S.menu = S.menu === d("menu") ? null : d("menu"); render(); return; }
+      if (d("menu")) { S.menu = S.menu === d("menu") ? null : d("menu"); S.menuFocus = !!S.menu; render(); return; }
       if (d("set")) { var c2 = findCard(d("k")); if (c2) setStatus(c2, d("set")); return; }
       if (d("move") != null) { var c3 = findCard(d("k")); if (c3) move(c3, d("move")); return; }
       if (d("open")) { if (o.onOpenItem) o.onOpenItem(d("open")); return; }

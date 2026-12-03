@@ -12,7 +12,7 @@
   var wdm = function (s) { return s ? dt(s).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "—"; };
   var rel = function (s, today) { if (!s) return ""; var n = Math.round((dt(s) - dt(today)) / 864e5); return n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n < 0 ? -n + " days ago" : n < 7 ? "in " + n + " days" : ""; };
   var TABS = [["overview", "Overview"], ["tasks", "Tasks"], ["comm", "Communication"], ["docs", "Documents"], ["notes", "Notes"]];
-  var PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", skills: "Skills" };
+  var PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", planner: "Planner", skills: "Skills" };
   var PILLAR_TOKEN = { health: "health", money: "task", time: "work", work: "work", people: "people", spirit: "spirit", skills: "growth" };
   var chip = function (k) { return '<span class="pchip" style="--c:var(--area-' + (PILLAR_TOKEN[k] || "none") + ');--cs:var(--area-' + (PILLAR_TOKEN[k] || "none") + '-soft)">' + esc(PILLAR_NAME[k] || k) + "</span>"; };
   var status = function (s) { return '<span class="st st-' + esc(s) + '">' + esc(W.STATUS_NAME[s] || s) + "</span>"; };
@@ -69,7 +69,9 @@
       var H = M.header;
       var I = window.PPWorkIcons, praw = (S.raw.projects || []).filter(function (x) { return x.id === H.id; })[0] || {}, graw = H.goal ? (S.raw.goals || []).filter(function (x) { return x.id === H.goal.id; })[0] : null;
       var gi = graw ? W.map(S.raw, S.raw.today).goals.map(function (x) { return x.id; }).indexOf(graw.id) : 0, gcol = graw ? I.colourOf(graw, Math.max(0, gi)) : "var(--ui-accent)", gcolT = graw && theme === "dark" ? I.darkOf(gcol) : gcol;
-      var head = '<header class="phead wk-ph" style="--g:' + gcolT + '"><span class="wk-band" aria-hidden="true"></span><button class="pp-btn br sm back" data-act="back">Work</button><div class="wk-phrow"><button type="button" class="wk-picon" data-act="picker" aria-expanded="' + S.picker + '" aria-label="Change the project icon" title="Change the project icon">' + I.projectIcon(praw, S.raw.iconUrls) + '</button>' + (S.picker ? I.picker("project", H.id, praw.map_icon) : "") + '<div class="ptitle"><p class="eyebrow ar">' + (graw ? '<span class="wk-gb">' + I.badge(graw, S.raw.iconUrls) + "</span>" : "") + esc(H.side_name ? "Work · " + (H.goal ? H.goal.title : H.side_name) : PILLAR_NAME[H.pillar] || "Project") + '</p><h1 tabindex="-1">' + esc(H.title) + '</h1><p class="subt">' + status(H.status) +
+      // an admin project (Planner pillar, 3 Dec) opens in the same template, in Planner purple, with a way back to the Planner
+      S.isPlanner = praw.pillar === "planner" || (!praw.pillar && !!graw && graw.pillar === "planner"); if (S.isPlanner) gcolT = "var(--area-planner)";
+      var head = '<header class="phead wk-ph" style="--g:' + gcolT + '"><span class="wk-band" aria-hidden="true"></span><button class="pp-btn br sm back" data-act="' + (S.isPlanner ? "back-planner" : "back") + '">' + (S.isPlanner ? "Planner" : "Work") + '</button><div class="wk-phrow"><button type="button" class="wk-picon" data-act="picker" aria-expanded="' + S.picker + '" aria-label="Change the project icon" title="Change the project icon">' + I.projectIcon(praw, S.raw.iconUrls) + '</button>' + (S.picker ? I.picker("project", H.id, praw.map_icon) : "") + '<div class="ptitle"><p class="eyebrow ar">' + (graw ? '<span class="wk-gb">' + I.badge(graw, S.raw.iconUrls) + "</span>" : "") + esc(H.side_name ? "Work · " + (H.goal ? H.goal.title : H.side_name) : PILLAR_NAME[H.pillar] || "Project") + '</p><h1 tabindex="-1">' + esc(H.title) + '</h1><p class="subt">' + status(H.status) +
         "<span>" + (H.start_date || H.end_date ? esc(dmy(H.start_date)) + " – " + esc(H.end_date ? dmy(H.end_date) : "open") : "No dates set") + "</span>" + (H.due ? "<span>due " + esc(dmy(H.due)) + "</span>" : "") +
         (H.second_pillars.length ? '<span class="also">also feeds ' + H.second_pillars.map(chip).join("") + "</span>" : "") + (H.goal ? '<span>goal: <button class="link" data-goal="' + esc(H.goal.id) + '">' + esc(H.goal.title) + "</button></span>" : "") + '</p></div><div class="acts"><button class="pp-btn br" data-act="edit">Edit</button></div></div></header>';
       var info = '<section class="info" aria-label="Info bar">' + M.info.map(function (f) { return '<div class="f" data-f="' + esc(f.key) + '"><span class="lab">' + esc(f.label) + '</span><b class="' + (f.blur && f.value != null && !S.unblur ? "blur" : "") + '"' + (f.blur && f.value != null ? ' data-blur="1"' : "") + ">" + esc(f.display) + "</b>" + (f.note || f.date ? "<small>" + esc((f.date ? dm(f.date) + " · " : "") + (f.note || "")) + "</small>" : "") + "</div>"; }).join("") +
@@ -142,7 +144,9 @@
       if (S.view !== "project" && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); return; }
       if (map) { map.destroy(); map = null; }
       wk.classList.toggle("onmap", S.view !== "project");
+      S.isPlanner = false;
       wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : mapPage()) + "</div>";
+      wk.classList.toggle("is-planner", S.view === "project" && !!S.isPlanner);
       if (S.view !== "project") mountMap();
     }
     function fitMap() { var m = root.querySelector("#wmap"); if (!m) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY); m.style.height = Math.max(420, (document.documentElement.clientHeight || window.innerHeight) - top - 12) + "px"; }
@@ -187,6 +191,7 @@
       if (d.unlink) return void saved(call("onUnlink", S.id, d.kind, d.unlink), "Unlinked. The link is archived, nothing is deleted.");
       var a = d.act;
       if (a === "back") go("overview");
+      if (a === "back-planner") return call("onGo", "plan");
       else if (a === "edit") { S.edit = !S.edit; S.fields = false; render(); }
       else if (a === "fields") { S.fields = !S.fields; S.edit = false; render(); }
       else if (a === "find") { S.finder = { kind: d.kind, q: "" }; render(); var i = root.querySelector(".finder input"); if (i) i.focus(); }

@@ -1356,3 +1356,45 @@ Branch v2, December 2026.
   - `mcptest/planner7.mjs`, 9 checks, all passing.
   - The Work, People, Spirit and Day connector tests still pass, with their tool counts updated.
   - The Work test now sets Spirit as a second pillar instead of Skills, because Skills reads as Work now.
+
+## Step 6: checks
+
+- **`_Memory/tests/pl6test.js`, 84 checks, all passing,** on a made-up week (`_Memory/planner_test.html`). It runs at
+  1280×720, 1570×585 and 390×844, each in light and dark, with reduced motion in the dark runs. It checks:
+  - **Display:** the date numerals, five ring counters, seven columns with today lit (one day on a phone), no
+    sideways scrolling, every card naming its pillar, and the No date tray.
+  - **Readability:** body text at least 14 px, labels at least 12 px, contrast at least 4.5:1.
+  - **The counter filter:** it shows only its pillar, and choosing it again clears it.
+  - **Status:** each of the 14 status buttons, clicked one by one, changes only its own card and then changes it
+    back. Every click is one save, by key.
+  - **Overflow:** "+ n more" opens in place.
+  - **Dragging:** dragging a card moves only that card, with one save.
+  - **Keyboard only:** the ⋯ menu opens with focus inside, arrow keys move through it, and Escape returns focus.
+    "Move to…" moves a card. `[ + ]` adds "call the landlord 10:00" as a Planner task at 10:00.
+  - **Reduced motion:** today's column does not lift.
+  - **Phone:** ‹ › step through the days.
+  - **Admin projects:** they show icons, waiting projects say what they wait on, done ones are folded, it is a list
+    on a phone, and a card opens the template.
+  - **Errors:** no console errors.
+- **Found and fixed while checking:**
+  - The ⋯ menu kept focus on its button instead of moving it inside.
+  - The project template looked like Work for admin projects. It now follows the project's pillar: Planner purple
+    and a `[ Planner ]` back button. The sidebar still marks Work while the template is open (see step 3).
+  - Work's icon file was cached without the new icons (WORK_VER is now 10).
+- **On real data,** in the signed-in app:
+  - The Planner page loads (7 columns, 5 counters, 5 projects, 4 tasks in the tray) with no console errors and no
+    sideways scrolling.
+  - `#/skills` lands on the Planner, Time shows only Life and Year, and the Character page shows Planner in purple
+    and no Skills.
+  - The Work suite (`wk7test`) and the Time suite (`tm6test`) still pass.
+- **Screenshots:** `_Memory/tests/shots/planner/` (git-ignored), with the made-up week and one real project page,
+  blurred.
+
+## Not done, or not checked
+
+- **The connector tools go live only when v2 is merged** (the deploy runs from master).
+- **Drag and drop was tested with drag events in the page,** not with a real mouse drag. The keyboard "Move to"
+  covers the same move.
+- **Habits can't be ticked from the week yet.** Their tick lives in the tracker, so habit cards show "repeats".
+- **No status, move or add was tried on real data.** The checks used the made-up week, so real tasks stayed as they
+  were.
