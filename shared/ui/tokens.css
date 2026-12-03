@@ -1,0 +1,67 @@
+/* Planner UI tokens: the new visual language (technical-manual styleguide). One accent per pillar; Health is the
+   first page that uses it. Scope: any element with class "ppui" (light), "ppui" + data-theme="dark" (dark).
+   Works inside shadow roots: import this file into the root, put class="ppui" on the page's top element.
+   Set --ui-accent (and --ui-accent-ink, --ui-glow) per pillar; the default is Health green.
+
+   Contrast (WCAG 2): ink on paper 14.9:1, muted 6.3:1, accent 4.8:1, pain 5.1:1, watch 5.1:1, medical 6.1:1, cleared 5.0:1 (light);
+   paper on ink 14.4:1, muted 7.2:1, accent 8.5:1, pain 6.2:1, watch 9.1:1, medical 7.0:1, cleared 6.0:1 (dark). */
+.ppui{
+  /* ground and ink */
+  --ui-paper:#F1EEE7;        /* page ground: warm paper */
+  --ui-card:#F7F5F0;         /* a card, raised a little */
+  --ui-sunk:#E7E3DA;         /* an input, pressed in */
+  --ui-ink:#1B1B19;          /* text */
+  --ui-muted:#58564F;        /* secondary text, labels */
+  --ui-faint:#8A877E;        /* decoration only, never text */
+  --ui-line:rgba(27,27,25,.18);
+  --ui-line-strong:rgba(27,27,25,.42);
+  --ui-shadow:rgba(27,27,25,.10);
+  /* one accent */
+  --ui-accent:#00793D;       /* Health green */
+  --ui-accent-ink:#F1EEE7;   /* text on a filled accent */
+  --ui-accent-soft:#D3E5D7;  /* a quiet tint of the accent (selected rows) */
+  --ui-glow:rgba(0,121,61,.30);
+  /* status: always with a second cue (filled dot = pain, ring = watch, square = medical) */
+  --ui-pain:#B23A26;
+  --ui-watch:#875C00;
+  --ui-medical:#3F4FB3;
+  --ui-cleared:#69665D;
+  /* type */
+  --ui-display:"PP Departure Mono","PP Plex Mono",ui-monospace,Consolas,monospace;
+  --ui-mono:"PP Plex Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+  --ui-sans:"PP Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --ui-fs-label:12px;        /* uppercase labels: never smaller */
+  --ui-fs-body:14px;         /* body text: never smaller */
+  --ui-fs-num:22px;          /* stat values */
+  --ui-fs-title:26px;        /* page titles (display face) */
+  --ui-track:.08em;          /* letter-spacing for uppercase labels */
+  /* space, shape, lines */
+  --ui-s1:4px;--ui-s2:8px;--ui-s3:12px;--ui-s4:16px;--ui-s5:24px;--ui-s6:32px;
+  --ui-radius:4px;
+  --ui-rule:1px dotted var(--ui-line-strong);
+  --ui-lift:0 1px 0 var(--ui-shadow),0 2px 5px var(--ui-shadow);           /* cards and buttons, slightly raised */
+  --ui-press:inset 0 1px 3px var(--ui-shadow),inset 0 0 0 1px var(--ui-line); /* inputs and pressed buttons */
+  --ui-hover:0 0 0 1px var(--ui-accent),0 0 12px var(--ui-glow);          /* soft accent glow */
+  --ui-focus:0 0 0 2px var(--ui-paper),0 0 0 4px var(--ui-accent);        /* keyboard focus ring */
+  color-scheme:light;
+}
+.ppui[data-theme=dark]{
+  --ui-paper:#1B1B19;
+  --ui-card:#242421;
+  --ui-sunk:#131311;
+  --ui-ink:#EEEAE1;
+  --ui-muted:#ABA79B;
+  --ui-faint:#6F6C64;
+  --ui-line:rgba(238,234,225,.16);
+  --ui-line-strong:rgba(238,234,225,.38);
+  --ui-shadow:rgba(0,0,0,.45);
+  --ui-accent:#5CCB89;
+  --ui-accent-ink:#11140F;
+  --ui-accent-soft:#2A3D2F;
+  --ui-glow:rgba(92,203,137,.32);
+  --ui-pain:#EE7A63;
+  --ui-watch:#E6B54E;
+  --ui-medical:#93A0F0;
+  --ui-cleared:#9C988D;
+  color-scheme:dark;
+}

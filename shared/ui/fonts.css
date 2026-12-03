@@ -1,0 +1,14 @@
+/* Planner UI fonts, hosted in the repo so the app works offline. All SIL Open Font License 1.1 (licence files in
+   this folder). Loaded once into the document head: font faces declared inside a shadow root are not applied, and
+   the families are namespaced ("PP …") so they never clash with a font the planner already uses.
+     PP Departure Mono  page titles, sparingly          Departure Mono 1.500, Helena Zhang
+     PP Plex Mono       labels, numbers, buttons         IBM Plex Mono 2.5.0 (Latin subset)
+     PP Plex Sans       notes and longer text            IBM Plex Sans 2.0.0 (Latin subset)
+   Glyphs outside the Latin subsets fall back to the system font. */
+@font-face{font-family:"PP Departure Mono";src:url("fonts/DepartureMono-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"PP Plex Mono";src:url("fonts/IBMPlexMono-Regular-Latin1.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"PP Plex Mono";src:url("fonts/IBMPlexMono-Medium-Latin1.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"PP Plex Mono";src:url("fonts/IBMPlexMono-SemiBold-Latin1.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"PP Plex Sans";src:url("fonts/IBMPlexSans-Regular-Latin1.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"PP Plex Sans";src:url("fonts/IBMPlexSans-Medium-Latin1.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"PP Plex Sans";src:url("fonts/IBMPlexSans-SemiBold-Latin1.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
