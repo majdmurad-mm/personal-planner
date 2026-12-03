@@ -122,6 +122,12 @@
     };
   };
   /* one number per day for trends; null where there is no data */
+  /* finance ledger rows (fin_transactions) to the Day's money list. Moves between my own accounts and money put
+     into savings are not spending, so they are left out. */
+  D.ledgerTx = function (rows) {
+    return (rows || []).filter(function (t) { return !t.internal && t.kind !== "internal" && t.kind !== "investment"; })
+      .map(function (t) { return { date: t.date, description: [t.counterparty, t.purpose].filter(Boolean).join(" · ") || "Transaction", amount: t.amount, area: t.category || "" }; });
+  };
   D.METRICS = { sleepScore: "Sleep score", mood: "Mood", stressAvg: "Stress", steps: "Steps", restingHr: "Resting heart rate", workoutVolume: "Workout volume (kg)", tasksDone: "Tasks done", spending: "Spending" };
   D.metric = function (day, m) {
     if (m === "steps" || m === "restingHr") return day.health ? day.health[m] : null;

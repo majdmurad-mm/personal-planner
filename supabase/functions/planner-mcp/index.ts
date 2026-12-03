@@ -864,7 +864,7 @@ tool("geocode_address", {
 });
 
 tool("get_finance", {
-  description: "The user's finance accounts with their balances, plus transactions over a date range (defaults to the last 30 days). Amounts are positive for money in, negative for money out.",
+  description: "The finance ledger in short: every account with its latest balance and the date it was read, plus transactions over a date range (defaults to the last 30 days). Amounts are positive for money in, negative for money out. A transaction without a category is in 'To check'.",
   inputSchema: z.object({
     from: z.string().optional().describe("YYYY-MM-DD inclusive lower bound (default: 30 days ago)"),
     to: z.string().optional().describe("YYYY-MM-DD inclusive upper bound (default: today)"),
@@ -873,24 +873,32 @@ tool("get_finance", {
   handler: async (args: { from?: string; to?: string; includeArchived?: boolean }) => {
     const to = args.to || todayUTC();
     const from = args.from || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-    const [accR, txR] = await Promise.all([
-      owned("finance_accounts").order("position"),
-      owned("finance_transactions").gte("date", from).lte("date", to).order("date", { ascending: false }),
+    // The ledger (fin_*) is the one finance model; the legacy finance_accounts / finance_transactions are archived.
+    let accQ = owned("fin_accounts").order("position"); if (!args.includeArchived) accQ = accQ.is("archived_at", null);
+    const [accR, balR, loanR, txR] = await Promise.all([
+      accQ, owned("fin_balances").order("as_of", { ascending: false }).limit(2000), owned("fin_loans"),
+      owned("fin_transactions").is("archived_at", null).gte("date", from).lte("date", to).order("date", { ascending: false }).limit(2000),
     ]);
-    if (accR.error) return fail(accR.error.message);
-    if (txR.error) return fail(txR.error.message);
-    const accounts = (accR.data || []).filter((a) => args.includeArchived ? true : !a.archived);
+    for (const r of [accR, balR, txR]) if (r.error) return fail(r.error.message + FIN2_HINT);
+    // deno-lint-ignore no-explicit-any
+    const latest: Record<string, any> = {}; for (const b of balR.data || []) if (!latest[b.account_id]) latest[b.account_id] = b;
+    // deno-lint-ignore no-explicit-any
+    const loans: Record<string, any> = {}; for (const l of (loanR.error ? [] : loanR.data || [])) loans[l.account_id] = l;
     return ok({
       from, to,
-      accounts: accounts.map((a) => ({
-        id: a.id, name: a.name, type: a.type, balance: Number(a.balance) || 0,
-        currency: a.currency || "EUR", archived: !!a.archived,
-        loanMonthlyPayment: a.loan_monthly_payment, loanInterestRate: a.loan_interest_rate,
-        loanOriginalAmount: a.loan_original_amount, loanPurpose: a.loan_purpose || "",
-      })),
-      transactions: (txR.data || []).map((t) => ({
-        id: t.id, accountId: t.account_id, date: t.date, description: t.description || "",
-        amount: Number(t.amount) || 0, area: t.area, subcategory: t.subcategory || "", source: t.source,
+      // deno-lint-ignore no-explicit-any
+      accounts: (accR.data || []).map((a: any) => {
+        const b = latest[a.id], l = loans[a.id];
+        return {
+          id: a.id, key: a.key, bank: PPFin.bankName(a.bank), name: a.name, type: a.type, currency: a.currency || "EUR", myShare: Number(a.my_share),
+          balance: b ? Number(b.balance) : null, asOf: b ? b.as_of : null, archived: !!a.archived_at,
+          loan: l ? { lender: l.lender, ratePct: l.rate_pct, monthlyPayment: l.monthly_payment, endDate: l.end_date, originalAmount: l.original_amount } : undefined,
+        };
+      }),
+      // deno-lint-ignore no-explicit-any
+      transactions: (txR.data || []).map((t: any) => ({
+        id: t.id, accountId: t.account_id, date: t.date, counterparty: t.counterparty || "", purpose: t.purpose || "",
+        amount: Number(t.amount), category: t.category, kind: t.kind, internal: !!t.internal, source: t.source,
       })),
     });
   },
@@ -929,7 +937,7 @@ async function finLoanDebt(): Promise<number | null> {
 // deno-lint-ignore no-explicit-any
 function finFind(accounts: any[], bank: string | undefined, ref: string): any {
   const pool = bank ? accounts.filter((a) => a.bank === bank) : accounts, r = String(ref || "").trim(), slug = PPFin.slug(r), l4 = /^[0-9A-Za-z]{4}$/.test(r) ? r.toUpperCase() : null;
-  return pool.find((a) => a.key === r || a.key === slug) || pool.find((a) => String(a.name).toLowerCase() === r.toLowerCase()) || (l4 && pool.find((a) => a.iban_last4 === l4)) || pool.find((a) => PPFin.norm(a.name).includes(PPFin.norm(r)) && PPFin.norm(r).length >= 4) || null;
+  return pool.find((a) => a.id === r || a.key === r || a.key === slug) || pool.find((a) => String(a.name).toLowerCase() === r.toLowerCase()) || pool.find((a) => (a.aliases || []).some((x: string) => PPFin.norm(x) === PPFin.norm(r))) || (l4 && pool.find((a) => a.iban_last4 === l4)) || pool.find((a) => PPFin.norm(a.name).includes(PPFin.norm(r)) && PPFin.norm(r).length >= 4) || null;
 }
 const FIN_BANK = z.string().min(2).max(30).describe("volksbank, scalable, dkb or other");
 const FIN_TYPE = z.enum(["checking", "savings", "credit_card", "investment", "building_savings", "loan", "share", "shared"]);
@@ -2847,7 +2855,7 @@ async function dayRaw(from: string, to: string) {
   const span = (t: string) => owned(t).gte("date", from).lte("date", to);
   const [L, health, workouts, activities, checkins, entries, vars, tx, log, notes, summaries] = await Promise.all([
     ccLoad(), rows(span("health_daily").is("archived_at", null)), rows(span("workouts").is("archived_at", null)), rows(span("activities").is("archived_at", null)),
-    rows(span("health_checkins").is("archived_at", null)), rows(span("tracker_entries")), rows(owned("tracker_variables")), rows(span("finance_transactions")),
+    rows(span("health_checkins").is("archived_at", null)), rows(span("tracker_entries")), rows(owned("tracker_variables")), rows(span("fin_transactions").is("archived_at", null).select("date,amount,counterparty,purpose,category,kind,internal")),
     rows(db.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("user_id", OWNER).in("table_name", ["actions", "people"]).eq("op", "update").order("created_at", { ascending: false }).limit(5000)),
     rows(span("journal").is("archived_at", null)),
     rows(span("day_summaries").is("archived_at", null)),
@@ -2857,7 +2865,7 @@ async function dayRaw(from: string, to: string) {
   const sets = ids.length ? await rows(db.from("workout_sets").select("workout_id,exercise_index,set_index,exercise,set_type,weight_kg,reps,distance_m,duration_seconds,superseded_at").eq("user_id", OWNER).in("workout_id", ids).order("exercise_index").order("set_index").limit(5000)) : [];
   const names: Record<string, string> = {}; for (const v of vars) names[v.id] = v.name;
   return {
-    health, workouts, sets, activities, checkins, transactions: tx, log, summaries,
+    health, workouts, sets, activities, checkins, transactions: PPDay.ledgerTx(tx), log, summaries,
     // deno-lint-ignore no-explicit-any
     tracker: entries.map((e: any) => ({ date: e.date, value: e.value, name: names[e.variable_id] || "Item" })),
     // deno-lint-ignore no-explicit-any
@@ -3034,26 +3042,42 @@ tool("set_item_location", {
 
 tool("log_transaction", {
   description:
-    "Record a finance transaction against an existing account. Amount is POSITIVE for money in and NEGATIVE for money out — a €12 lunch is -12. Call get_finance (view summary) first for account ids.",
+    "Record one transaction the owner tells you about (cash, or one not yet read from the bank) in the finance ledger. Amount is POSITIVE for money in and NEGATIVE for money out: a 12 EUR lunch is -12. account is the account's key, name or id (get_finance view accounts lists them); accountId still works. Without a category it is matched by the rules, and if none fits it goes to 'To check'. The same transaction sent twice is kept once.",
   inputSchema: z.object({
-    accountId: z.string().describe("id of an existing account (from get_finance, view summary)"),
+    account: z.string().max(120).optional().describe("the account's key, name or id"),
+    accountId: z.string().optional().describe("older name for account"),
     amount: z.number().describe("positive = money in, negative = money out"),
-    description: z.string(),
-    date: z.string().optional().describe("YYYY-MM-DD; defaults to today (Berlin)"),
-    area: z.enum(AREA_INPUT).optional().describe("which life area this spend belongs to"),
-    subcategory: z.string().optional(),
+    description: z.string().min(1).max(400).describe("who it was paid to or from, and what for"),
+    date: z.string().regex(FIN_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)"),
+    category: z.string().max(80).optional().describe("a category name from the Spending page"),
+    area: z.enum(AREA_INPUT).optional().describe("ignored, kept so older calls still work"),
+    subcategory: z.string().optional().describe("older name for category"),
   }),
+  // deno-lint-ignore no-explicit-any
   handler: async (args: any) => {
-    const { data, error } = await safeWrite((p) => db.from("finance_transactions").insert(p).select().single(), {
-      user_id: OWNER, account_id: args.accountId, date: args.date || todayUTC(),
-      description: args.description, amount: args.amount, area: args.area || null,
-      // source is free text (the app writes "manual", importers write "csv"/"pdf", and
-      // nothing branches on it) — "mcp" keeps the provenance visible so a transaction
-      // this connector added can be told apart from one the user typed in themselves.
-      subcategory: args.subcategory || "", source: "mcp",
+    const ref = args.account || args.accountId; if (!ref) return fail("say which account (its key, name or id)");
+    const date = args.date || berlinToday(); if (date > berlinToday()) return fail("date is in the future");
+    const [acc, rules, cats] = await Promise.all([owned("fin_accounts").is("archived_at", null), owned("fin_rules").is("archived_at", null), owned("fin_categories").is("archived_at", null)]);
+    if (acc.error) return fail(acc.error.message + FIN2_HINT);
+    const row = finFind(acc.data || [], undefined, ref);
+    // deno-lint-ignore no-explicit-any
+    if (!row) return fail("no account matches '" + ref + "'. Known: " + (acc.data || []).map((y: any) => y.bank + "/" + y.key).join(", "));
+    const t = { date, amount: args.amount, counterparty: PPFin.scrub(String(args.description)).slice(0, 160), purpose: "" };
+    const fingerprint = PPFin.fingerprints([t])[0];
+    const had = await db.from("fin_transactions").select("id").eq("user_id", OWNER).eq("account_id", row.id).eq("fingerprint", fingerprint).limit(1);
+    if (had.error) return fail(had.error.message);
+    if (had.data && had.data[0]) return ok({ ok: true, id: had.data[0].id, alreadyThere: true });
+    // deno-lint-ignore no-explicit-any
+    const named = String(args.category || args.subcategory || "").trim(), known = (cats.error ? [] : cats.data || []).find((c: any) => c.name.toLowerCase() === named.toLowerCase());
+    const category = known ? known.name : (named || PPFin.categorize(t, rules.error ? [] : rules.data || []));
+    // deno-lint-ignore no-explicit-any
+    const grp = known ? known.category_group : ((cats.data || []).find((c: any) => category && c.name.toLowerCase() === String(category).toLowerCase()) || {}).category_group;
+    const kind = grp === "internal" ? "internal" : grp === "investment" ? "investment" : grp === "loan" ? "loan_payment" : grp === "income" || args.amount > 0 ? "income" : "spending";
+    const { data, error } = await safeWrite((p) => db.from("fin_transactions").insert(p).select("id").single(), {
+      user_id: OWNER, account_id: row.id, ...t, category: category || null, kind, internal: kind === "internal", fingerprint, source: "claude",
     });
-    if (error) return fail(error.message);
-    return ok({ ok: true, id: data.id });
+    if (error) return fail(error.message + FIN2_HINT);
+    return ok({ ok: true, id: data.id, account: row.name, category: category || null, toCheck: !category });
   },
 });
 

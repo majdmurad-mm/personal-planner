@@ -230,14 +230,19 @@ what it read. No bank API, no stored login, read-only; nothing is clicked that m
   (date, amount, counterparty, purpose); categories come from rules, the rest goes to "To check". Kind `balance`: one balance for a date.
 - `get_finance` view `accounts`: banks and their accounts, net worth and its change since last month, cash against the cash floor, loans sorted
   by rate with payoff, cash flow by month (transfers between own accounts left out, the shared account kept apart); pass `account` for its
-  transactions. View `freshness`: which accounts are older than 14 days or never read, with the reading guide per bank. Views `snapshot` and
-  `summary` are the older data and still work.
+  transactions. View `freshness`: which accounts are older than 14 days or never read, with the reading guide per bank. View `summary`: every
+  ledger account with its latest balance and date read (loan terms included) and the transactions in a date range. View `snapshot`: the older
+  imported monthly snapshot.
+- `log_transaction` (account key, name, other name or id; amount; description; optional date and category) writes one transaction into the
+  ledger (`fin_transactions`): the same one sent twice is kept once, and without a matching category it goes to "To check". `get_day` and
+  `get_days` read spending from the ledger too, leaving out moves between own accounts and money put into savings.
+- The older `finance_accounts` and `finance_transactions` tables are archived (kept, read-only); nothing reads or writes them any more.
 - Only the last 4 IBAN characters are ever stored; IBANs and card numbers inside a counterparty or purpose are cut to their last 4.
 - A shared account counts with "my share" (50% by default) in net worth. Loans, the credit card and a Bauspar contract in its loan phase are
   debts; "Reach Net 0" follows the real loan balances (not the credit card) once accounts exist.
 - Voice: `money` says net worth, cash against the floor, loan debt and which banks need a fresh read.
 - The model is `supabase/functions/_shared/fin.js`, shared with the Finance page. Tables: `fin_accounts`, `fin_balances`, `fin_transactions`,
-  `fin_rules`, `fin_settings`.
+  `fin_rules`, `fin_settings`, `fin_categories`, `fin_imports`, `fin_loans`, `fin_holdings`, `fin_actions` and the view `fin_net_worth`.
 
 ## Health V2: body notes, meals, measurements
 
