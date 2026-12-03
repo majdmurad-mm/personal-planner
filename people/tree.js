@@ -21,9 +21,9 @@
       p.x = x; p.y = y; p.r = r; grow(x, y, r + 34);
       var lab = p.first.length > 12 ? p.first.slice(0, 11) + "…" : p.first;
       var dn = dispName(p.name);
-      nodes += '<g class="nd tr' + (p.color ? ' gc" style="--gc:' + esc(p.color) : "") + (p.off && !p.inMemory ? " quiet" : "") + (p.inMemory ? " mem" : "") + (st.q && dn.toLowerCase().indexOf(st.q) >= 0 ? " hit" : "") + '" data-id="' + p.id + '" tabindex="0" role="button" aria-label="' + esc(dn + (cap ? ", " + cap : "") + (p.inMemory ? ", in memory" : "") + (p.group ? ", " + p.group : "")) + '" transform="translate(' + f(x) + "," + f(y) + ')"><title>' + esc(dn + (p.inMemory ? " · in memory" : "")) + "</title>" + (p.inMemory ? '<circle class="memring" r="' + (r + 4) + '"/>' : "") +
-        '<circle r="' + (r + 7) + '" fill="transparent"/><g class="rs" style="opacity:' + (p.rs && !p.inMemory ? p.rs.alpha : 1) + '"><circle class="disc" r="' + r + '"/><text class="ini" style="font-size:' + f(r * .8) + 'px">' + esc(p.ini) + "</text></g>" +
-        (p.threads.length ? '<circle class="dot" cx="' + f(r * .74) + '" cy="' + f(-r * .74) + '" r="' + f(Math.max(3.2, r * .3)) + '"/>' : "") +
+      nodes += '<g class="nd tr' + (p.off && !p.inMemory ? " quiet" : "") + (p.inMemory ? " mem" : "") + (st.q && dn.toLowerCase().indexOf(st.q) >= 0 ? " hit" : "") + '" style="--gc:' + esc(p.color || "var(--grp-o)") + '" data-id="' + p.id + '" tabindex="0" role="button" aria-label="' + esc(dn + (cap ? ", " + cap : "") + (p.inMemory ? ", in memory" : "") + (p.group ? ", " + p.group : "")) + '" transform="translate(' + f(x) + "," + f(y) + ')"><title>' + esc(dn + (p.inMemory ? " · in memory" : "")) + "</title>" + (p.inMemory ? '<circle class="memring" r="' + (r + 4) + '"/>' : "") +
+        '<circle class="hit" r="' + (r + 7) + '"/><g class="dotg" style="--al:' + (p.inMemory ? .7 : p.alpha) + '"><circle class="disc" r="' + r + '"/>' + (p.photo ? '<image href="' + esc(p.photo) + '" x="' + (-r) + '" y="' + (-r) + '" width="' + 2 * r + '" height="' + 2 * r + '" clip-path="url(#pc)" preserveAspectRatio="xMidYMid slice"/><circle class="phring" r="' + r + '"/>' : '<text class="ini" style="font-size:' + f(r * .8) + 'px">' + esc(p.ini) + "</text>") + "</g>" +
+        (p.threads.length ? '<circle class="thr" cx="' + f(r * .74) + '" cy="' + f(-r * .74) + '" r="' + f(Math.max(3.2, r * .3)) + '"/>' : "") +
         '<text class="nm" style="font-size:calc(' + (r > 14 ? 12 : 10.5) + 'px*var(--iz,1)*var(--tz,1))" y="' + (r + 14) + '">' + esc(lab) + "</text>" + (cap ? '<text class="cap" y="' + (r + 27) + '">' + esc(cap) + "</text>" : "") + "</g>";
     }
     /* a bar above a row of siblings with a drop to each; xs are the node centres, y the row */
@@ -96,7 +96,7 @@
         var start = cx - (people.length - 1) * CW / 2;
         people.forEach(function (o, i) {
           var x = start + i * CW;
-          if (o.me) { nodes += '<g class="me" transform="translate(' + f(x) + "," + f(y) + ')"><circle class="pulse" r="29"/><circle class="disc" r="21"/><text style="font-size:11px">You</text></g>'; grow(x, y, 50); meX = x; }
+          if (o.me) { nodes += '<g class="me" transform="translate(' + f(x) + "," + f(y) + ')"><circle class="disc" r="21"/><text style="font-size:12px">YOU</text></g>'; grow(x, y, 50); meX = x; }
           else put(o.p, x, y, R, u.couple ? cap(o.p) : "");
           if (i) line("M" + f(start + (i - 1) * CW + (i === 1 && people[0].me ? 23 : R + 2)) + "," + f(y) + "H" + f(x - R - 2), o.kind === "ex_partner" ? "dash" : o.kind === "partner" ? "pair lite" : "pair");
         });
@@ -138,7 +138,7 @@
       }
       /* exes: one quiet switch beside you */
       var exCount = all.filter(function (p) { return p.kinRole === "ex" || (p.rel === "Partner" && p.kinRole !== "partner"); }).length + L.filter(function (l) { return l.kind === "ex_partner"; }).length;
-      if (exCount) { var ex0 = meX, ey = R + 58; nodes += '<g class="exn' + (exOpen ? " open" : "") + '" data-exes="1" tabindex="0" role="button" aria-expanded="' + exOpen + '" aria-label="Former partners, ' + (exOpen ? "shown dashed" : "hidden") + '" transform="translate(' + f(ex0) + "," + ey + ')"><circle r="' + (R + 7) + '" fill="transparent"/><circle class="disc" r="' + (R - 4) + '"/><text class="ini" style="font-size:10px">' + exCount + '</text><text class="cap" y="' + (R + 6) + '">' + (exOpen ? "hide exes" : "show exes") + "</text></g>"; grow(ex0, ey, 40); }
+      if (exCount) { var ex0 = meX, ey = R + 58; nodes += '<g class="exn' + (exOpen ? " open" : "") + '" data-exes="1" tabindex="0" role="button" aria-expanded="' + exOpen + '" aria-label="Former partners, ' + (exOpen ? "shown dashed" : "hidden") + '" transform="translate(' + f(ex0) + "," + ey + ')"><circle class="hit" r="' + (R + 7) + '"/><circle class="disc" r="' + (R - 4) + '"/><text class="ini" style="font-size:10px">' + exCount + '</text><text class="cap" y="' + (R + 6) + '">' + (exOpen ? "hide exes" : "show exes") + "</text></g>"; grow(ex0, ey, 40); }
       bottom = (maxGen) * H + R + 48;
       /* relatives not reached from you yet */
       var rest = all.filter(function (p) { return !used[p.id] && (p.rel === "Family" || (p.kinRole && p.kinRole !== "ex")) && !(p.kinRole === "ex" || (p.rel === "Partner" && p.kinRole !== "partner")); }).sort(byName);
@@ -165,7 +165,7 @@
       var exX = coreR + CW, open = !!st.exOpen;
       coreR = exX;
       line("M" + f(exX - CW + (partners.length ? R + 2 : 23)) + ",0H" + f(exX - R - 2), "dash");
-      nodes += '<g class="exn' + (open ? " open" : "") + '" data-exes="1" tabindex="0" role="button" aria-expanded="' + open + '" aria-label="Exes, ' + exes.length + (exes.length === 1 ? " person" : " people") + (open ? ", shown" : ", hidden") + '" transform="translate(' + f(exX) + ',0)"><circle r="' + (R + 7) + '" fill="transparent"/><circle class="disc" r="' + R + '"/><text class="ini" style="font-size:' + f(R * .8) + 'px">' + exes.length + '</text><text class="nm" style="font-size:calc(12px*var(--iz,1)*var(--tz,1))" y="' + (R + 14) + '">Exes</text><text class="cap" y="' + (R + 27) + '">' + (open ? "tap to fold" : "tap to open") + "</text></g>";
+      nodes += '<g class="exn' + (open ? " open" : "") + '" data-exes="1" tabindex="0" role="button" aria-expanded="' + open + '" aria-label="Exes, ' + exes.length + (exes.length === 1 ? " person" : " people") + (open ? ", shown" : ", hidden") + '" transform="translate(' + f(exX) + ',0)"><circle class="hit" r="' + (R + 7) + '"/><circle class="disc" r="' + R + '"/><text class="ini" style="font-size:' + f(R * .8) + 'px">' + exes.length + '</text><text class="nm" style="font-size:calc(12px*var(--iz,1)*var(--tz,1))" y="' + (R + 14) + '">Exes</text><text class="cap" y="' + (R + 27) + '">' + (open ? "tap to fold" : "tap to open") + "</text></g>";
       grow(exX, 0, R + 34);
       if (open) {
         exes.forEach(function (p, i) { put(p, exX + ((i % 3) - 1) * BCW, 74 + Math.floor(i / 3) * BCH, SR, ""); });
@@ -227,7 +227,7 @@
       nn.forEach(function (p, i) { put(p, (kids.length ? kx0 : meX + CW * .5) - (i + 1) * CW - (kids.length ? CW * .4 : 0), ky, R, cap(p)); });
       bottom = ky + R + 40;
     }
-    nodes += '<g class="me" transform="translate(' + f(meX) + ',0)"><circle class="pulse" r="29"/><circle class="disc" r="21"/><text style="font-size:11px">You</text></g>';
+    nodes += '<g class="me" transform="translate(' + f(meX) + ',0)"><circle class="disc" r="21"/><text style="font-size:12px">YOU</text></g>';
     /* ---- relatives without a place yet ---- */
     var rest = fam.filter(function (p) { return !placed[p.id]; }).sort(function (a, b) { return cap(a) === cap(b) ? byName(a, b) : (cap(a) || "~") < (cap(b) || "~") ? -1 : 1; });
     if (rest.length) {
@@ -246,10 +246,12 @@
     Object.keys(kinds).forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
     order = order.filter(function (k) { return kinds[k]; });
     if (order.length) {
-      var BW = BPER * BCW, GAP = 64, tot = order.length * BW + (order.length - 1) * GAP, ty = bottom + (fam.length ? 70 : 60), xs = order.map(function (k, i) { return -tot / 2 + i * (BW + GAP) + BW / 2; });
+      /* each branch is as wide as it needs to be for a square-ish block, so the tree uses the width of the room (People redesign) */
+      var per = order.map(function (k) { return Math.max(BPER, Math.min(14, Math.ceil(Math.sqrt(kinds[k].length * 2.2)))); }), GAP = 64, tot = per.reduce(function (a, n) { return a + n * BCW; }, 0) + (order.length - 1) * GAP, ty = bottom + (fam.length ? 70 : 60), xs = [], acc = -tot / 2;
+      per.forEach(function (n) { xs.push(acc + n * BCW / 2); acc += n * BCW + GAP; });
       text(0, ty - 8, "Around you: not family, so not part of the tree", "thint", "middle");
       order.forEach(function (k, i) {
-        var cx = xs[i], left = cx - BW / 2, y = ty + 44, groups = {}, spine = left - 14;
+        var bp = per[i], BW = bp * BCW, cx = xs[i], left = cx - BW / 2, y = ty + 44, groups = {}, spine = left - 14;
         text(cx, ty + 38, (PLURAL[k] || k) + " · " + kinds[k].length, "tbr", "middle");
         kinds[k].forEach(function (p) { (groups[p.group || ""] = groups[p.group || ""] || []).push(p); });
         var names = Object.keys(groups).sort(function (a, b) { return !a ? 1 : !b ? -1 : groups[b].length - groups[a].length || (a < b ? -1 : 1); }), lastY = y;
@@ -258,15 +260,15 @@
           line("M" + f(spine) + "," + f(lastY) + "H" + f(left - 3));
           if (g && M.colors[g]) texts += '<circle class="tsw" cx="' + f(left + 5) + '" cy="' + f(y - 4) + '" r="4.5" style="fill:' + esc(M.colors[g]) + '"/>';
           text(left + (g && M.colors[g] ? 16 : 0), y, (g || "No group") + " · " + groups[g].length, "tgrp");
-          groups[g].sort(function (a, b) { return a.circle - b.circle || byName(a, b); }).forEach(function (p, j) { put(p, left + BCW / 2 + (j % BPER) * BCW, y + 30 + Math.floor(j / BPER) * BCH, SR, ""); });
-          y += 30 + Math.ceil(groups[g].length / BPER) * BCH - 22;
+          groups[g].sort(function (a, b) { return a.band - b.band || byName(a, b); }).forEach(function (p, j) { put(p, left + BCW / 2 + (j % bp) * BCW, y + 30 + Math.floor(j / bp) * BCH, SR, ""); });
+          y += 30 + Math.ceil(groups[g].length / bp) * BCH - 22;
         });
         line("M" + f(spine) + "," + f(ty + 52) + "V" + f(lastY), "dash");
       });
     }
     if (!fam.length) focus = null;
     svg._vb = [bx0 - 30, by0 - 20, bx1 - bx0 + 60, by1 - by0 + 50]; svg._focus = focus;
-    svg.innerHTML = '<g class="tlines">' + lines + '</g><g id="links"></g>' + texts + nodes;
+    svg.innerHTML = '<defs><clipPath id="pc" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs><g class="tlines">' + lines + '</g><g id="links"></g>' + texts + nodes;
     K.paint(svg, M, st);
   }
   window.PPPeopleTree = { draw: draw };
