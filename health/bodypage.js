@@ -9,7 +9,13 @@
   var H = window.PPH, R = window.PPBodyRegions, F = window.PPBodyFigure;
   var esc = H.esc, num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
   var DAY = 864e5;
-  var S = { host: null, ctx: null, layer: "muscle", mode: "load", sel: null, metric: "weight", range: 180, extra: null, extraFor: null, loading: false, msg: "", fig: null, adding: false };
+  var S = { host: null, ctx: null, layer: "muscle", mode: "load", sel: null, metric: "weight", range: 180, extra: null, extraFor: null, loading: false, msg: "", fig: null, adding: false,
+    v3d: null, part3d: null, use2d: (function () { try { return localStorage.getItem("pp_body_2d") === "1"; } catch (e) { return false; } })() };
+  var LAYER3D_NAMES = { outer: "Outer body", muscles: "Muscle", skeleton: "Bone or joint", organs: "Organ" };
+  /* the 3D models live in the public "anatomy" storage bucket (see LICENSES.md); sample mode passes ctx.anatomyBase */
+  function anatomyBase() { var c = S.ctx; if (c.anatomyBase) return c.anatomyBase; try { return c.sb ? c.sb.storage.from("anatomy").getPublicUrl("v1/").data.publicUrl : null; } catch (e) { return null; } }
+  function themeOf() { var t = S.host && S.host.closest ? S.host.closest("[data-theme]") : null; return t && t.dataset.theme === "dark" ? "dark" : "light"; }
+  function use3d() { return !S.use2d && window.PPBody3D && window.PPBody3D.supported() && !!anatomyBase(); }
   var LAYER_NAMES = { muscle: "Muscles", skeleton: "Skeleton", organ: "Organs", outer: "Outer body" };
   var KINDS = { pain: "Pain", injury: "Injury", condition: "Condition", checkup: "Check-up", result: "Test result", note: "Note" };
   var STATES = { watch: "Watch", recovering: "Recovering", cleared: "Cleared" };
@@ -152,6 +158,7 @@
   }
   function panelHTML(md) {
     var notes = S.extra ? S.extra.notes : [];
+    if (S.part3d && !S.sel) return part3dHTML(S.part3d, md);
     if (!S.sel) {
       var active = notes.filter(function (n) { return n.state !== "cleared"; }), cleared = notes.filter(function (n) { return n.state === "cleared"; });
       var row = function (n) { var r = R.byId[n.region]; return '<li><button type="button" class="bp-jump" data-bp="jump" data-region="' + esc(n.region) + '"><span class="dot t-' + noteTone(n) + '"></span><b>' + esc(n.title) + "</b><span>" + esc(r ? r.en : n.region) + (n.layer === "any" ? "" : " · " + LAYER_NAMES[n.layer].toLowerCase()) + "</span></button></li>"; };
@@ -176,6 +183,12 @@
     h += S.adding ? addForm(S.sel) : '<button type="button" class="primary bp-addbtn" data-bp="add">Add a note</button>';
     if (S.msg) h += '<p class="bp-msg" role="status">' + esc(S.msg) + "</p>";
     return h;
+  }
+
+  function part3dHTML(p, md) {
+    return '<div class="bp-ph"><h2>' + esc(p.name) + '</h2><button type="button" class="ghost" style="white-space:nowrap" data-bp="close3d" aria-label="Back to all notes">All notes</button></div>' +
+      '<p class="muted">' + esc(LAYER3D_NAMES[p.layer] || p.layer) + "</p>" +
+      '<p class="muted small">Notes, training load and medical items on this part follow in the next step.</p>';
   }
 
   /* ---------- measurements chart ---------- */
@@ -237,15 +250,24 @@
     if (keepFocus && ae && host.contains(ae)) focusSel = ae.dataset.bp ? '[data-bp="' + ae.dataset.bp + '"]' + (ae.dataset.v ? '[data-v="' + ae.dataset.v + '"]' : "") : null;
     var miss = S.extra && S.extra.missing.length ? '<p class="bp-warn" role="note">Some body tables are not set up yet (' + esc(S.extra.missing.join(", ")) + "). The page shows what it can.</p>" : "";
     host.innerHTML = statusBar() + miss +
-      '<section class="bp-body" aria-label="Body"><div class="bp-figcol"><div class="bp-ctrl"><div class="seg" role="group" aria-label="Layer">' + R.LAYERS.map(function (l) { return '<button type="button" data-bp="layer" data-v="' + l + '" aria-pressed="' + (S.layer === l) + '">' + LAYER_NAMES[l] + "</button>"; }).join("") + "</div>" +
+      '<section class="bp-body" aria-label="Body"><div class="bp-figcol"><div class="bp-ctrl"' + (use3d() ? ' hidden' : '') + '><div class="seg" role="group" aria-label="Layer">' + R.LAYERS.map(function (l) { return '<button type="button" data-bp="layer" data-v="' + l + '" aria-pressed="' + (S.layer === l) + '">' + LAYER_NAMES[l] + "</button>"; }).join("") + "</div>" +
       (S.layer === "muscle" ? '<div class="seg small" role="group" aria-label="Muscle view"><button type="button" data-bp="mode" data-v="load" aria-pressed="' + (S.mode === "load") + '">Load</button><button type="button" data-bp="mode" data-v="strength" aria-pressed="' + (S.mode === "strength") + '">Strength</button></div>' : "") +
       '</div><div id="bpFig"></div><div class="bp-legendrow">' + legend() + '</div></div><aside class="bp-panel" aria-live="polite">' + panelHTML(md) + "</aside></section>" +
       '<section class="bp-meas" aria-label="Measurements"><h2>Measurements</h2>' + chartHTML() + "</section>";
+    if (use3d()) { mount3d(host.querySelector("#bpFig")); wireChart(host); if (focusSel) { var el3 = host.querySelector(focusSel); if (el3) el3.focus({ preventScroll: true }); } return; }
     S.fig = F.render(host.querySelector("#bpFig"), { layer: S.layer, lang: "en", paint: paintMap(md), onSelect: function (id) { S.sel = id; S.adding = false; S.msg = ""; paint(); var p = host.querySelector(".bp-panel h2"); if (p) { p.setAttribute("tabindex", "-1"); if (window.innerWidth < 760) p.scrollIntoView({ behavior: "smooth", block: "start" }); } } });
     wireChart(host);
     if (focusSel) { var el = host.querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
   }
-  function legend() {
+  function mount3d(slot) {
+    if (!slot) return;
+    if (!S.v3d) S.v3d = window.PPBody3D.mount(slot, { base: anatomyBase(), theme: themeOf(), onSelect: function (p) { S.part3d = p; S.sel = null; S.adding = false; S.msg = ""; var pn = S.host.querySelector(".bp-panel"); if (pn) { pn.innerHTML = panelHTML(muscleData()); var h2 = pn.querySelector("h2"); if (h2 && p) { h2.setAttribute("tabindex", "-1"); if (window.innerWidth < 760) h2.scrollIntoView({ behavior: "smooth", block: "start" }); } } } });
+    else { slot.appendChild(S.v3d.el); S.v3d.setTheme(themeOf()); }
+  }
+  function legend() { var l = legend2d(); return use3d() ? l : l + back3dBtn(); }
+  function back3dBtn() { return !S.use2d || !window.PPBody3D || !window.PPBody3D.supported() || !anatomyBase() ? "" : ' <button type="button" class="ghost small" style="white-space:nowrap" data-bp="fig3d">Show the 3D body</button>'; }
+  function legend2d() {
+    if (use3d()) return '<span class="muted small">Drag to turn, pinch or scroll to zoom. Tap a part to open it.</span> <button type="button" class="ghost small" style="white-space:nowrap" data-bp="fig2d">Show the 2D figure</button>';
     if (S.layer === "muscle" && S.mode === "load") return '<span><i class="sw load"></i>Sets in the last 7 days: none → 16 or more</span>';
     if (S.layer === "muscle") return '<span><i class="sw good"></i>Stronger than the month before</span><span><i class="sw watch"></i>Weaker</span><span class="muted">Estimated 1RM of the main exercise</span>';
     return '<span><i class="sw watch"></i>Watch or recovering</span><span><i class="sw pain"></i>Pain or injury</span><span><i class="sw cleared"></i>Cleared</span><span><i class="sw glow"></i>Highlighted</span>';
@@ -268,6 +290,8 @@
     if (a === "metric") { S.metric = t.dataset.v; return paint(true); }
     if (a === "range") { S.range = +t.dataset.v; return paint(true); }
     if (a === "close") { S.sel = null; S.adding = false; S.msg = ""; return paint(); }
+    if (a === "close3d") { S.part3d = null; if (S.v3d) S.v3d.select(null); return paint(true); }
+    if (a === "fig2d" || a === "fig3d") { S.use2d = a === "fig2d"; try { localStorage.setItem("pp_body_2d", S.use2d ? "1" : "0"); } catch (e) {} if (S.use2d && S.v3d) { S.v3d.destroy(); S.v3d = null; S.part3d = null; } return paint(); }
     if (a === "jump") { var rid = t.dataset.region, r = R.byId[rid]; S.sel = rid; if (r && r.layer !== "any") S.layer = r.layer; S.msg = ""; paint(); if (S.fig) S.fig.focus(rid); return; }
     if (a === "add") { S.adding = true; S.msg = ""; paint(); var i = S.host.querySelector('.bp-add input[name="title"]'); if (i) i.focus(); return; }
     if (a === "cancel") { S.adding = false; return paint(); }
