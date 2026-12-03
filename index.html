@@ -21791,10 +21791,10 @@
      and can be undone; unlinking archives the link. Notes are only read here. */
   var WORK_VER = "3", workLoading = null, workHandle = null;
   function workLoadScripts(){
-    if(window.PPWorkPage && window.PPWork) return Promise.resolve();
+    if(window.PPWorkPage && window.PPWork && window.PPWorkIcons) return Promise.resolve();
     if(workLoading) return workLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/work.js?v=" + WORK_VER); });
+    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("work/work.js?v=" + WORK_VER); });
     workLoading.catch(function(){ workLoading = null; });
     return workLoading;
   }
@@ -21817,12 +21817,15 @@
       mIds.length ? rows(sb.from("comm_messages").select("id,thread_key,thread_title,subject,from_name,from_addr,direction,sent_at,has_attachments").in("id", mIds.slice(0, 300))) : [],
       dIds.length ? rows(sb.from("knowledge_items").select("id,title,type,source,provider,web_url,created_at,remote_modified_at,archived_at").in("id", dIds.slice(0, 300))) : []
     ]);
-    var today = todayStr(), hoursWeek = null;
+    var today = todayStr(), hoursWeek = null, workHoursSet = false;
     try {
-      await timeLoadScripts(); var T = window.PPTime, raw = await timeFetch(), mon = T.monday(raw.today), h = T.hoursByArea(raw, mon, T.add(mon, 6)), a = h.areas.filter(function(x){ return x.area === "Career"; })[0];
-      hoursWeek = { done:a ? a.hours : 0, planned:a ? a.planned_hours : 0, default_hours:a ? a.default_hours : 0 };
+      await timeLoadScripts(); var T = window.PPTime, raw = await timeFetch(), mon = T.monday(raw.today), h = T.hoursByPillar(raw, mon, T.add(mon, 6)), a = h.pillars.filter(function(x){ return x.pillar === "work"; })[0];
+      workHoursSet = T.settings(raw.settings).workSet;
+      hoursWeek = { done:a ? a.hours : 0, planned:a ? a.planned_hours : 0, block:h.work_block_hours };
     } catch(e){ hoursWeek = null; }
-    return { today:today, projects:got[0], goals:got[1], actions:got[2], events:got[3], stats:got[4], links:links, milestones:got[6], invoices:got[7], accounts:got[8],
+    var upl = got[0].concat(got[1]).map(function(r){ return /^upload:/.test(r.map_icon || "") ? r.map_icon.slice(7) : null; }).filter(Boolean), iconUrls = {};
+    if(upl.length){ try { var su = await sb.storage.from("work-icons").createSignedUrls(upl, 3600); (su.data || []).forEach(function(x){ if(x.signedUrl) iconUrls[x.path] = x.signedUrl; }); } catch(e){} }
+    return { today:today, iconUrls:iconUrls, workHoursSet:workHoursSet, projects:got[0], goals:got[1], actions:got[2], events:got[3], stats:got[4], links:links, milestones:got[6], invoices:got[7], accounts:got[8],
       messages:more[0], documents:more[1], notes:(state.journal || []).filter(function(n){ return nIds.indexOf(n.id) >= 0 || (n.linkedObjects || []).some(function(o){ return o && o.kind === "project"; }); }).map(function(n){ return { id:n.id, title:n.title, text:n.text, date:n.date, note_type:n.noteType, linked_objects:n.linkedObjects || [], archived_at:null }; }),
       hoursWeek:hoursWeek };
   }
@@ -21876,6 +21879,22 @@
     var qd = sb.from("knowledge_items").select("id,title,type,created_at,remote_modified_at").is("archived_at", null).is("gone_at", null).order("created_at", { ascending:false }).limit(25);
     if(q) qd = qd.ilike("title", "%" + q + "%");
     var d = await qd; return (d.data || []).map(function(k){ return { id:k.id, title:k.title || "Untitled", sub:k.type || "document", date:k.remote_modified_at || k.created_at, linked:linked.indexOf(k.id) >= 0 }; });
+  }
+  // Work map: icons (a key from work/icons.js, or an uploaded image in the private work-icons bucket), positions, tasks
+  async function workSetIcon(kind, id, value){
+    var table = kind === "goal" ? "goals" : "projects", was = await sb.from(table).select("map_icon").eq("id", id).single();
+    var r = await sb.from(table).update({ map_icon:value || null }).eq("id", id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("The icon could not be saved."); }
+    if(was.data) pushUndo("change an icon", async function(){ await sb.from(table).update({ map_icon:was.data.map_icon }).eq("id", id); if(workHandle) workHandle.update({ refresh:true }); });
+  }
+  async function workUploadIcon(kind, id, file){
+    if(!file) return; var type = file.type === "image/svg+xml" || /\.svg$/i.test(file.name) ? "image/svg+xml" : file.type === "image/png" || /\.png$/i.test(file.name) ? "image/png" : null;
+    if(!type) throw new Error("Only SVG or PNG images can be used as icons.");
+    if(file.size > 524288) throw new Error("That image is larger than 512 KB.");
+    var path = currentUser.id + "/" + kind + "-" + id + "-" + Date.now() + (type === "image/png" ? ".png" : ".svg");
+    var up = await sb.storage.from("work-icons").upload(path, file, { contentType:type, upsert:false });
+    if(up.error){ dbErrorToast(up.error, "Couldn't upload"); throw new Error("The image could not be uploaded."); }
+    await workSetIcon(kind, id, "upload:" + path);
   }
   function workOpenEmail(threadKey){ showSection("comm"); var n = 0; (function go(){ if(commHandle && commHandle.open){ if(threadKey) commHandle.open(threadKey); return; } if(++n < 40) setTimeout(go, 150); })(); }
   function workOpenDoc(id){ showSection("knowledge"); var n = 0; (function go(){ if(knowledgeHandle && knowledgeHandle.select){ knowledgeHandle.select(id); return; } if(++n < 40) setTimeout(go, 150); })(); }
