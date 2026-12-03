@@ -290,3 +290,64 @@ h1[tabindex="-1"]:focus{outline:none}
 .wm.phone{display:flex;flex-direction:column;gap:12px}
 .wm.phone .wm-outline{order:1}
 .wm.phone .wm-tray{order:2;margin-top:0}
+
+/* ===== Depth pass (shared/ui/tokens.css): Work's pieces raised, sunk, engraved and lit. Nodes and cards carry
+   class pp-glowc, so their glow is their goal's colour (--g). ===== */
+.wk.ppui{--glow-c:var(--ui-accent)}
+.wk-strip{border-color:var(--frame-line);box-shadow:var(--frame)}
+.wk-dchip:hover{transform:translateY(-1px)}
+/* the canvas: an engraved surface with a faint dot grid */
+.wm-area{border-color:var(--frame-line);background-color:color-mix(in srgb,var(--surface-well) 45%,var(--surface-0));box-shadow:inset 0 2px 6px rgba(var(--sh-key),.16),inset 0 -1px 0 var(--hi),0 1px 0 var(--hi)}
+.wm-tools .pp-btn{box-shadow:var(--elev-2)}
+/* goal nodes: level 2, the badge glowing; project nodes: level 1, the status ring lit */
+.wm-nb{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease,border-color var(--depth-ms) ease}
+.wm-goal .wm-nb{background:var(--surface-2) var(--sheen);box-shadow:var(--elev-2)}
+.wm-nb:hover,.wm-nb:focus-visible{border-color:color-mix(in srgb,var(--glow-c) 60%,var(--frame-line));box-shadow:var(--elev-2),var(--glow);transform:translateY(-1px)}
+.wm-nb:active{box-shadow:var(--inset);transform:none}
+.wm-badge .wi{filter:var(--icon-glow-strong)}
+.wm-ring circle{filter:var(--icon-glow)}
+.wm-pi .wi{filter:var(--icon-glow)}
+.wm-proj.waiting .wm-nb,.wm-proj.paused .wm-nb{background:color-mix(in srgb,var(--surface-1) 55%,var(--surface-0));box-shadow:var(--elev-list)}
+.wm-proj.waiting .wm-ring circle,.wm-proj.paused .wm-ring circle,.wm-proj.waiting .wm-pi .wi,.wm-proj.paused .wm-pi .wi{filter:none}
+.wm-done .wm-nb{background:transparent;box-shadow:none}
+.wm-gtasks{border-color:var(--frame-line);box-shadow:var(--frame)}
+.wm-node.dragging .wm-nb{box-shadow:var(--elev-3),var(--glow)}
+.wm-node.drop-over .wm-nb,.wm-gtasks.drop-over,.wm-tray.drop-over{box-shadow:var(--elev-2),var(--glow)}
+/* task cards: raised slabs, the coloured top edge glowing faintly */
+.wm-card{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1),0 -3px 8px -4px color-mix(in srgb,var(--glow-c) var(--glow-a1),transparent);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.wm-card:hover{box-shadow:var(--elev-2),0 -3px 10px -3px color-mix(in srgb,var(--glow-c) var(--glow-a1),transparent);transform:translateY(-1px)}
+.wm-card.waiting{background:color-mix(in srgb,var(--surface-1) 70%,var(--surface-0))}
+.wm-st i{background:var(--surface-well);box-shadow:var(--inset)}
+.wm-st.st-done i{background:var(--ui-ink);box-shadow:inset 0 0 0 2px var(--surface-1)}
+.wm-late{filter:drop-shadow(0 0 4px color-mix(in srgb,var(--bad) var(--glow-a1),transparent))}
+.wm-ghost .wm-card{box-shadow:var(--elev-3),var(--glow)}
+.wm-more,.wm-doneline{background:var(--surface-0);border-color:var(--frame-line)}
+.wm-donelist,.wpick,.wk-toast{background:var(--surface-2);border-color:var(--frame-line);box-shadow:var(--elev-3)}
+.wm-panel{background:var(--surface-2);border-left-color:var(--frame-line);box-shadow:var(--elev-3)}
+/* connector lines: soft; a faint glow where a branch is hovered */
+.wm-lines path{opacity:.7;filter:drop-shadow(0 1px 1px rgba(var(--sh-key),.25))}
+.wm-world.focusing .wm-lines path.hl{filter:drop-shadow(0 0 4px var(--g))}
+/* the loose-tasks tray: a well, cards raised inside it */
+.wm-tray{background:var(--surface-well);border-color:var(--frame-line);box-shadow:var(--inset)}
+.wpick-i{background:var(--surface-1);border-color:var(--frame-line);box-shadow:var(--elev-list)}
+.wpick-i[aria-pressed=true]{background:var(--ui-fill) var(--lit);box-shadow:var(--lit-edge),var(--glow)}
+/* the project page */
+.wk-band{box-shadow:0 0 10px color-mix(in srgb,var(--g) var(--glow-a1),transparent)}
+.wk-picon{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-2)}
+.wk-picon .wi{filter:var(--icon-glow)}
+.wk-picon:hover{box-shadow:var(--elev-3),0 0 0 1px color-mix(in srgb,var(--g) var(--glow-a1),transparent),0 0 14px color-mix(in srgb,var(--g) var(--glow-a2),transparent)}
+.wk.ppui .card,.wk.ppui .info .f{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+.wk.ppui .card.tab{background:transparent;box-shadow:var(--frame)}
+.wk.ppui .btn{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.wk.ppui .btn:hover{box-shadow:var(--elev-2),var(--glow-soft);transform:translateY(-1px)}
+.wk.ppui .btn:active{box-shadow:var(--inset);transform:none}
+.wk.ppui .btn.pri{background:var(--ui-fill) var(--lit);box-shadow:var(--lit-edge),var(--elev-1),var(--glow)}
+.wk.ppui .tabs{display:inline-flex;gap:3px;padding:3px;border:0;border-radius:calc(var(--ui-radius) + 3px);background:var(--surface-well);box-shadow:var(--inset)}
+.wk.ppui .tabs button{border:0;border-radius:var(--ui-radius);padding:7px 10px;margin:0}
+.wk.ppui .tabs button[aria-selected=true]{background:var(--ui-fill) var(--lit);color:var(--ui-fill-ink);box-shadow:var(--lit-edge),var(--elev-1),var(--glow)}
+.wk.ppui input:not([type=checkbox]):not([type=radio]),.wk.ppui select,.wk.ppui textarea{background-color:var(--surface-well);border:1px solid var(--frame-line);border-radius:var(--ui-radius);box-shadow:var(--inset)}
+.wk.ppui input:focus,.wk.ppui select:focus,.wk.ppui textarea:focus{outline:none;border-color:var(--glow-c);box-shadow:var(--inset),var(--glow)}
+.wk.ppui .st{box-shadow:var(--elev-list)}
+.wo-goal{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+@media (prefers-reduced-motion:reduce){.wm-nb:hover,.wm-card:hover,.wk.ppui .btn:hover{transform:none}}
+.wk.ppui .tabs{width:fit-content;max-width:100%;flex-wrap:wrap}
