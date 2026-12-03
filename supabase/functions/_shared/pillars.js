@@ -1,7 +1,7 @@
 /* The six pillars and the stat contract. Shared by the planner pages (Home, the pillar placeholders, the sidebar)
    and the connector (get_character, get_<pillar>_stat), so both always say the same thing.
 
-   Pillars are what the character has: Health, Money, Time, People, Spirit, Skills. The list here mirrors the
+   Pillars are what the character has: Health, Money, Time, Work, People, Spirit, Planner (Skills is parked, 3 Dec). The list here mirrors the
    pillars table (supabase/migrations/20261204003100_pillars.sql); pages prefer the table when it is loaded.
 
    The stat contract: every pillar has one function, get_<pillar>_stat, that returns
@@ -20,12 +20,14 @@
     { key: "work", name: "Work", colour_token: "work", icon: "briefcase", position: 4, stat_function: "get_work_stat", holds: "Google and ArdForm Geo: work projects, deadlines and hours" },
     { key: "people", name: "People", colour_token: "people", icon: "people", position: 5, stat_function: "get_people_stat", holds: "relationships" },
     { key: "spirit", name: "Spirit", colour_token: "spirit", icon: "spark", position: 6, stat_function: "get_spirit_stat", holds: "mood, reflection, music, travel, experiences" },
-    { key: "skills", name: "Skills", colour_token: "growth", icon: "book", position: 7, stat_function: "get_skills_stat", holds: "learning and growth: courses, books, languages, tools, learning projects" }
+    { key: "planner", name: "Planner", colour_token: "planner", icon: "calendar-check", position: 7, stat_function: "get_planner_stat", holds: "personal-life tasks and admin projects: errands, paperwork, the home, licences" }
   ];
+  /* Parked pillars: hidden everywhere, kept so old rows can still be named. Skills was parked on 3 December. */
+  P.ARCHIVED = [{ key: "skills", name: "Skills", colour_token: "growth", icon: "book", position: 99, stat_function: "get_skills_stat", holds: "parked: learning happens through Work projects" }];
   P.KEYS = P.LIST.map(function (p) { return p.key; });
   P.byKey = function (k, list) { return (list || P.LIST).filter(function (p) { return p.key === k; })[0] || null; };
-  P.name = function (k) { var p = P.byKey(k); return p ? p.name : "No pillar"; };
-  P.token = function (k) { var p = P.byKey(k); return p ? p.colour_token : "none"; };
+  P.name = function (k) { var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.name : "No pillar"; };
+  P.token = function (k) { var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.colour_token : "none"; };
   /* The five Data parts: where the data comes from. Neutral, never a pillar colour. */
   P.DATA = [
     { key: "numbers", name: "Numbers", holds: "measured data: Garmin, Hevy, bank balances and transactions, trackers" },
@@ -36,11 +38,11 @@
   ];
 
   /* ---------- the old free-text area, read as a pillar (the same reading as pillar_from_area() in SQL) ---------- */
-  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "time", home: "time", admin: "time", time: "time",
-    relationships: "people", people: "people", sol: "spirit", life: "spirit", spirit: "spirit", growth: "skills", learning: "skills", self: "skills", skills: "skills" };
+  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "planner", home: "planner", admin: "planner", planner: "planner", time: "time",
+    relationships: "people", people: "people", sol: "spirit", life: "spirit", spirit: "spirit", growth: "work", learning: "work", self: "work", skills: "work" };
   P.fromArea = function (area) { if (Array.isArray(area)) area = area[0]; return FROM_AREA[String(area == null ? "" : area).trim().toLowerCase()] || null; };
-  /* Inside Time: Career is work, Maintenance is admin. */
-  P.timePart = function (area) { if (Array.isArray(area)) area = area[0]; var a = String(area == null ? "" : area).trim().toLowerCase(); return a === "maintenance" || a === "home" || a === "admin" ? "admin" : null; };
+  /* Time owns no tasks any more (Planner, 3 Dec): admin is the Planner pillar. Kept for old callers; always null. */
+  P.timePart = function () { return null; };
   /* A row's pillar: its own link when it has one, otherwise the old area text. Works for goals and events
      (category), projects and notes (categories), tasks (category; pass the parent's pillar or area as fallback). */
   P.of = function (row, fallback) {
@@ -60,7 +62,7 @@
     return FROM_AREA[s] || null;
   };
   /* The old area text that goes with a pillar, for writers that still store an area next to the link. */
-  P.areaFor = function (pillar, part) { return { health: "Health", money: "Finance", time: "Maintenance", work: "Career", people: "Relationships", spirit: "Sol", skills: "Growth" }[pillar] || null; };
+  P.areaFor = function (pillar, part) { return { health: "Health", money: "Finance", time: null, planner: "Maintenance", work: "Career", people: "Relationships", spirit: "Sol", skills: "Growth" }[pillar] || null; };
 
   /* ---------- the stat contract ---------- */
   var num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
@@ -70,7 +72,7 @@
       trend_good: o.value == null || o.trend_good == null ? null : !!o.trend_good, as_of: o.as_of || null, status: o.status || (o.value == null ? "no_data" : "ok"), note: o.note || null };
   };
   P.coming = function (pillar, label) { return P.stat(pillar, { value: null, label: label, status: "coming", note: "coming" }); };
-  var COMING_LABEL = { work: "the Work stat", people: "how my close circle is doing", spirit: "mood over the past week", skills: "learning hours this month" };
+  var COMING_LABEL = { work: "the Work stat", people: "how my close circle is doing", spirit: "mood over the past week", planner: "admin tasks done this week" };
   P.comingLabel = function (k) { return COMING_LABEL[k] || ""; };
 
   var addDays = function (d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -133,6 +135,14 @@
     return Object.assign(P.stat("spirit", { value: !has ? null : l ? l.value : m.avg, display: disp, label: "mood · life force", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
       note: !has ? "No mood or experiences yet." : (m.words ? "Week: " + m.words : "No mood this week") + (l ? "; life force " + l.value : "") }), { mood: m, life_force: l });
   };
+  /* Planner: admin tasks done this week against planned, and how many Planner tasks are overdue (PPPlan.stat). */
+  P.plannerStat = function (st) {
+    st = st || {}; var planned = num(st.planned), done = num(st.done), od = num(st.overdue) || 0;
+    var has = planned != null && (planned > 0 || od > 0 || done > 0);
+    var trend = st.last_week_done == null || done == null ? null : done > st.last_week_done ? "up" : done < st.last_week_done ? "down" : "steady";
+    return Object.assign(P.stat("planner", { value: has ? done : null, display: has ? done + " of " + planned + (od ? " · " + od + " overdue" : "") : null, label: "admin tasks done this week", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
+      note: has ? (od ? od + " Planner task" + (od > 1 ? "s are" : " is") + " overdue" : "Nothing overdue") : "No Planner tasks this week." }), { done: done, planned: planned, overdue: od });
+  };
   /* The six stats in pillar order. stats: { key: stat }. Missing ones are "coming". */
   P.character = function (stats, list) {
     return (list || P.LIST).slice().sort(function (a, b) { return a.position - b.position; }).map(function (p) { var s = stats && stats[p.key]; return Object.assign({ name: p.name, colour_token: p.colour_token }, s || P.coming(p.key, P.comingLabel(p.key))); });
@@ -142,7 +152,7 @@
     var word = { up: "up", down: "down", steady: "steady" }, have = chars.filter(function (c) { return c.status === "ok"; }), none = chars.filter(function (c) { return c.status !== "ok"; });
     var a = have.map(function (c) {
       var v = c.pillar === "money" ? Math.round(c.value).toLocaleString("en-GB") + " euros" : c.pillar === "time" ? String(c.value).replace(/\.0$/, "") + " free hours left this week" : String(c.value);
-      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.pillar === "people" ? "close circle " + c.display : c.pillar === "spirit" ? "spirit " + c.display : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
+      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.pillar === "people" ? "close circle " + c.display : c.pillar === "spirit" ? "spirit " + c.display : c.pillar === "planner" ? "planner " + c.display : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
     });
     var s1 = a.length ? a.join("; ").replace(/^./, function (ch) { return ch.toUpperCase(); }) + "." : "No pillar has a value yet.";
     var noData = none.filter(function (c) { return c.status === "no_data"; }).map(function (c) { return c.name; }), coming = none.filter(function (c) { return c.status === "coming"; }).map(function (c) { return c.name; });

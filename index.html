@@ -2336,7 +2336,7 @@
         <button class="side-link" data-section="work" data-tip="Work" type="button" style="--cs:var(--area-work-soft);--ci:var(--area-work-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 12.5h17"/></svg></span><span class="nv-l">Work</span></button>
         <button class="side-link" data-section="people" data-tip="People" type="button" style="--cs:var(--area-people-soft);--ci:var(--area-people-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.2c2.3.1 4.2 1.9 4.8 4.3"/></svg></span><span class="nv-l">People</span></button>
         <button class="side-link" data-section="spirit" data-tip="Spirit" type="button" style="--cs:var(--area-spirit-soft);--ci:var(--area-spirit-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg></span><span class="nv-l">Spirit</span></button>
-        <button class="side-link" data-section="skills" data-tip="Skills" type="button" style="--cs:var(--area-growth-soft);--ci:var(--area-growth-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5c-1.8-1.3-4.3-1.8-7.5-1.5v13c3.2-.3 5.7.2 7.5 1.5 1.8-1.3 4.3-1.8 7.5-1.5V5c-3.2-.3-5.7.2-7.5 1.5z"/><path d="M12 6.5v13"/></svg></span><span class="nv-l">Skills</span></button>
+        <button class="side-link" data-section="plan" data-tip="Planner" type="button" style="--cs:var(--area-planner-soft);--ci:var(--area-planner-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M8.5 14.5l2.2 2.2 4.8-4.8"/></svg></span><span class="nv-l">Planner</span></button>
         <button class="nv-group nv-group-toggle" id="nvDataToggle" type="button" aria-expanded="true" aria-controls="nvData" title="Show or hide the Data part">Data<span class="nv-chev" aria-hidden="true"></span></button>
         <div class="nv-data" id="nvData">
         <button class="side-link" data-section="numbers" data-tip="Numbers" type="button" style="--cs:var(--area-none-soft);--ci:var(--area-none-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V10M10 19V5M15 19v-7M20 19v-11"/></svg></span><span class="nv-l">Numbers</span></button>
@@ -3194,6 +3194,7 @@
     <section id="workSection" style="display:none;"></section>
     <section id="spiritSection" style="display:none;"></section>
     <section id="skillsSection" style="display:none;"></section>
+    <section id="planSection" style="display:none;"></section>
     <section id="numbersSection" style="display:none;"></section>
     <section id="settingsSection" style="display:none;"></section>
 
@@ -4566,7 +4567,7 @@
     if(activeSection === "comm") renderComm();
     if(activeSection === "day" && dayHandle) dayHandle.update({ theme:next });
     if(activeSection === "time") renderTime();
-    if(["character", "spirit", "skills", "numbers", "settings", "work"].indexOf(activeSection) >= 0) renderActiveSectionContent();
+    if(["character", "spirit", "skills", "numbers", "settings", "work", "plan"].indexOf(activeSection) >= 0) renderActiveSectionContent();
   });
 
   // Sidebar hide/show. The data-sidebar-collapsed attribute (if saved) is already applied pre-paint
@@ -5531,7 +5532,7 @@
     });
   }
 
-  var ALL_SECTION_IDS = ["focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection","workSection"].filter(function(id){ return id !== "inboxSection"; });
+  var ALL_SECTION_IDS = ["planSection","focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection","workSection"].filter(function(id){ return id !== "inboxSection"; });
   // Sidebar dropdown groups — a parent nav item with no page of its own, bundling a set of section
   // names under one submenu. See showSection() (active/auto-open) and the sideNav click handler
   // (data-toggle-submenu, open/close).
@@ -5539,7 +5540,7 @@
   var NAV_GROUPS = [];
   // Retired pages (Nov 2026) and where their content lives now. Old links and #hashes land here too.
   // Planner V2 (six pillars): Home is the Character page; the old Time pages land in Time; the new names of the Data parts work as addresses too.
-  var LEGACY_ROUTES = { home:"character", focus:"character", today:"command", timeline:"time", future:"time", planner:"command", tracker:"health", inbox:"command", journal:"self",
+  var LEGACY_ROUTES = { home:"character", focus:"character", today:"command", timeline:"time", future:"time", planner:"plan", skills:"plan", tracker:"health", inbox:"command", journal:"self",
     things:"command", money:"finance", projects:"work", "my-words":"self", mywords:"self", notes:"self", "others-words":"comm", otherswords:"comm", communication:"comm", "from-claude":"memory", fromclaude:"memory" };
   // A page that sits under another one in the sidebar: the parent shows as open and marked.
   var NAV_PARENT = { day:"time", location:"command", memory:"self" };
@@ -20269,6 +20270,7 @@
     work: [renderWork],
     spirit: [renderSpirit],
     skills: [renderSkills],
+    plan: [renderPlan],
     numbers: [renderNumbers],
     settings: [renderSettings],
     timeline: [renderTimeline],
@@ -21499,7 +21501,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "9", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "10", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
@@ -21607,6 +21609,7 @@
         setHash(timeHandle.state().tab, timeHandle.state().zoom); return;
       }
       timeHandle = window.PPTimePage.mount(host, {
+        onOpenPlanner:function(week){ planWant = week ? { week:week } : null; showSection("plan"); },
         css:"time/time.css?v=" + TIME_VER, uiBase:"shared/ui/", ver:TIME_VER, theme:currentTheme(), tab:want.tab || "past", zoom:want.zoom || "life", myweek:!!want.myweek, load:timeFetch, mountToday:timeMountToday,
         onTab:setHash,
         onOpenDay:function(date){ openDay(date); },
@@ -21630,7 +21633,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "11", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "12", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -21642,7 +21645,7 @@
   // The pillars table, read once; the built-in list stands in while the table cannot be read.
   async function pillarList(){
     if(pillarRows && Date.now() - pillarRowsAt < 10 * 60 * 1000) return pillarRows;
-    var r = await sb.from("pillars").select("key,name,colour_token,icon,position,stat_function,holds").order("position").then(function(x){ return x; }, function(){ return { error:true }; });
+    var r = await sb.from("pillars").select("key,name,colour_token,icon,position,stat_function,holds,archived_at").is("archived_at", null).order("position").then(function(x){ return x; }, function(){ return { error:true }; });
     pillarRows = !r.error && r.data && r.data.length ? r.data : window.PPPillars.LIST; pillarRowsAt = Date.now();
     return pillarRows;
   }
@@ -21715,7 +21718,7 @@
         css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), today:todayStr(), pillars:list, title:"Character",
         getStat:function(p){ var fn = window.PPStats[p.stat_function]; return fn ? fn() : null; },
         things:characterThings,
-        onOpenPillar:function(key){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", skills:"skills" }[key] || "character"); },
+        onOpenPillar:function(key){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", planner:"plan", skills:"plan" }[key] || "character"); },
         onOpenThings:function(){ showSection("command"); },
         onOpenItem:homeOpenItem
       });
@@ -21828,13 +21831,15 @@
       spiritHandle = window.PPSpiritPage.mount(host, { sb:sb, userId:currentUser ? currentUser.id : null, today:todayStr(), theme:currentTheme(), uiBase:"shared/ui/", ver:"2", css:"spirit/spirit.css?v=" + SPIRIT_VER,
         toast:toast, undo:pushUndo,
         onJournalAdded:function(){ loadAll().then(function(){ renderAll(); }); },
-        onOpenPillar:function(k){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", skills:"skills" }[k] || "character"); } });
+        onOpenPillar:function(k){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", planner:"plan", skills:"plan" }[k] || "character"); } });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Spirit page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
     });
   }
-  function renderSkills(){ renderPillarPage("skills", skillsModel); }
+  function renderSkills(){ renderPillarPage("skills", skillsModel); }   // Skills is parked (3 Dec): its route lands on Planner
+  var planWant = null;
+  function renderPlan(){ renderPillarPage("plan", function(){ var P = window.PPPillars; return { token:"planner", eyebrow:"Pillar", title:"Planner", intro:"The weekly planner and admin projects.", stat:P.coming("planner", P.comingLabel("planner")), coming:[], sections:[] }; }); }
   function renderNumbers(){ renderPillarPage("numbers", numbersModel); }
   function renderSettings(){ renderPillarPage("settings", settingsModel); }
   // The Data part of the sidebar can be folded away; the choice is remembered on this device.

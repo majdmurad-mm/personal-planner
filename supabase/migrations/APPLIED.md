@@ -140,3 +140,11 @@ use "Run without RLS" (every new table enables RLS itself; the auto-added step r
 | 20261211010100_spirit_data | 2026-12-03 | same run |
 | 20261211010200_spirit_photos_bucket | 2026-12-03 | same run (private bucket spirit-photos) |
 | 20261211010300_spirit_move_items | 2026-12-03 | same run (2 Spirit events moved to experiences, events archived) |
+
+Planner pillar step 1 (Planner added, Skills archived, area reading, rows remapped). Dry run with the rollback in a
+rolled-back transaction first.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261212011000_planner_backup | 2026-12-03 | Supabase SQL editor (backup_20261212) |
+| 20261212011100_planner_pillar | 2026-12-03 | same run (counts before and after in DECISIONS.md) |

@@ -1202,3 +1202,57 @@ an emotion or a score. Tests use made-up rows, and screenshots are blurred.
 - **Uploading an experience photo to real storage was not tried.**
 - **What lifts you uses experiences only, plus the people linked to them.** Time with someone that is mentioned only
   in day cards is not counted, because cards don't link to people yet.
+
+# Decisions: the Planner pillar (weekly planner and admin projects)
+
+Branch v2, December 2026.
+
+## Step 1: pillar change
+
+- **Migrations** `20261212011000` (backup into `backup_20261212`) and `20261212011100` (the pillar change), with
+  rollbacks. Dry run first in a rolled-back transaction: afterwards, 0 Planner rows and Skills visible again. Then
+  applied.
+- **The pillars table** gained `archived_at`.
+  - Planner was added at position 7, with colour token `planner` and icon `calendar-check`.
+  - Skills is archived and moved to position 99. Its rows and data are kept.
+  - The sidebar, Home and the connector read only live pillars.
+  - `PPPillars.ARCHIVED` keeps Skills so old rows can still be named.
+- **Colour:** Planner takes the purple Skills had: `#6331A0` light, `#9E6CC6` dark (`--area-planner`, `--p-planner`).
+  The same values as before, so the purple stays unique among pillars.
+- **The area reading changed** (`pillar_from_area` in SQL, `PPPillars.fromArea` and `PPTime` in JS):
+  - Maintenance, Home and Admin → Planner (they gave Time).
+  - Growth, Learning, Self and Skills → Work, because learning happens through Work projects.
+  - Time now owns no tasks. `PPPillars.timePart` always answers null and is kept for old callers.
+- **Rows moved:**
+  - What phase 1 put in Time (admin) → Planner.
+  - Skills goals, projects and tasks → Planner. They were the driving licence goal, its 3 projects and 1 task, all
+    errands.
+  - The 2 Skills notes → Work. Both are about building this planner. *Other option:* Spirit (inspiration). Rejected,
+    because they are working notes for a project.
+  - Second pillars "skills" became "work".
+  - The home-sale goal and its 2 projects (with 6 tasks) moved from Money to Planner, keeping Money as a second
+    pillar. The brief names that sale as Planner's, and the money side still shows under Money. This was a one-off
+    data update, not committed, because it is owner data.
+
+  | | before | after |
+  |---|---|---|
+  | goals | 1 Time (admin), 1 Skills, 2 Money | 3 Planner, 1 Money, 0 Time, 0 Skills |
+  | projects | 3 Skills, 2 Money | 5 Planner, 0 Money, 0 Skills |
+  | tasks | 6 Time (admin), 1 Skills, 5 Money | 12 Planner, 0 Money, 0 Time, 0 Skills |
+  | notes | 5 Time (admin), 2 Skills | 5 Planner, 14 Work (+2), 0 Time, 0 Skills |
+
+- **Not sure, left where they are:**
+  - a guarantee paperwork project filed under People. It is admin, but it is about a person; it can move with
+    `project edit` or the Work template;
+  - a long trip project for 2027 under People. It is better as a planned Spirit experience.
+- **Routes:**
+  - `#/skills` and the old `#/planner` (which went to the Command Center) both open the new Planner page, `#/plan`.
+  - The section is called `plan` because the old Planner page still uses `plannerSection`.
+- **Time:**
+  - The Week tab is removed. `#/time/past/week`, a week bar in "Where the hours went", and `update({ zoom: "week" })`
+    all open the Planner instead. Its code (`time/week.js`) stays, unused.
+  - The day-score layer "Time (admin)" became "Planner", and the Skills layer is gone. Admin hours logged before
+    still count, because old "time" hours feed the Planner layer.
+  - TIME_VER is now 10 and HOME_VER 12.
+- **Tests:** the Time suite (`tm6test`) now checks that Time has no Week tab and that a week link opens the Planner.
+  It passes.

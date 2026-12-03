@@ -12,8 +12,8 @@
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   var PAD = function (n) { return (n < 10 ? "0" : "") + n; };
-  var ORDER = ["work", "time", "health", "people", "skills", "spirit", "money", "none"];
-  var NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", skills: "Skills", none: "No pillar", mood: "Mood", energy: "Energy" };
+  var ORDER = ["work", "planner", "health", "people", "spirit", "money", "time", "skills", "none"];
+  var NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", skills: "Skills", planner: "Planner", none: "No pillar", mood: "Mood", energy: "Energy" };
   var h1 = function (min) { var h = Math.round(min / 6) / 10; return String(h).replace(".", ",") + " h"; };
   var dim = function (y, m) { return new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); };
 

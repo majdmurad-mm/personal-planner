@@ -8,7 +8,7 @@
    Work hours count only once they are set in "My week"; until then free hours say "assumed". Missing values show "—". */
 (function () {
   var T = window.PPTime, P = window.PPTimePage = {};
-  var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"]], ZOOMS = [["life", "Life"], ["year", "Year"], ["week", "Week"]];
+  var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"]], ZOOMS = [["life", "Life"], ["year", "Year"]];   // the Week moved to the Planner pillar (3 Dec): a week link opens the Planner
   var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["skills", "Skills"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"]];
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var h1 = function (min) { if (min == null) return "—"; var h = Math.round(min / 6) / 10; return String(h).replace(".", ",") + " h"; };
@@ -25,7 +25,8 @@
   P.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
-    var S = { tab: o.tab || "past", zoom: o.zoom || "life", raw: null, loading: true, err: "", panel: null, msg: "", msgBad: false, layer: "all", year: null, weekOff: 0, scale: "compressed", myweek: !!o.myweek, unblur: false };
+    var wantWeek = o.zoom === "week"; if (wantWeek) setTimeout(function () { call("onOpenPlanner", null); }, 0);
+    var S = { tab: o.tab || "past", zoom: o.zoom && o.zoom !== "week" ? o.zoom : "life", raw: null, loading: true, err: "", panel: null, msg: "", msgBad: false, layer: "all", year: null, weekOff: 0, scale: "compressed", myweek: !!o.myweek, unblur: false };
     try { var sc = localStorage.getItem("pp.time.scale"); if (sc === "even") S.scale = "even"; } catch (e) { /* private window */ }
     var theme = o.theme || "light", ui = o.uiBase || "shared/ui/", q = o.ver ? "?v=" + o.ver : "";
     if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + q; document.head.appendChild(fl); }
@@ -303,7 +304,7 @@
       if (d.year) { var y = (S.year || +S.M.today.slice(0, 4)) + +d.year; S.year = y; render(); var yb = $('[data-year="' + d.year + '"]'); if (yb && !yb.disabled) yb.focus(); return; }
       if (d.chapter) { S.panel = { type: "chapter", id: d.chapter }; showPanel(); var c = chapterById(d.chapter); if (metro && c) metro.range(day10(c.start_date), day10(c.end_date) || S.M.today); return; }
       if (d.openDay) return void call("onOpenDay", d.openDay);
-      if (d.week || d.loadweek) { if (S.tab === "past") { S.zoom = "week"; S.weekOff = Math.round(T.diff(T.monday(S.M.today), d.week || d.loadweek) / 7); render(); } else if (metro) metro.focusDate(T.add(d.loadweek, 3), 21); return; }
+      if (d.week || d.loadweek) { if (S.tab === "past") { call("onOpenPlanner", d.week || d.loadweek); } else if (metro) metro.focusDate(T.add(d.loadweek, 3), 21); return; }
       if (d.person) return void call("onOpenPerson", d.person);
       if (d.note) return void call("onOpenNote", d.note);
       if (d.doc) return void call("onOpenDoc", d.doc);
@@ -340,6 +341,7 @@
     return {
       update: function (d) {
         d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; tm.dataset.theme = theme; if (metro) setTimeout(function () { metro.theme(); }, 30); }
+        if (d.zoom === "week") { call("onOpenPlanner", null); d.zoom = null; }
         if (d.zoom && d.zoom !== S.zoom) { S.zoom = d.zoom; if (S.tab === "past" && !d.tab) render(); }
         if (d.myweek && !S.myweek) { S.myweek = true; if (S.raw) $("#head").innerHTML = header(S.M); }
         if (d.tab && d.tab !== S.tab) setTab(d.tab);
