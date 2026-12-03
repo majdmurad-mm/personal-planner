@@ -246,3 +246,57 @@ input,select{font:inherit;color:inherit}
   .tm-weeks,.tm-loads{gap:3px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===== Depth pass (shared/ui/tokens.css): Time's pieces raised, sunk, engraved and lit ===== */
+.tm.ppui{--glow-c:var(--p-time)}
+/* Past · Present · Future: the current one a raised, lit pill */
+.tm-rail{border-color:var(--frame-line);box-shadow:var(--frame)}
+.tm-rt{transition:box-shadow var(--depth-ms) ease,background-color var(--depth-ms) ease}
+.tm-rt:hover{background:var(--surface-1);box-shadow:var(--elev-1)}
+.tm-rt.on{background:var(--surface-2) var(--sheen);box-shadow:var(--elev-1),var(--glow)}
+.tm-rt.on i{box-shadow:0 0 8px color-mix(in srgb,var(--glow-c) var(--glow-a1),transparent)}
+.tm-zooms{display:inline-flex;justify-self:start;gap:3px;padding:3px;border-radius:calc(var(--ui-radius) + 3px);background:var(--surface-well);box-shadow:var(--inset)}
+/* the assumed-hours notice: an engraved amber frame */
+.tm-assume,.wk-note{background:color-mix(in srgb,var(--ui-accent-soft) 55%,var(--surface-0));border-color:color-mix(in srgb,var(--glow-c) 55%,var(--frame-line));box-shadow:var(--frame)}
+.tm-myweek .tm-days label{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-list)}
+/* the map: an engraved surface, edge to edge */
+.tm-bleed{border-color:var(--frame-line);box-shadow:inset 0 2px 4px -2px rgba(var(--sh-key),.25),inset 0 -1px 0 var(--hi)}
+.mt-tip,.mx-tip{background:var(--surface-2);border-color:var(--frame-line);box-shadow:var(--elev-3)}
+.tm-panel .tm-cols li button{transition:box-shadow var(--depth-ms) ease}
+.tm-cols li button:hover{background:var(--surface-1);box-shadow:var(--elev-list)}
+.lg.st3,.lg.st2,.lg.st1{box-shadow:0 1px 2px rgba(var(--sh-key),.3)}
+/* Year: layer buttons in a well; day cells slightly raised; a faint inner highlight per cell */
+.tm-layers{padding:3px;border-radius:calc(var(--ui-radius) + 3px);background:var(--surface-well);box-shadow:var(--inset);gap:3px}
+.tm-layers .pp-btn:not([aria-pressed=true]){background:transparent;border-color:transparent;box-shadow:none}
+.tm-layers .pp-btn:not([aria-pressed=true]):hover{background:var(--surface-1);box-shadow:var(--elev-1);transform:none}
+.tm-ly[aria-pressed=true]{background:var(--c) var(--lit);box-shadow:var(--lit-edge),var(--elev-1),0 0 0 1px color-mix(in srgb,var(--c) var(--glow-a1),transparent),0 0 14px color-mix(in srgb,var(--c) var(--glow-a2),transparent)}
+.mx-d{border-color:var(--frame-line);box-shadow:inset 0 1px 0 var(--hi)}
+.mx-d.mix,.mx-d.plain{background:var(--surface-1);box-shadow:var(--elev-list)}
+.mx-d.none{box-shadow:var(--inset)}
+.mx-d.bad{box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 6px color-mix(in srgb,var(--p-bad) var(--glow-a2),transparent)}
+.mx-d .st i{box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
+.mx-d:hover,.mx-d:focus-visible{box-shadow:var(--elev-1),var(--glow-soft)}
+.tm-wk .col i{box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+/* Week: counters and cards raised; ring gauges lit */
+.wk-ctr{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.wk-ctr:hover{box-shadow:var(--elev-2),0 0 0 1px color-mix(in srgb,var(--c) var(--glow-a2),transparent);transform:translateY(-1px)}
+.wk-ctr[aria-pressed=true]{box-shadow:var(--elev-1),0 0 0 1px color-mix(in srgb,var(--c) var(--glow-a1),transparent),0 0 14px color-mix(in srgb,var(--c) var(--glow-a2),transparent)}
+.wk-rt{stroke:var(--surface-well)}
+.wk-rv{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--c) var(--glow-a1),transparent))}
+.wk-col{background:transparent;border-color:var(--frame-line);box-shadow:var(--frame)}
+.wk-col.today{border-color:var(--p-time);box-shadow:var(--frame),var(--glow)}
+.wk-card{box-shadow:var(--elev-list);transition:box-shadow var(--depth-ms) ease,transform var(--depth-ms) ease}
+.wk-card.done{background:color-mix(in srgb,var(--c) 22%,var(--surface-1)) var(--sheen);box-shadow:var(--elev-1)}
+.wk-card.plan{background:var(--surface-1)}
+.wk-card:hover{box-shadow:var(--elev-2),0 0 0 1px color-mix(in srgb,var(--c) var(--glow-a2),transparent);transform:translateY(-1px)}
+.wk-pills button{box-shadow:var(--elev-list)}
+.wk-pills button[aria-selected=true]{background:var(--ui-fill) var(--lit);box-shadow:var(--lit-edge),var(--glow)}
+/* Present and Future */
+.tm-tile{background:var(--surface-1) var(--sheen);border-color:var(--frame-line);box-shadow:var(--elev-1)}
+.tm-tile::before{box-shadow:0 0 6px color-mix(in srgb,var(--c) var(--glow-a1),transparent)}
+.tm-gbar{background:var(--surface-well);box-shadow:var(--inset)}
+.tm-gbar i{background:var(--c) linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 60%);box-shadow:0 0 8px color-mix(in srgb,var(--c) var(--glow-a2),transparent)}
+.tm-lw .cap{background:var(--surface-well);box-shadow:var(--inset);border-color:color-mix(in srgb,var(--p-time) 60%,var(--frame-line))}
+.tm-lw .pl{background:var(--p-time) linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 40%);box-shadow:0 0 8px color-mix(in srgb,var(--p-time) var(--glow-a2),transparent)}
+.tm-lw.over .pl{background:var(--p-bad);box-shadow:0 0 8px color-mix(in srgb,var(--p-bad) var(--glow-a1),transparent)}
+@media (prefers-reduced-motion:reduce){.wk-ctr:hover,.wk-card:hover{transform:none}}

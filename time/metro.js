@@ -41,7 +41,8 @@
     function colours() {
       var cs = getComputedStyle(el), g = function (k, d) { var v = cs.getPropertyValue(k).trim(); return v || d; };
       S.col = { ink: g("--ui-ink", "#1B1B19"), muted: g("--ui-muted", "#58564F"), faint: g("--ui-faint", "#8A877E"), line: g("--ui-line", "rgba(0,0,0,.18)"), strong: g("--ui-line-strong", "rgba(0,0,0,.4)"),
-        paper: g("--ui-paper", "#F1EEE7"), card: g("--ui-card", "#F4F1EB"), bad: g("--p-bad", "#B23A26"), accent: g("--p-time", "#C2620A"), mono: g("--ui-mono", "monospace"),
+        dark: !!el.closest("[data-theme=dark]"), solid: !!(window.matchMedia && window.matchMedia("(prefers-reduced-transparency: reduce)").matches),
+        paper: g("--surface-0", g("--ui-paper", "#F1EEE7")), card: g("--surface-2", g("--ui-card", "#F4F1EB")), bad: g("--p-bad", "#B23A26"), accent: g("--p-time", "#C2620A"), mono: g("--ui-mono", "monospace"),
         p: { health: g("--p-health", "#00793D"), money: g("--p-money", "#A18C0B"), time: g("--p-time", "#C2620A"), work: g("--p-work", "#BB4100"), people: g("--p-people", "#007AC5"), spirit: g("--p-spirit", "#4A4640"), skills: g("--p-skills", "#6331A0"), none: g("--ui-faint", "#8A877E") } };
     }
     var pc = function (p) { return S.col.p[p] || S.col.p.none; };
@@ -158,6 +159,8 @@
       // a parallel chapter branches off at 45° and merges back
       Lo.lanes.forEach(function (ln) {
         var base = ln.yOf(0), birthX = X(S.d.birth), col0 = pc(ln.pillar);
+        // the lane is a faint engraved channel: a darker line inside its top, a light line under it (depth pass)
+        var chA = Math.max(g0, birthX), chB = Math.min(W, X(S.d.end)); if (chB > chA) { cx.fillStyle = c.dark ? "rgba(0,0,0,.22)" : "rgba(27,27,25,.045)"; cx.fillRect(chA, base - 6, chB - chA, 12); cx.fillStyle = c.dark ? "rgba(0,0,0,.45)" : "rgba(27,27,25,.10)"; cx.fillRect(chA, base - 6, chB - chA, 1); cx.fillStyle = c.dark ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.7)"; cx.fillRect(chA, base + 6, chB - chA, 1); }
         cx.strokeStyle = col0; cx.globalAlpha = 0.35; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(Math.max(0, birthX), base); cx.lineTo(Math.min(W, xt), base); cx.stroke();
         // ahead of today the rail goes on, dashed: deadlines, events and trips sit on it
         if (xt < W) { cx.setLineDash([5, 5]); cx.beginPath(); cx.moveTo(Math.max(0, xt), base); cx.lineTo(Math.min(W, X(S.d.end)), base); cx.stroke(); cx.setLineDash([]); } cx.globalAlpha = 1;
@@ -169,7 +172,8 @@
           cx.beginPath();
           if (it.sub && Math.abs(dy) > 0 && b - a > Math.abs(dy) * 2.2) { cx.moveTo(a, base); cx.lineTo(a + Math.abs(dy), yy); cx.lineTo(b - Math.abs(dy), yy); cx.lineTo(b, base); }
           else { cx.moveTo(a, yy); cx.lineTo(Math.max(a + 2, b), yy); }
-          cx.stroke(); cx.setLineDash([]);
+          cx.save(); cx.shadowColor = c.dark ? "rgba(0,0,0,.6)" : "rgba(27,27,25,.28)"; cx.shadowBlur = 3; cx.shadowOffsetY = 1.5; cx.stroke(); cx.restore(); cx.setLineDash([]);
+          if (!it.proposed && !(it.sub && Math.abs(dy) > 0 && b - a > Math.abs(dy) * 2.2)) { cx.strokeStyle = "rgba(255,255,255," + (c.dark ? ".22" : ".4") + ")"; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(a + 1, yy - 1.2); cx.lineTo(Math.max(a + 2, b) - 1, yy - 1.2); cx.stroke(); }
           S.hits.push({ type: it.kind === "project" ? "project" : it.bad ? "health" : "chapter", it: it, x0: a, x1: b, y: yy, lane: ln });
           // its name on the line when it fits (never cut: only when the whole text fits inside the visible part)
           var name = it.title || "", w = tw(name, 12, 500), va = Math.max(a, g0 + 4), vb = Math.min(b, W - 4);   // only inside the plot, never under the lane names
@@ -185,17 +189,21 @@
         S.ticksM.forEach(function (tk) { if (!vis(tk.t)) return; var x = X(tk.t), yy = laneY(tk.lane); if (yy == null) return; var r = 1.2 + Math.sqrt(tk.n / S.maxM) * 5.5; cx.fillStyle = pc(Lo.L[tk.lane].pillar); cx.globalAlpha = 0.32; cx.beginPath(); cx.arc(x, yy + 9 + r * 0.2, r, 0, Math.PI * 2); cx.fill(); cx.globalAlpha = 1; S.hits.push({ type: "bundle", tk: tk, x: x, y: yy + 9, r: Math.max(5, r) }); });
       }
       // today
-      if (xt >= 0 && xt <= W) { cx.strokeStyle = c.accent; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(xt + 0.5, Lo.top - 6); cx.lineTo(xt + 0.5, Lo.axisY); cx.stroke(); var tl = "TODAY", twd = tw(tl, 12, 600); var tx = Math.min(W - twd - 4, Math.max(4, xt - twd / 2)); cx.fillStyle = c.paper; cx.fillRect(tx - 3, Lo.axisY - 16, twd + 6, 15); text(tl, tx, Lo.axisY - 4, { size: 12, weight: 600, color: c.accent }); }
+      if (xt >= 0 && xt <= W) { cx.save(); if (!c.solid) { cx.shadowColor = c.accent; cx.shadowBlur = 10; } cx.strokeStyle = c.accent; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(xt + 0.5, Lo.top - 6); cx.lineTo(xt + 0.5, Lo.axisY); cx.stroke(); cx.restore(); var tl = "TODAY", twd = tw(tl, 12, 600); var tx = Math.min(W - twd - 4, Math.max(4, xt - twd / 2)); cx.fillStyle = c.paper; cx.fillRect(tx - 3, Lo.axisY - 16, twd + 6, 15); text(tl, tx, Lo.axisY - 4, { size: 12, weight: 600, color: c.accent }); }
       // stations, bursts first
       var visible = S.stations.filter(function (s) { return vis(s.t); });
       visible.forEach(function (s) {
         var x = X(s.t), yy = s.lane.yOf(s.sub), r = R[s.size], col = pc(s.pillar);
-        if (s.burst) { [r + 5, r + 10, r + 15].forEach(function (rr, i) { cx.strokeStyle = col; cx.globalAlpha = 0.45 - i * 0.12; cx.lineWidth = 1.2; cx.beginPath(); cx.arc(x, yy, rr, 0, Math.PI * 2); cx.stroke(); }); cx.globalAlpha = 1; }
+        if (s.burst) {
+          if (!c.solid) { var hg = cx.createRadialGradient(x, yy, r, x, yy, r + 20); hg.addColorStop(0, col); hg.addColorStop(1, "rgba(0,0,0,0)"); cx.globalAlpha = c.dark ? 0.34 : 0.2; cx.fillStyle = hg; cx.beginPath(); cx.arc(x, yy, r + 20, 0, Math.PI * 2); cx.fill(); }
+          [r + 5, r + 10, r + 15].forEach(function (rr, i) { cx.strokeStyle = col; cx.globalAlpha = 0.6 - i * 0.16; cx.lineWidth = 1.2; cx.beginPath(); cx.arc(x, yy, rr, 0, Math.PI * 2); cx.stroke(); }); cx.globalAlpha = 1; }
       });
       visible.forEach(function (s) {
         var x = X(s.t), yy = s.lane.yOf(s.sub), r = R[s.size], col = pc(s.pillar), on = S.hover === s || S.sel === s.id || S.focus === s;
-        cx.fillStyle = s.future ? c.paper : c.card; cx.strokeStyle = col; cx.lineWidth = s.size === 3 ? 3 : 2.2; if (s.proposed) cx.setLineDash([3, 2.5]);
-        cx.beginPath(); cx.arc(x, yy, r + (on ? 2 : 0), 0, Math.PI * 2); cx.fill(); cx.stroke(); cx.setLineDash([]);
+        var rr2 = r + (on ? 2 : 0), dg = cx.createRadialGradient(x - rr2 * 0.35, yy - rr2 * 0.45, 0.5, x, yy, rr2); dg.addColorStop(0, c.dark ? "#3A424C" : "#FFFFFF"); dg.addColorStop(1, s.future ? c.paper : c.card);
+        cx.save(); cx.shadowColor = c.dark ? "rgba(0,0,0,.65)" : "rgba(27,27,25,.3)"; cx.shadowBlur = s.size === 3 ? 6 : 4; cx.shadowOffsetY = 2; cx.fillStyle = dg; cx.beginPath(); cx.arc(x, yy, rr2, 0, Math.PI * 2); cx.fill(); cx.restore();
+        cx.strokeStyle = col; cx.lineWidth = s.size === 3 ? 3 : 2.2; if (s.proposed) cx.setLineDash([3, 2.5]);
+        cx.beginPath(); cx.arc(x, yy, rr2, 0, Math.PI * 2); cx.stroke(); cx.setLineDash([]);
         if (s.size >= 2 && !s.proposed) { cx.fillStyle = col; cx.beginPath(); cx.arc(x, yy, r * 0.38, 0, Math.PI * 2); cx.fill(); }
         if (on) { cx.strokeStyle = c.ink; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(x, yy, r + 5, 0, Math.PI * 2); cx.stroke(); }
         S.hits.push({ type: "station", s: s, x: x, y: yy, r: r + 5 });
@@ -214,7 +222,7 @@
           rows[k].push([lx, lx + w]);
           var ry = up ? Lo.top - 30 - k * 18 : Lo.belowTop + 14 + k * 18;
           cx.strokeStyle = c.strong; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x + 0.5, up ? yy - R[s.size] - 3 : yy + R[s.size] + 3); cx.lineTo(x + 0.5, up ? ry + 4 : ry - 12); cx.stroke();
-          cx.fillStyle = c.paper; cx.fillRect(lx, ry - 12, w, 16); cx.strokeStyle = pc(s.pillar); cx.lineWidth = 1; if (s.proposed) cx.setLineDash([3, 2]); cx.strokeRect(lx + 0.5, ry - 11.5, w - 1, 15); cx.setLineDash([]);
+          cx.save(); cx.shadowColor = c.dark ? "rgba(0,0,0,.6)" : "rgba(27,27,25,.22)"; cx.shadowBlur = 5; cx.shadowOffsetY = 2; cx.fillStyle = c.card; cx.fillRect(lx, ry - 12, w, 16); cx.restore(); cx.fillStyle = c.dark ? "rgba(255,255,255,.10)" : "rgba(255,255,255,.9)"; cx.fillRect(lx + 1, ry - 11, w - 2, 1); cx.strokeStyle = pc(s.pillar); cx.lineWidth = 1; if (s.proposed) cx.setLineDash([3, 2]); cx.strokeRect(lx + 0.5, ry - 11.5, w - 1, 15); cx.setLineDash([]);
           text(label, lx + 5, ry, { size: 12, weight: 500, color: c.ink });
           S.hits.push({ type: "station", s: s, x0: lx, x1: lx + w, y0: ry - 12, y1: ry + 4 });
           break;
