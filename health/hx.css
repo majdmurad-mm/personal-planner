@@ -112,7 +112,7 @@
 .hx-figcol .bp-legendrow{margin:0}
 .hx-side{display:grid;grid-template-rows:minmax(0,1.1fr) minmax(0,1fr);gap:12px;min-height:0}
 .hx-doors{grid-template-rows:repeat(2,minmax(0,1fr));min-height:0;--door-icon:clamp(26px,7.5vh,72px)}
-.hx-doors .pp-door-s{font-size:14px}
+.hx-doors .pp-door-s{font-size:14px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .hx-panel{min-height:0;overflow:auto;padding:10px 12px;scrollbar-width:thin}
 .hx-panel>*+*{margin-top:8px}
 .hx-nh{display:flex;align-items:center;gap:10px}

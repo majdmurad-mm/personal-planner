@@ -147,7 +147,7 @@
   function focusKey() {
     var el = S.root && S.root.activeElement; if (!el || !S.hp.contains(el)) return null;
     if (el.id) return "#" + el.id;
-    var at = ["data-act", "data-detail", "data-ex", "data-day", "data-v", "data-d", "data-id", "data-l", "data-date"].filter(function (k) { return el.hasAttribute(k); });
+    var at = ["data-act", "data-detail", "data-ex", "data-day", "data-v", "data-d", "data-id", "data-l", "data-date", "data-tab", "data-door"].filter(function (k) { return el.hasAttribute(k); });
     return at.length ? at.map(function (k) { return "[" + k + "=\"" + String(el.getAttribute(k)).replace(/"/g, "\\\"") + "\"]"; }).join("") : null;
   }
   function paintPage(focusSel) {

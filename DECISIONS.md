@@ -194,3 +194,39 @@ older detail views (for example the daily log) keep their credit for the small 2
 **Shared with other pages:** only `index.html`'s Settings model (the new row) and the router lines that recognise and
 clear `#/health/…`. The sidebar and every other page look exactly as before; the new fonts are loaded into the
 document head only when Health opens, and the tokens and components only work inside `.ppui`.
+
+## Step 7: checks
+
+All run on the test pages with invented data (so screenshots hold no real health data), plus one look at the real
+page in the owner's browser.
+
+- **No scrolling** on the Body page at 1,280 × 720, 1,440 × 900, 1,920 × 1,080 and 1,570 × 585, light and dark: the
+  page height equals the window and every block sits inside it. Also checked in the real planner at 1,280 × 905
+  with the sidebar open.
+- **Phone** (390 × 844, light and dark): stat strip, the body at 55 % of the screen height, the cards 2 × 2, then the
+  notes; nothing wider than the screen.
+- **Keyboard only:** Tab reaches the door cards (focus ring shown), Enter opens the page, focus lands on the
+  breadcrumb, Back returns; the 3D controls, opacity slider (Escape closes it) and canvas keys work.
+- **Errors:** no console errors on any Health page, in either theme, at any size; none in the real planner either.
+- **Nothing lost:** every heading, label, button and form field on Training (64), Rest (26), Food (17) and Medical
+  (21) before the redesign is still on the same page after it; the five stat tiles and the four measurement types are
+  all there.
+- **No gradients, glass or blur** on the Body page, the five sub-pages and the daily log (every element's computed
+  background, backdrop filter and filter checked).
+- **Type:** titles in Departure Mono, labels in IBM Plex Mono, notes in IBM Plex Sans, all from the repo.
+- **3D:** opens on muscles and skeleton; chips, opacity pop-overs (arrow and long press), search, picking, views,
+  keyboard, load colours on/off, notes at a clicked point, the 2D switch; a pin behind the body is faint and cannot be
+  clicked from the front, and opens from the back.
+- **Stat tiles:** with no reading today a tile shows the last value with its date; a weight older than 7 days says
+  "old"; in the real data no tile shows a bare "—".
+- **Connector:** its tests still pass; a skin place ("a cut on my left forearm") now lands on the left radius.
+- **Speed** on the owner's computer: about 8 ms per frame while turning the body.
+
+**Not done, or done differently:**
+- The older local test scripts for the 3D body (written for the previous controls) were replaced by one new check of
+  the redesign (`_Memory/tests/hx7test.js`), which covers the same features on the new controls.
+- Phones were checked in an emulated phone browser, not on the owner's phone.
+- The Settings row was checked for being there and showing the current choice, but not clicked in the owner's
+  browser (clicking it changes the stored preference).
+- The database change from step 4 (outer regions → inner parts) is already live, because the database is shared;
+  the live site's older Body page keeps working with it (a note on a skin place now pins to the part under the skin).
