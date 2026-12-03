@@ -146,3 +146,32 @@ the plain colour (before, every muscle was repainted grey-brown).
 **Selection** fills the part with solid Health green and a faint glow. *Why:* the brief makes green the selection
 colour; full green with a glow is stronger than any step of the load ramp, and the side panel names the part.
 *Other option:* a pale "ghost" selection (the step 3 look), which disappeared against plaster.
+
+## Step 5: sub-pages, routes and Measurements
+
+**Routes.** `#/health` (Body), `#/health/training`, `#/health/rest`, `#/health/food`, `#/health/medical`,
+`#/health/measurements`, and `#/health/<view>` for the older detail views that still exist (for example the daily
+log). Opening a page from a door card, the weight tile or the breadcrumb adds a browser history entry, so Back returns
+to the Body page; every redraw keeps the address in step without adding entries. A page link opened from elsewhere in
+the planner (Numbers, the Command Center, Day) lands on the route. *Other option:* `#health/training` without the
+slash (the brief's example used `#/health/…`, and the Day and Time pages already use `#day/…`, `#time/…`; both forms
+are read).
+
+**Old names redirect:** `workouts` → Training, `sleep` and `readiness` → Rest, `records` → Medical, `weight` and
+`measure` → Measurements, `body` → the Body page. The planner's own links (`health/sleep`, `health/workouts`,
+`health/dailylog`) go through the same table.
+
+**Each sub-page** has the breadcrumb "[ Health ] / <page>" with the page's icon, the Health header, the compact stat
+strip, then everything it showed before. Nothing was removed: the content is the same code, restyled through the
+tokens (`health/hx.css` part 1–2). Sub-pages scroll; only the Body page must fit one screen.
+
+**Measurements** is the chart that sat under the body, now a page of its own (weight, waist, blood pressure, resting
+heart rate; 3 months to all; log a reading; table view).
+
+**Colours kept on sub-pages:** the sleep-stage bar keeps its four stage colours (deep, REM, light, awake) and the
+readiness inputs keep the watch colour for an input below its usual range. *Why:* these are categories and states in
+the data, not decoration; one green could not tell the four sleep stages apart. Everything else on the sub-pages
+(buttons, selected tabs, charts, muscle figures, progress bars) uses Health green only.
+
+**Fix found while checking:** the weight tile now sorts the readings itself before taking the latest (it relied on
+the database's order).

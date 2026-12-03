@@ -5498,6 +5498,8 @@
   if(dayParseHash(bootHash)){ dayWant = dayParseHash(bootHash); bootHash = "day"; }
   if(/^project\/[0-9a-f-]{36}$/.test(bootHash)){ workWant = { project:bootHash.slice(8) }; bootHash = "work"; }
   if(/^time\//.test(bootHash)){ var bootTime = /^time\/(past|present|future)$/.exec(bootHash); bootTimeTab = bootTime ? bootTime[1] : null; bootHash = "time"; }
+  // Health pages have their own routes (#/health/training …); the Health page reads the rest of the address itself
+  if(/^health\//.test(bootHash)) bootHash = "health";
   window.addEventListener("hashchange", function(){ var w = dayParseHash(location.hash); if(!w || !currentUser) return; dayWant = w; if(activeSection !== "day"){ showSection("day"); } else renderDay(); });
   // Open one date's Day page from anywhere in the planner.
   function openDay(date){ dayWant = { date:date || null, tab:"day" }; showSection("day"); renderAll(); }
@@ -5551,6 +5553,7 @@
     if(name !== "day" && /^#\/?day(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "time" && /^#\/?time(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "work" && /^#\/?(work|project\/)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if(name !== "health" && /^#\/?health(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     var navParent = NAV_PARENT[name] || name, navChild = !!NAV_PARENT[name];
     document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); if(!l.classList.contains("sub")) l.classList.toggle("has-active", navChild && l.dataset.section === navParent); });
     document.querySelectorAll(".nv-subs").forEach(function(g){ g.classList.toggle("open", g.dataset.for === navParent); });

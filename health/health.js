@@ -139,6 +139,7 @@
     var now = S.opts.now || new Date(); S.raw = raw;
     S.M = H.build(JSON.parse(JSON.stringify(raw)), now);
     if (!S.layerSet) { S.layerSet = true; if (S.M.pains.length) { S.layer = "flags"; var f = S.M.pains.filter(function (x) { return x.view; })[0]; if (f) S.view = f.view; } }
+    if (!S.routed) { S.routed = true; var ur = uiFromHash(location.hash); if (ur) S.ui = ur; }
     paintPage();
   }
   /* draw the page for the current UI state (overview or one detail view) */
@@ -167,6 +168,7 @@
     if (S.ui.detail === "workouts" && H.libState === "idle") H.loadLibrary(function () { if (S.ui.detail === "workouts") paintPage(); });
     var d = $(".detail"); if (d && S.entering && !REDUCED) { d.classList.add("enter"); S.entering = false; }
     if (focusSel) { var el = $(focusSel); if (el) el.focus({ preventScroll: true }); }
+    setRoute(S.ui, false);
   }
   /* small figures: an exercise's muscles, and sets per muscle */
   function paintFigures() {
@@ -174,8 +176,28 @@
     $$(".mfig[data-pm]").forEach(function (fig) { var pm = fig.dataset.pm.split(",").filter(Boolean), sm = fig.dataset.sm.split(",").filter(Boolean); $$(".mg", fig).forEach(function (g) { var m = g.dataset.m; g.dataset.s = pm.indexOf(m) >= 0 ? "low" : sm.indexOf(m) >= 0 ? "watch" : "none"; g.style.setProperty("--a", pm.indexOf(m) >= 0 ? 0.95 : sm.indexOf(m) >= 0 ? 0.6 : 0.08); }); fig.dataset.layer = "recovery"; });
     $$(".mfig[data-balance]").forEach(function (fig) { var mb = S.ui.mb === "month" ? M.MONTH : M.WEEK, mx = Math.max.apply(0, Object.keys(mb).map(function (k) { return mb[k]; }).concat([1])); $$(".mg", fig).forEach(function (g) { var v = mb[g.dataset.m] || 0; g.dataset.s = v ? "good" : "none"; g.style.setProperty("--a", v ? clamp(0.2 + v / mx * 0.8, 0.2, 1) : 0.08); }); fig.dataset.layer = "recovery"; });
   }
-  var DETAIL_TAB = { workouts: "training", sleep: "rest", readiness: "rest", records: "medical" };   // old detail views now live on a tab
-  function go(detail, extra) { var tabFor = window.PPHealthSub ? DETAIL_TAB[detail] : null; S.ui = Object.assign(tabFor ? { tab: tabFor } : { detail: detail, tab: detail ? null : (S.ui.tab || "body") }, extra || {}); S.entering = true; paintPage(detail ? ".dhead .back" : '[data-detail]'); var top = S.host.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: REDUCED ? "auto" : "smooth" }); }
+  var DETAIL_TAB = { workouts: "training", sleep: "rest", readiness: "rest", records: "medical", weight: "measurements", measure: "measurements", measurements: "measurements", body: "body" };   // old names → the pages that replaced them
+  /* ---------- routes: #/health, #/health/training, #/health/rest, #/health/food, #/health/medical, #/health/measurements
+     (and #/health/<view> for the older detail views such as the daily log). Moving between Health pages adds a history
+     entry, so the browser's back button works; old names redirect (#/health/workouts → training, sleep → rest …). ---------- */
+  var TABS = { training: 1, rest: 1, food: 1, medical: 1, measurements: 1 };
+  function uiFromHash(h) {
+    var m = /^#\/?health(?:\/([a-z]+))?\/?(?:[?&].*)?$/.exec(h || ""); if (!m) return null;
+    var p = m[1] || "body"; p = DETAIL_TAB[p] || p;
+    return p === "body" ? { tab: "body" } : TABS[p] ? { tab: p } : { detail: p, tab: null };
+  }
+  function hashOf(ui) { var p = (ui && (ui.detail || ui.tab)) || "body"; return "#/health" + (p === "body" ? "" : "/" + p); }
+  function showing() { return !!(S.host && S.host.offsetParent !== null); }
+  function setRoute(ui, push) { if (!showing()) return; var h = hashOf(ui); if (location.hash === h) return; try { history[push ? "pushState" : "replaceState"](null, "", location.pathname + location.search + h); } catch (e) { } }
+  function toTop() { var top = S.host.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: "auto" }); }
+  function navigate(ui, focusSel) { setRoute(ui, true); S.ui = ui; S.entering = true; paintPage(focusSel); toTop(); }
+  function fromHash() { if (!S.M || !S.hp || !showing()) return; var u = uiFromHash(location.hash); if (!u || hashOf(u) === hashOf(S.ui)) return; S.ui = u; paintPage(); toTop(); }
+  window.addEventListener("popstate", fromHash); window.addEventListener("hashchange", fromHash);
+  function go(detail, extra) {
+    var tabFor = DETAIL_TAB[detail] || (TABS[detail] ? detail : null);
+    var ui = Object.assign(tabFor ? { tab: tabFor } : { detail: detail, tab: detail ? null : (S.ui.tab || "body") }, extra || {});
+    navigate(ui, detail ? ".hx-crumb .pp-tab" : "[data-tab]");
+  }
 
   /* ---------- writes: straight to the owner's own rows (RLS), then reload ---------- */
   function sb() { return S.M && !S.M.sample && S.opts.sb && S.opts.userId ? S.opts.sb : null; }
@@ -235,14 +257,14 @@
   function onClick(e) {
     var t = e.target.closest && e.target.closest("[data-tab],[data-detail],[data-act],[data-day],[data-ex]"); if (!t || !S.hp.contains(t)) return;
     var a = t.dataset.act, ui = S.ui;
-    if (t.dataset.tab) { S.ui = { tab: t.dataset.tab }; return paintPage('[data-tab="' + t.dataset.tab + '"]'); }
+    if (t.dataset.tab) { e.preventDefault(); var tb = t.dataset.tab; return navigate({ tab: tb }, tb === "body" ? '[data-door="' + (S.ui.tab || "training") + '"]' : ".hx-crumb .pp-tab"); }
     if (t.dataset.detail && window.PPHealthSub && DETAIL_TAB[t.dataset.detail]) return go(t.dataset.detail);
     if (t.dataset.detail) return go(t.dataset.detail);
     if (t.dataset.day) { var k = t.dataset.day; S.ui = Object.assign({}, ui, { day: k, histAll: true }); paintPage(); var w = $("#w-" + k); if (w) { w.open = true; w.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" }); w.querySelector("summary").focus({ preventScroll: true }); } return; }
     if (t.dataset.ex) { S.ui = Object.assign({}, ui, { ex: t.dataset.ex }); paintPage('[data-ex="' + t.dataset.ex.replace(/"/g, '\\"') + '"]'); var x = $(".exd"); if (x && x.getBoundingClientRect().top > window.innerHeight) x.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" }); return; }
     if (a === "back") return go(null);
     if (a === "refresh") return load(true);
-    if (a === "go-measurements") { S.ui = { tab: "measurements" }; return paintPage(".hx-crumb .pp-tab"); }
+    if (a === "go-measurements") return navigate({ tab: "measurements" }, ".hx-crumb .pp-tab");
     if (a === "logday") { var nd = new Date((ui.logDay || isoToday()) + "T12:00:00"); nd.setDate(nd.getDate() + (+t.dataset.d)); var ns = nd.toISOString().slice(0, 10); S.ui = Object.assign({}, ui, { logDay: ns > isoToday() ? isoToday() : ns }); paintPage(); return; }
     if (a === "logset") return logWrite(t.dataset.id, (ui.logDay || isoToday()), t.getAttribute("aria-pressed") === "true" ? "false" : "true");
     if (a === "checkin") { S.ui = Object.assign({}, ui, { checkin: !ui.checkin }); paintPage(ui.checkin ? '[data-act="checkin"]' : "#fCheckin input"); return; }
@@ -314,7 +336,8 @@
       if (window.MutationObserver) new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     }
     var changed = !S.opts || S.opts.userId !== opts.userId || S.opts.raw !== opts.raw; S.opts = opts;
+    var uh = uiFromHash(location.hash); if (uh && S.M && hashOf(uh) !== hashOf(S.ui)) { S.ui = uh; paintPage(); }
     load(changed);
   }
-  window.PPHealth = { mount: mount, reload: function () { load(true); }, sample: H.sample, state: S, go: function (d, x) { go(d, x); } };
+  window.PPHealth = { mount: mount, reload: function () { load(true); }, sample: H.sample, state: S, go: function (d, x) { go(d, x); }, route: { fromHash: uiFromHash, hashOf: hashOf } };
 })();

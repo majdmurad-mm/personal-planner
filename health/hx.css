@@ -55,6 +55,12 @@
   background:var(--ui-sunk);color:var(--ui-ink);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-press);font-family:var(--ui-mono);font-size:14px}
 .hp input:focus,.hp select:focus,.hp textarea:focus{outline:none;border-color:var(--ui-accent);box-shadow:var(--ui-press),0 0 0 1px var(--ui-accent)}
 .hp input[type=checkbox],.hp input[type=radio],.hp input[type=range]{accent-color:var(--ui-accent)}
+/* buttons that the old icon-button rule squeezed to 32 px size to their text again */
+.hp .hs-btn{width:auto;height:auto}
+/* the small muscle figures (an exercise's muscles, muscle balance): Health green, not the old red and amber */
+.hp .mfig .mg[data-s=low]{--mc:var(--ui-accent)}
+.hp .mfig .mg[data-s=watch]{--mc:color-mix(in srgb,var(--ui-accent) 55%,var(--ui-card))}
+.hp .mfig .mg[data-s=good]{--mc:var(--ui-accent)}
 /* tips and pop-overs: paper with an ink line, no blur */
 .hp .tip,.hp .pop,.hp .hs-tip,.hp .bp-ctip{background:var(--ui-card);color:var(--ui-ink);border:1px solid var(--ui-line-strong);border-radius:2px;box-shadow:var(--ui-lift);font-family:var(--ui-mono);font-size:12.5px}
 /* the two old hard-stop fills, now solid */
