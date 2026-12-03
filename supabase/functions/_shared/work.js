@@ -1,0 +1,177 @@
+/* Work, computed from the planner's own rows. Shared by the Work page (browser) and the connector (get_work,
+   get_project, voice "work"), so both always say the same thing. Pure functions: rows in (as stored), a model out.
+
+   Rules
+   - Two sides: google and ardform. What each side is comes from the owner's data (its goals' titles), never from
+     this file. A project's side is its own, else its goal's. A task's side comes from its project or goal.
+   - The standard project template works for every project; side is simply empty outside Work.
+   - Google work: titles, dates and status only. No amounts are ever shown or returned for a Google project.
+   - Missing values are null (shown as "—"), never 0. */
+(function (g) {
+  var W = {};
+  W.SIDES = [
+    { key: "google", name: "Google" },
+    { key: "ardform", name: "ArdForm Geo" }
+  ];
+  W.sideName = function (k) { var s = W.SIDES.filter(function (x) { return x.key === k; })[0]; return s ? s.name : null; };
+  W.STATUS = ["active", "waiting", "paused", "done"];
+  W.STATUS_NAME = { active: "Active", waiting: "Waiting", paused: "Paused", done: "Done" };
+  /* The info bar fields a project can choose from. money is never offered for a Google project. */
+  W.FIELDS = [
+    { key: "status", label: "Status and next deadline" }, { key: "client", label: "Client or partner" },
+    { key: "hours", label: "Hours spent" }, { key: "money", label: "Earned, invoiced and open" }, { key: "progress", label: "Progress" }
+  ];
+  W.DEFAULT_FIELDS = ["status", "client", "hours", "progress"];
+  W.fieldsFor = function (p) {
+    var f = Array.isArray(p.info_fields) && p.info_fields.length ? p.info_fields.slice() : W.DEFAULT_FIELDS.concat(p.side === "ardform" ? ["money"] : []);
+    f = f.map(function (k) { return k === "deadline" ? "status" : k; }).filter(function (k, i, a) { return a.indexOf(k) === i && W.FIELDS.some(function (x) { return x.key === k; }); });
+    if (p.side === "google") f = f.filter(function (k) { return k !== "money"; });
+    return f;
+  };
+  var day10 = function (v) { return v ? String(v).slice(0, 10) : null; };
+  var add = function (d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  var monday = function (d) { var x = new Date(d + "T12:00:00Z"), k = (x.getUTCDay() + 6) % 7; return add(d, -k); };
+  var num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
+  W.add = add; W.monday = monday;
+
+  W.index = function (raw) {
+    var ix = { goals: {}, projects: {}, stats: {}, links: {}, invoices: {}, milestones: {} };
+    (raw.goals || []).forEach(function (r) { ix.goals[r.id] = r; });
+    (raw.projects || []).forEach(function (r) { ix.projects[r.id] = r; });
+    (raw.stats || []).forEach(function (r) { ix.stats[r.project_id] = r; });
+    (raw.links || []).forEach(function (l) { if (l.archived_at || l.from_kind !== "project") return; (ix.links[l.from_id] = ix.links[l.from_id] || []).push(l); });
+    (raw.invoices || []).forEach(function (i) { if (i.archived_at || !i.project_id) return; (ix.invoices[i.project_id] = ix.invoices[i.project_id] || []).push(i); });
+    (raw.milestones || []).forEach(function (m) { if (m.archived_at || !m.project_id) return; (ix.milestones[m.project_id] = ix.milestones[m.project_id] || []).push(m); });
+    return ix;
+  };
+  W.sideOfProject = function (p, ix) { if (!p) return null; if (p.side) return p.side; var gl = ix.goals[p.goal_id]; return gl && gl.side ? gl.side : null; };
+  W.projectOfTask = function (a, ix) { return a.parent_type === "project" ? ix.projects[a.parent_id] || null : null; };
+  W.sideOfTask = function (a, ix) {
+    var p = W.projectOfTask(a, ix); if (p) return W.sideOfProject(p, ix);
+    if (a.parent_type === "goal") { var gl = ix.goals[a.parent_id]; return gl && gl.side ? gl.side : null; }
+    return null;
+  };
+  W.tasksOf = function (raw, ix, pid) {
+    var linked = {}; (ix.links[pid] || []).forEach(function (l) { if (l.to_kind === "task") linked[l.to_id] = 1; });
+    return (raw.actions || []).filter(function (a) { return !a.archived_at && ((a.parent_type === "project" && a.parent_id === pid) || linked[a.id]); });
+  };
+  W.isWaiting = function (a) { return /^\s*waiting/i.test(a.title || "") || /^\s*waiting/i.test(a.notes_md || ""); };
+  var msDate = function (m) { return day10(m.date) || (m.year ? m.year + "-" + String(m.month || 1).padStart(2, "0") + "-01" : day10(m.sort_date)); };
+
+  /* Every dated thing a project is heading for, from today on: its own due date, open deadline tasks, its milestones. */
+  W.deadlinesOf = function (raw, ix, p, today) {
+    var out = [];
+    if (day10(p.due) && day10(p.due) >= today && p.status !== "done") out.push({ date: day10(p.due), title: p.title, kind: "project due", project_id: p.id, project: p.title });
+    W.tasksOf(raw, ix, p.id).forEach(function (a) { if (!a.done && a.kind === "deadline" && day10(a.date) && day10(a.date) >= today) out.push({ date: day10(a.date), title: a.title, kind: "deadline", id: a.id, project_id: p.id, project: p.title }); });
+    (ix.milestones[p.id] || []).forEach(function (m) { var d = msDate(m); if (d && d >= today) out.push({ date: d, title: m.title, kind: "milestone", id: m.id, project_id: p.id, project: p.title }); });
+    return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  };
+  /* One project card: what the overview and get_work show. */
+  W.card = function (raw, ix, p, today) {
+    var tasks = W.tasksOf(raw, ix, p.id), open = tasks.filter(function (a) { return !a.done; }), st = ix.stats[p.id] || {};
+    var dl = W.deadlinesOf(raw, ix, p, today)[0] || null, side = W.sideOfProject(p, ix);
+    return { id: p.id, title: p.title, side: side, status: p.status || (p.done ? "done" : "active"), client: p.client || null,
+      next_deadline: dl ? { date: dl.date, title: dl.title, kind: dl.kind } : null, open_tasks: open.length, waiting_tasks: open.filter(W.isWaiting).length,
+      done_tasks: tasks.length - open.length, progress_pct: tasks.length ? Math.round(100 * (tasks.length - open.length) / tasks.length) : null,
+      overdue_tasks: open.filter(function (a) { return day10(a.date) && day10(a.date) < today; }).length,
+      second_pillars: Array.isArray(p.second_pillars) ? p.second_pillars : [], goal: ix.goals[p.goal_id] ? ix.goals[p.goal_id].title : null, hours: num(st.hours) };
+  };
+  var STATUS_ORDER = { active: 0, waiting: 1, paused: 2, done: 3 };
+  /* The overview: both sides, then one strip for the whole pillar. hoursWeek: { done, planned } in hours (from Time). */
+  W.overview = function (raw, today, hoursWeek) {
+    var ix = W.index(raw), mon = monday(today), sun = add(mon, 6), in14 = add(today, 14), sides = {};
+    W.SIDES.forEach(function (s) { var gl = (raw.goals || []).filter(function (x) { return x.side === s.key && !x.archived_at; }).map(function (x) { return x.title; }); sides[s.key] = { key: s.key, name: s.name, about: gl.join(' · ') || null, projects: [], deadlines: [], tasks_this_week: [], overdue: 0 }; });
+    (raw.projects || []).forEach(function (p) {
+      if (p.archived_at) return; var side = W.sideOfProject(p, ix); if (!sides[side]) return;
+      var S = sides[side], c = W.card(raw, ix, p, today);
+      if (c.status !== "done") S.projects.push(c);
+      if (c.status !== "done") W.deadlinesOf(raw, ix, p, today).forEach(function (d) { S.deadlines.push(d); });
+    });
+    (raw.actions || []).forEach(function (a) {
+      if (a.archived_at || a.done || a.someday) return; var side = W.sideOfTask(a, ix); if (!sides[side]) return;
+      var d = day10(a.date); if (!d) return; var p = W.projectOfTask(a, ix);
+      if (d >= mon && d <= sun) sides[side].tasks_this_week.push({ id: a.id, title: a.title, date: d, kind: a.kind || "task", project: p ? p.title : null, project_id: p ? p.id : null, waiting: W.isWaiting(a), overdue: d < today });
+      else if (d < mon) sides[side].overdue++;
+    });
+    W.SIDES.forEach(function (s) {
+      var S = sides[s.key];
+      S.projects.sort(function (a, b) { return STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || String((a.next_deadline || {}).date || "9999").localeCompare(String((b.next_deadline || {}).date || "9999")) || a.title.localeCompare(b.title); });
+      S.deadlines.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+      S.tasks_this_week.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    });
+    /* ArdForm Geo only: income and open invoices, from Money */
+    var ard = sides.ardform, income = null, open = [];
+    (raw.projects || []).forEach(function (p) {
+      if (W.sideOfProject(p, ix) !== "ardform") return; var st = ix.stats[p.id];
+      if (st && num(st.earned) != null) income = (income || 0) + num(st.earned);
+      (ix.invoices[p.id] || []).forEach(function (i) { if (i.status === "open") open.push({ id: i.id, title: i.title, project: p.title, project_id: p.id, client: i.client || null, due_on: day10(i.due_on), due_about: i.due_precision === "about", amount: num(i.amount) }); });
+    });
+    open.sort(function (a, b) { return String(a.due_on || "9999").localeCompare(String(b.due_on || "9999")); });
+    ard.money = { earned: income, open_invoices: open, open_total: open.some(function (i) { return i.amount != null; }) ? open.reduce(function (s, i) { return s + (i.amount || 0); }, 0) : null, open_unknown: open.filter(function (i) { return i.amount == null; }).length };
+    var all = sides.google.deadlines.concat(sides.ardform.deadlines).filter(function (d) { return d.date <= in14; }).map(function (d) { var side = W.sideOfProject(ix.projects[d.project_id], ix); return Object.assign({ side: side, side_name: W.sideName(side) }, d); });
+    all.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    return { today: today, week: { from: mon, to: sun }, sides: [sides.google, sides.ardform], strip: { hours_this_week: hoursWeek || null, deadlines_14_days: all } };
+  };
+
+  /* One project in the standard template. extra: { messages, documents, notes, accounts, hours_week } (rows already
+     fetched for the links). */
+  W.project = function (raw, id, today) {
+    var ix = W.index(raw), p = ix.projects[id]; if (!p) return null;
+    var side = W.sideOfProject(p, ix), st = ix.stats[p.id] || {}, tasks = W.tasksOf(raw, ix, p.id), links = ix.links[p.id] || [];
+    var linkedIds = function (kind) { return links.filter(function (l) { return l.to_kind === kind; }).map(function (l) { return l.to_id; }); };
+    var dls = W.deadlinesOf(raw, ix, p, today), invs = side === "google" ? [] : (ix.invoices[p.id] || []);
+    var fields = W.fieldsFor(Object.assign({}, p, { side: side })), info = fields.map(function (k) { return W.infoValue(k, p, st, dls, side, invs, tasks); });
+    var evIds = linkedIds("event"), events = (raw.events || []).filter(function (e) { return !e.archived_at && evIds.indexOf(e.id) >= 0; });
+    var group = { open: [], waiting: [], done: [] };
+    tasks.forEach(function (a) { var row = { id: a.id, title: a.title, date: day10(a.date), time: a.time_of_day ? String(a.time_of_day).slice(0, 5) : null, kind: a.kind || "task", done: !!a.done, done_at: a.done_at || null, duration_minutes: num(a.duration_minutes), default_duration: a.duration_source === "default" }; (a.done ? group.done : W.isWaiting(a) ? group.waiting : group.open).push(row); });
+    var byDate = function (a, b) { return String(a.date || "9999").localeCompare(String(b.date || "9999")); };
+    group.open.sort(byDate); group.waiting.sort(byDate); group.done.sort(function (a, b) { return String(b.done_at || b.date || "").localeCompare(String(a.done_at || a.date || "")); });
+    var msgIds = linkedIds("email"), msgs = (raw.messages || []).filter(function (m) { return msgIds.indexOf(m.id) >= 0; }).sort(function (a, b) { return String(b.sent_at || "").localeCompare(String(a.sent_at || "")); });
+    var docIds = linkedIds("document"), docs = (raw.documents || []).filter(function (d) { return docIds.indexOf(d.id) >= 0 && !d.archived_at; });
+    var noteIds = linkedIds("note"), notes = (raw.notes || []).filter(function (n) { return !n.archived_at && (noteIds.indexOf(n.id) >= 0 || (Array.isArray(n.linked_objects) && n.linked_objects.some(function (o) { return o && o.id === p.id; }))); });
+    var acct = (raw.accounts || []).filter(function (a) { return !a.archived_at && a.provider !== "whatsapp"; });
+    return {
+      header: { id: p.id, title: p.title, side: side, side_name: W.sideName(side), pillar: p.pillar || null, second_pillars: Array.isArray(p.second_pillars) ? p.second_pillars : [], status: p.status || (p.done ? "done" : "active"),
+        start_date: day10(p.start_date), end_date: day10(p.end_date), due: day10(p.due), client: p.client || null, goal: ix.goals[p.goal_id] ? { id: p.goal_id, title: ix.goals[p.goal_id].title } : null },
+      info: info, fields: fields, money_allowed: side !== "google",
+      overview: { aim: p.aim || null, summary: p.summary || null, key_links: Array.isArray(p.key_links) ? p.key_links : [],
+        milestones: (ix.milestones[p.id] || []).map(function (m) { return { id: m.id, title: m.title, date: msDate(m), precision: m.date ? "day" : m.month ? "month" : "year", past: msDate(m) < today }; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }),
+        deadlines: dls, start: day10(p.start_date), end: day10(p.end_date) || day10(p.due) },
+      tasks: { open: group.open, waiting: group.waiting, done: group.done, events: events.map(function (e) { return { id: e.id, title: e.title, date: day10(e.date), time: e.time_of_day ? String(e.time_of_day).slice(0, 5) : null, past: day10(e.date) < today }; }).sort(byDate) },
+      communication: { emails: msgs.map(function (m) { return { id: m.id, thread_key: m.thread_key, subject: m.subject || m.thread_title || "(no subject)", from: m.from_name || m.from_addr || null, date: m.sent_at || null, direction: m.direction || null, has_attachments: !!m.has_attachments }; }),
+        mail: acct.map(function (a) { return { label: a.label || a.provider, status: a.status, last_sync_at: a.last_sync_at || null, needs_reconnect: a.status === "reconnect" || a.status === "error", error: a.status === "reconnect" ? (a.last_error || "The account needs to be connected again.") : null }; }) },
+      documents: docs.map(function (d) { return { id: d.id, title: d.title, type: d.type || null, from_email: d.source === "mail" || /mail/i.test(d.provider || ""), date: day10(d.remote_modified_at || d.created_at), url: d.web_url || null }; }),
+      notes: notes.map(function (n) { return { id: n.id, title: n.title || String(n.text || "").split("\n")[0].slice(0, 80) || "Note", date: day10(n.date), type: n.note_type || null }; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }),
+      invoices: invs.filter(function (i) { return !i.archived_at; }).map(function (i) { return { id: i.id, title: i.title, status: i.status, due_on: day10(i.due_on), due_about: i.due_precision === "about", amount: num(i.amount) }; })
+    };
+  };
+  /* One info bar field: { key, label, value, display, note }. display "—" when unknown. */
+  W.infoValue = function (k, p, st, dls, side, invs, tasks) {
+    var dash = "—";
+    if (k === "status") { var d = dls[0]; return { key: k, label: "Status", value: p.status, display: W.STATUS_NAME[p.status] || p.status || dash, note: d ? "next: " + d.title + (d.kind === "project due" ? "" : " (" + d.kind + ")") : "no deadline ahead", date: d ? d.date : null }; }
+    if (k === "client") return { key: k, label: "Client or partner", value: p.client || null, display: p.client || dash };
+    if (k === "hours") { var h = num(st.hours), dh = num(st.default_hours); return { key: k, label: "Hours spent", value: h, display: h ? String(h).replace(".", ",") + " h" : dash, note: h && dh ? String(dh).replace(".", ",") + " h of it from default durations" : !h ? "no done tasks with a duration yet" : null }; }
+    if (k === "progress") { var n = tasks.length, dn = tasks.filter(function (a) { return a.done; }).length; return { key: k, label: "Progress", value: n ? Math.round(100 * dn / n) : null, display: n ? dn + " of " + n + " tasks" : dash, note: n ? Math.round(100 * dn / n) + " %" : "no tasks yet" }; }
+    if (k === "money") {
+      if (side === "google") return { key: k, label: "Money", value: null, display: dash, note: "not shown for Google work" };
+      var open = invs.filter(function (i) { return i.status === "open"; }), earned = num(st.earned), invoiced = num(st.invoiced), openAmt = num(st.open_amount);
+      return { key: k, label: "Earned · invoiced · open", value: earned, earned: earned, invoiced: invoiced, open_amount: openAmt, open_invoices: open.length, blur: true,
+        display: [earned, invoiced, openAmt].map(function (v) { return v == null ? dash : Math.round(v).toLocaleString("de-DE") + " €"; }).join(" · "),
+        note: open.length ? open.length + (open.length === 1 ? " open invoice" : " open invoices") + (open[0].due_on ? ", due " + (open[0].due_precision === "about" ? "around " : "") + open[0].due_on : "") + (open.some(function (i) { return i.amount == null; }) ? "; amount not entered" : "") : "no open invoice" };
+    }
+    return { key: k, label: k, value: null, display: dash };
+  };
+  /* Voice: one or two sentences. */
+  W.say = function (ov) {
+    var DAYN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], today = ov.today, sun = ov.week.to;
+    var week = ov.sides[0].deadlines.concat(ov.sides[1].deadlines).filter(function (d) { return d.date <= sun; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    var when = function (d) { var n = Math.round((new Date(d + "T12:00:00Z") - new Date(today + "T12:00:00Z")) / 864e5); return n === 0 ? "today" : n === 1 ? "tomorrow" : n < 7 ? "on " + DAYN[new Date(d + "T12:00:00Z").getUTCDay()] : "on " + new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long" }); };
+    var count = function (n, one) { return (n === 0 ? "No" : n === 1 ? "One" : n === 2 ? "Two" : n === 3 ? "Three" : n === 4 ? "Four" : n === 5 ? "Five" : String(n)) + " " + one + (n === 1 ? "" : "s"); };
+    var s1 = count(week.length, "deadline") + " this week." + (week.length ? " Next: " + week[0].project + (week[0].kind === "project due" ? "" : ", " + week[0].title) + " " + when(week[0].date) + "." : "");
+    if (!week.length) { var nx = ov.strip.deadlines_14_days[0] || ov.sides[0].deadlines.concat(ov.sides[1].deadlines).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0]; if (nx) s1 += " The next one is " + nx.project + " " + when(nx.date) + "."; }
+    var tasks = ov.sides[0].tasks_this_week.length + ov.sides[1].tasks_this_week.length;
+    return s1 + " " + (tasks ? count(tasks, "work task") + " due this week." : "No work tasks are due this week.");
+  };
+  g.PPWork = W;
+  if (typeof module !== "undefined" && module.exports) module.exports = W;
+})(typeof globalThis !== "undefined" ? globalThis : this);

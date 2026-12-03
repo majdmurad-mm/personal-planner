@@ -1,4 +1,4 @@
-@import url("../shared/areas.css?v=1");
+@import url("../shared/areas.css?v=3");
 /* Knowledge page: "library at night" (ink-violet with parchment highlights); light theme is the same library by day. */
 *{box-sizing:border-box;margin:0}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}

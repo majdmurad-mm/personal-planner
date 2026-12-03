@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="shared/areas.css?v=2">
-<script src="shared/areas.js?v=2"></script>
+<link rel="stylesheet" href="shared/areas.css?v=3">
+<script src="shared/areas.js?v=3"></script>
 <script src="shared/nav.js?v=1" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script>
@@ -2277,7 +2277,7 @@
   /* Milestones everywhere else: the diamond prefix is added in JS (◆), this just tints Gantt bars. */
   .gantt-bar.gantt-milestone{ border-style:double; border-width:3px; font-weight:600; }
 </style>
-<link rel="stylesheet" href="shared/nav.css?v=2">
+<link rel="stylesheet" href="shared/nav.css?v=3">
 </head>
 <body>
 
@@ -2329,6 +2329,7 @@
         <button class="side-link" data-section="finance" data-tip="Money" type="button" style="--cs:var(--area-task-soft);--ci:var(--area-task-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="10" cy="7.5" rx="5.5" ry="2.5"/><path d="M4.5 7.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4"/><path d="M8.5 16.4c.5 1.2 2.8 2.1 5.5 2.1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.7-2.1-4-2.4"/></svg></span><span class="nv-l">Money</span></button>
         <button class="side-link" data-section="time" data-tip="Time" type="button" style="--cs:var(--area-work-soft);--ci:var(--area-work-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M6 9v6M18 9v6"/><path d="M12 5v3M12 16v3"/></svg></span><span class="nv-l">Time</span></button>
         <div class="nv-subs" data-for="time"><button class="side-link sub" data-goto="time/past" type="button"><span class="nv-l">Past</span></button><button class="side-link sub" data-goto="time/present" type="button"><span class="nv-l">Present</span></button><button class="side-link sub" data-goto="time/future" type="button"><span class="nv-l">Future</span></button><button class="side-link sub" data-section="day" data-tip="Day" type="button"><span class="nv-l">Day and trends</span></button></div>
+        <button class="side-link" data-section="work" data-tip="Work" type="button" style="--cs:var(--area-work-soft);--ci:var(--area-work-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 12.5h17"/></svg></span><span class="nv-l">Work</span></button>
         <button class="side-link" data-section="people" data-tip="People" type="button" style="--cs:var(--area-people-soft);--ci:var(--area-people-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.2c2.3.1 4.2 1.9 4.8 4.3"/></svg></span><span class="nv-l">People</span></button>
         <button class="side-link" data-section="spirit" data-tip="Spirit" type="button" style="--cs:var(--area-spirit-soft);--ci:var(--area-spirit-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg></span><span class="nv-l">Spirit</span></button>
         <button class="side-link" data-section="skills" data-tip="Skills" type="button" style="--cs:var(--area-growth-soft);--ci:var(--area-growth-text)"><span class="nv-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5c-1.8-1.3-4.3-1.8-7.5-1.5v13c3.2-.3 5.7.2 7.5 1.5 1.8-1.3 4.3-1.8 7.5-1.5V5c-3.2-.3-5.7.2-7.5 1.5z"/><path d="M12 6.5v13"/></svg></span><span class="nv-l">Skills</span></button>
@@ -3186,6 +3187,7 @@
     <section id="timeSection" style="display:none;"></section>
     <!-- Planner V2: Home (the Character page), the pillars still to come, Numbers and Settings (home/home.js). -->
     <section id="characterSection" style="display:none;"></section>
+    <section id="workSection" style="display:none;"></section>
     <section id="spiritSection" style="display:none;"></section>
     <section id="skillsSection" style="display:none;"></section>
     <section id="numbersSection" style="display:none;"></section>
@@ -4562,7 +4564,7 @@
     if(activeSection === "comm") renderComm();
     if(activeSection === "day" && dayHandle) dayHandle.update({ theme:next });
     if(activeSection === "time") renderTime();
-    if(["character", "spirit", "skills", "numbers", "settings"].indexOf(activeSection) >= 0) renderActiveSectionContent();
+    if(["character", "spirit", "skills", "numbers", "settings", "work"].indexOf(activeSection) >= 0) renderActiveSectionContent();
   });
 
   // Sidebar hide/show. The data-sidebar-collapsed attribute (if saved) is already applied pre-paint
@@ -5489,8 +5491,10 @@
   var bootHash = (location.hash || "").replace(/^#\/?/, "").split(/[?&]/)[0];
   var dayWant = null;   // { date, tab } asked for by the address or by a link
   var bootTimeTab = null;   // #time/past|present|future asked for by the address
+  var workWant = null;   // { project } asked for by the address (#project/<id>) or a link
   function dayParseHash(h){ var m = /^day(?:\/(\d{4}-\d{2}-\d{2}|trends|today))?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? { date:/^\d{4}/.test(m[1] || "") ? m[1] : null, tab:m[1] === "trends" ? "trends" : "day" } : null; }
   if(dayParseHash(bootHash)){ dayWant = dayParseHash(bootHash); bootHash = "day"; }
+  if(/^project\/[0-9a-f-]{36}$/.test(bootHash)){ workWant = { project:bootHash.slice(8) }; bootHash = "work"; }
   if(/^time\//.test(bootHash)){ var bootTime = /^time\/(past|present|future)$/.exec(bootHash); bootTimeTab = bootTime ? bootTime[1] : null; bootHash = "time"; }
   window.addEventListener("hashchange", function(){ var w = dayParseHash(location.hash); if(!w || !currentUser) return; dayWant = w; if(activeSection !== "day"){ showSection("day"); } else renderDay(); });
   // Open one date's Day page from anywhere in the planner.
@@ -5521,7 +5525,7 @@
     });
   }
 
-  var ALL_SECTION_IDS = ["focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection"].filter(function(id){ return id !== "inboxSection"; });
+  var ALL_SECTION_IDS = ["focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection","workSection"].filter(function(id){ return id !== "inboxSection"; });
   // Sidebar dropdown groups — a parent nav item with no page of its own, bundling a set of section
   // names under one submenu. See showSection() (active/auto-open) and the sideNav click handler
   // (data-toggle-submenu, open/close).
@@ -5530,7 +5534,7 @@
   // Retired pages (Nov 2026) and where their content lives now. Old links and #hashes land here too.
   // Planner V2 (six pillars): Home is the Character page; the old Time pages land in Time; the new names of the Data parts work as addresses too.
   var LEGACY_ROUTES = { home:"character", focus:"character", today:"command", timeline:"time", future:"time", planner:"command", tracker:"health", inbox:"command", journal:"self",
-    things:"command", money:"finance", "my-words":"self", mywords:"self", notes:"self", "others-words":"comm", otherswords:"comm", communication:"comm", "from-claude":"memory", fromclaude:"memory" };
+    things:"command", money:"finance", projects:"work", "my-words":"self", mywords:"self", notes:"self", "others-words":"comm", otherswords:"comm", communication:"comm", "from-claude":"memory", fromclaude:"memory" };
   // A page that sits under another one in the sidebar: the parent shows as open and marked.
   var NAV_PARENT = { day:"time", location:"command", memory:"self" };
   function showSection(name){
@@ -5544,6 +5548,7 @@
     activeSection = name;
     if(name !== "day" && /^#\/?day(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "time" && /^#\/?time(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if(name !== "work" && /^#\/?(work|project\/)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     var navParent = NAV_PARENT[name] || name, navChild = !!NAV_PARENT[name];
     document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); if(!l.classList.contains("sub")) l.classList.toggle("has-active", navChild && l.dataset.section === navParent); });
     document.querySelectorAll(".nv-subs").forEach(function(g){ g.classList.toggle("open", g.dataset.for === navParent); });
@@ -20251,6 +20256,7 @@
     day: [renderDay],
     time: [renderTime],
     character: [renderCharacter],
+    work: [renderWork],
     spirit: [renderSpirit],
     skills: [renderSkills],
     numbers: [renderNumbers],
@@ -20477,7 +20483,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "7", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "8", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -20648,7 +20654,7 @@
   /* Command Center (command/): one page for tasks, events, deadlines and time blocks. The module only
      draws; every save goes through the functions below, so the activity log and undo keep working.
      Bump COMMAND_VER with each release of command/*. */
-  var COMMAND_VER = "18", commandLoading = null, commandHandle = null;
+  var COMMAND_VER = "19", commandLoading = null, commandHandle = null;
   // Hours that count as booked in the free-time bars. Change here if the work pattern changes.
   var COMMAND_WORK = { days:[1, 2, 3, 4, 5], start:"09:00", end:"18:00" };
   function commandLoadScripts(){
@@ -20948,7 +20954,7 @@
   /* Knowledge page (knowledge/): files and saved items, sorted and linked. Files are read in the browser;
      rows live in the knowledge_* tables and files in the private "knowledge" bucket, all behind RLS.
      Bump KNOWLEDGE_VER with each release of knowledge/*. */
-  var KNOWLEDGE_VER = "11", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
+  var KNOWLEDGE_VER = "12", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
   var KN = { items:null, edges:[], topics:{}, files:{}, settings:{ external:{} }, usage:null, meaning:{ ready:false, pending:0, busy:false } };
   var KN_MAX_FILE = 50 * 1024 * 1024, KN_PLAN_LIMIT = 1024 * 1024 * 1024;   // free-plan figures, shown as a guide
   function knowledgeLoadScripts(){
@@ -21397,7 +21403,7 @@
      (IMAP with an app-specific password kept in Vault; this page never gets it back); WhatsApp is saved by
      Claude on the desktop through the connector. Rows: comm_accounts / comm_messages, read-only here (RLS).
      Bump COMM_VER with each release of communication/*. */
-  var COMM_VER = "3", commLoading = null, commHandle = null, commFetching = null, commTimer = 0;
+  var COMM_VER = "4", commLoading = null, commHandle = null, commFetching = null, commTimer = 0;
   var COMM = { accounts:[], messages:[], ready:true };
   var COMM_WA_PROMPT = "Please save my recent WhatsApp chats to my planner, using the planner connector and computer use.\n1. Call comm_status with view whatsapp to see what is already saved and when.\n2. Open the WhatsApp app on this computer (the desktop app, not a browser). Go down the chat list from the top and open each chat that has messages newer than what is saved. On the first run, take the chats from the last 7 days.\n3. In each chat, read the new messages and save them with save_whatsapp_chat: the chat name, and for every message who sent it, the text, the time as WhatsApp shows it (YYYY-MM-DD HH:MM) and whether I sent it. For photos, voice notes or files write what it is, like [photo] or [voice message, 0:42].\n4. Only read. Never type, send, reply, react, delete, or open media or links in WhatsApp.\n5. When done, tell me which chats you saved and how many messages.";
   function commLoadScripts(){
@@ -21478,7 +21484,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "3", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "4", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future))?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? { tab:m[1] || null } : null; }
   function timeLoadScripts(){
     if(window.PPTimePage && window.PPTime && window.PPTimeline) return Promise.resolve();
@@ -21578,7 +21584,7 @@
         setHash(timeHandle.state().tab); return;
       }
       timeHandle = window.PPTimePage.mount(host, {
-        css:"time/time.css?v=" + TIME_VER, areasCss:"shared/areas.css?v=1", theme:currentTheme(), tab:want.tab || "past", load:timeFetch, mountToday:timeMountToday,
+        css:"time/time.css?v=" + TIME_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), tab:want.tab || "past", load:timeFetch, mountToday:timeMountToday,
         onTab:setHash,
         onOpenDay:function(date){ openDay(date); },
         onOpenGoal:function(id){ openGoalDetailPage(id); },
@@ -21601,7 +21607,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "2", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "3", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -21657,10 +21663,10 @@
       if(activeSection !== "character") return;
       if(homeHandles.character){ homeHandles.character.update({ theme:currentTheme(), today:todayStr(), pillars:list }); return; }
       homeHandles.character = window.PPHome.mount(host, {
-        css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=2", theme:currentTheme(), today:todayStr(), pillars:list, title:"Character",
+        css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), today:todayStr(), pillars:list, title:"Character",
         getStat:function(p){ var fn = window.PPStats[p.stat_function]; return fn ? fn() : null; },
         things:characterThings,
-        onOpenPillar:function(key){ showSection({ health:"health", money:"finance", time:"time", people:"people", spirit:"spirit", skills:"skills" }[key] || "character"); },
+        onOpenPillar:function(key){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", skills:"skills" }[key] || "character"); },
         onOpenThings:function(){ showSection("command"); },
         onOpenItem:homeOpenItem
       });
@@ -21740,7 +21746,7 @@
     homeLoadScripts().then(function(){
       if(activeSection !== name) return;
       if(homeHandles[name]){ homeHandles[name].update({ theme:currentTheme(), model:modelFn }); return; }
-      homeHandles[name] = window.PPPillarPage.mount(host, { css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=2", theme:currentTheme(), model:modelFn, onAct:pillarPageAct });
+      homeHandles[name] = window.PPPillarPage.mount(host, { css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), model:modelFn, onAct:pillarPageAct });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">This page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
@@ -21758,7 +21764,124 @@
     set(saved === "1");
     t.addEventListener("click", function(){ var closed = !box.classList.contains("closed"); set(closed); try { window.localStorage.setItem("pp_nav_data_closed", closed ? "1" : "0"); } catch(e){} if(window.PPNav) requestAnimationFrame(window.PPNav.placeInk); });
   })();
-  var DAY_VER = "3", dayLoading = null, dayHandle = null, dayLog = null;
+  /* ---------------- Work (Planner V2) ----------------
+     work/work.js draws the overview and the standard project template; the numbers come from PPWork
+     (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
+     and can be undone; unlinking archives the link. Notes are only read here. */
+  var WORK_VER = "1", workLoading = null, workHandle = null;
+  function workLoadScripts(){
+    if(window.PPWorkPage && window.PPWork) return Promise.resolve();
+    if(workLoading) return workLoading;
+    var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
+    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/work.js?v=" + WORK_VER); });
+    workLoading.catch(function(){ workLoading = null; });
+    return workLoading;
+  }
+  async function workFetch(){
+    var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
+    var got = await Promise.all([
+      rows(sb.from("projects").select("*").is("archived_at", null)),
+      rows(sb.from("goals").select("id,title,category,pillar,side,archived_at")),
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md").is("archived_at", null)),
+      rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
+      rows(sb.from("project_stats").select("*")),
+      rows(sb.from("links").select("id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
+      rows(sb.from("milestones").select("id,title,date,year,month,sort_date,project_id,archived_at").not("project_id", "is", null).is("archived_at", null)),
+      rows(sb.from("fin_invoices").select("id,project_id,title,client,due_on,due_precision,amount,status,archived_at").is("archived_at", null)),
+      rows(sb.from("comm_accounts").select("id,provider,label,status,last_error,last_sync_at,archived_at"))
+    ]);
+    var links = got[5], ids = function(k){ return links.filter(function(l){ return l.to_kind === k; }).map(function(l){ return l.to_id; }); };
+    var mIds = ids("email"), dIds = ids("document"), nIds = ids("note");
+    var more = await Promise.all([
+      mIds.length ? rows(sb.from("comm_messages").select("id,thread_key,thread_title,subject,from_name,from_addr,direction,sent_at,has_attachments").in("id", mIds.slice(0, 300))) : [],
+      dIds.length ? rows(sb.from("knowledge_items").select("id,title,type,source,provider,web_url,created_at,remote_modified_at,archived_at").in("id", dIds.slice(0, 300))) : []
+    ]);
+    var today = todayStr(), hoursWeek = null;
+    try {
+      await timeLoadScripts(); var T = window.PPTime, raw = await timeFetch(), mon = T.monday(raw.today), h = T.hoursByArea(raw, mon, T.add(mon, 6)), a = h.areas.filter(function(x){ return x.area === "Career"; })[0];
+      hoursWeek = { done:a ? a.hours : 0, planned:a ? a.planned_hours : 0, default_hours:a ? a.default_hours : 0 };
+    } catch(e){ hoursWeek = null; }
+    return { today:today, projects:got[0], goals:got[1], actions:got[2], events:got[3], stats:got[4], links:links, milestones:got[6], invoices:got[7], accounts:got[8],
+      messages:more[0], documents:more[1], notes:(state.journal || []).filter(function(n){ return nIds.indexOf(n.id) >= 0 || (n.linkedObjects || []).some(function(o){ return o && o.kind === "project"; }); }).map(function(n){ return { id:n.id, title:n.title, text:n.text, date:n.date, note_type:n.noteType, linked_objects:n.linkedObjects || [], archived_at:null }; }),
+      hoursWeek:hoursWeek };
+  }
+  async function workSaveProject(id, patch){
+    var was = await sb.from("projects").select("*").eq("id", id).single();
+    var p = Object.assign({}, patch);
+    if(p.side === "google" || (p.side === undefined && was.data && was.data.side === "google")) p.info_fields = (p.info_fields || (was.data && was.data.info_fields) || []).filter(function(k){ return k !== "money"; });
+    if(p.side && !p.pillar && was.data && !was.data.pillar) p.pillar = "work";
+    var r = await sb.from("projects").update(p).eq("id", id).select().single();
+    if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("That could not be saved."); }
+    if(was.data){ var back = {}; Object.keys(p).forEach(function(k){ back[k] = was.data[k]; }); pushUndo("change a project", async function(){ await sb.from("projects").update(back).eq("id", id); if(workHandle) workHandle.update({ refresh:true }); }); }
+    loadAll().then(renderStats).catch(function(){});
+  }
+  async function workCreateProject(d){
+    var goal = (state.goals || []).filter(function(g){ return g.side === d.side; })[0] || null;
+    var res = await safeInsert("projects", { title:d.title, priority:"P2", goal_id:goal ? goal.id : null, categories:["Career"], pillar:"work", side:d.side, status:d.status || "active", due:d.due || null, info_fields:d.side === "ardform" ? ["status","client","hours","money","progress"] : ["status","client","hours","progress"] }, state.projects);
+    if(res.error){ dbErrorToast(res.error, "Couldn't create"); throw new Error("That could not be created."); }
+    pushUndo("add a project", async function(){ await sb.from("projects").update({ archived_at:new Date().toISOString() }).eq("id", res.data.id); if(workHandle) workHandle.update({ refresh:true }); });
+    loadAll().then(renderStats).catch(function(){});
+    return res.data;
+  }
+  async function workArchiveProject(id){
+    var r = await sb.from("projects").update({ archived_at:new Date().toISOString() }).eq("id", id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't archive"); throw new Error("That could not be archived."); }
+    pushUndo("archive a project", async function(){ await sb.from("projects").update({ archived_at:null }).eq("id", id); if(workHandle) workHandle.update({ refresh:true }); });
+  }
+  async function workAddTask(pid, t){
+    var res = await safeInsert("actions", { title:t.title, date:t.date || null, parent_type:"project", parent_id:pid, priority:"P2", category:"Career", pillar:"work", kind:"task", source:"me" }, state.actions);
+    if(res.error){ dbErrorToast(res.error, "Couldn't add"); throw new Error("That task could not be added."); }
+    pushUndo("add a task", async function(){ await sb.from("actions").update({ archived_at:new Date().toISOString() }).eq("id", res.data.id); if(workHandle) workHandle.update({ refresh:true }); loadAll().then(renderAll); });
+    await loadAll(); renderStats();
+  }
+  async function workLink(pid, kind, id){
+    var r = await sb.from("links").insert({ from_kind:"project", from_id:pid, to_kind:kind, to_id:id, added_by:"me" }).select().single();
+    if(r.error && !/duplicate|unique/i.test(r.error.message || "")){ dbErrorToast(r.error, "Couldn't link"); throw new Error("That could not be linked."); }
+    if(r.data) pushUndo("link to a project", async function(){ await sb.from("links").update({ archived_at:new Date().toISOString() }).eq("id", r.data.id); if(workHandle) workHandle.update({ refresh:true }); });
+  }
+  async function workUnlink(pid, kind, id){
+    var r = await sb.from("links").update({ archived_at:new Date().toISOString() }).eq("from_kind", "project").eq("from_id", pid).eq("to_kind", kind).eq("to_id", id).is("archived_at", null).select();
+    if(r.error){ dbErrorToast(r.error, "Couldn't unlink"); throw new Error("That could not be unlinked."); }
+    var gone = r.data || []; pushUndo("unlink from a project", async function(){ for(var i = 0; i < gone.length; i++) await sb.from("links").update({ archived_at:null }).eq("id", gone[i].id); if(workHandle) workHandle.update({ refresh:true }); });
+  }
+  async function workSearch(kind, q, pid){
+    q = String(q || "").replace(/[%,()]/g, " ").trim();
+    var linked = await sb.from("links").select("to_id").eq("from_kind", "project").eq("from_id", pid).eq("to_kind", kind).is("archived_at", null).then(function(r){ return (r.data || []).map(function(x){ return x.to_id; }); });
+    if(kind === "email"){
+      var qq = sb.from("comm_messages").select("id,subject,thread_title,from_name,from_addr,sent_at").is("archived_at", null).order("sent_at", { ascending:false }).limit(25);
+      if(q) qq = qq.or("subject.ilike.%" + q + "%,from_name.ilike.%" + q + "%,from_addr.ilike.%" + q + "%");
+      var r = await qq; return (r.data || []).map(function(m){ return { id:m.id, title:m.subject || m.thread_title || "(no subject)", sub:m.from_name || m.from_addr || "", date:m.sent_at, linked:linked.indexOf(m.id) >= 0 }; });
+    }
+    var qd = sb.from("knowledge_items").select("id,title,type,created_at,remote_modified_at").is("archived_at", null).is("gone_at", null).order("created_at", { ascending:false }).limit(25);
+    if(q) qd = qd.ilike("title", "%" + q + "%");
+    var d = await qd; return (d.data || []).map(function(k){ return { id:k.id, title:k.title || "Untitled", sub:k.type || "document", date:k.remote_modified_at || k.created_at, linked:linked.indexOf(k.id) >= 0 }; });
+  }
+  function workOpenEmail(threadKey){ showSection("comm"); var n = 0; (function go(){ if(commHandle && commHandle.open){ if(threadKey) commHandle.open(threadKey); return; } if(++n < 40) setTimeout(go, 150); })(); }
+  function workOpenDoc(id){ showSection("knowledge"); var n = 0; (function go(){ if(knowledgeHandle && knowledgeHandle.select){ knowledgeHandle.select(id); return; } if(++n < 40) setTimeout(go, 150); })(); }
+  function renderWork(){
+    if(activeSection !== "work") return;
+    var host = document.getElementById("workSection"), want = workWant; workWant = null;
+    var setHash = function(view, id){ var h = view === "project" && id ? "#project/" + id : "#work"; if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); };
+    workLoadScripts().then(function(){
+      if(activeSection !== "work") return;
+      if(workHandle){ workHandle.update(Object.assign({ theme:currentTheme(), refresh:true }, want ? { project:want.project || null } : {})); if(want) setHash(want.project ? "project" : "overview", want.project); return; }
+      workHandle = window.PPWorkPage.mount(host, {
+        css:"work/work.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), project:want && want.project || null, load:workFetch,
+        onRoute:setHash, onSaveProject:workSaveProject, onCreateProject:workCreateProject, onArchiveProject:workArchiveProject, onAddTask:workAddTask,
+        onLink:workLink, onUnlink:workUnlink, onSearch:workSearch,
+        onOpenTask:function(id){ homeOpenItem(id); }, onOpenEmail:workOpenEmail, onOpenDoc:workOpenDoc,
+        onOpenNote:function(id){ showSection("self"); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
+        onOpenGoal:function(id){ openGoalDetailPage(id); }
+      });
+      setHash(want && want.project ? "project" : "overview", want && want.project);
+    }).catch(function(err){
+      if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">Work couldn’t load. Check your connection and open it again.</div>';
+      console.warn(err);
+    });
+  }
+  // Open any project in the standard template (work projects first; the template takes every project).
+  function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
+  var DAY_VER = "4", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore) return Promise.resolve();
     if(dayLoading) return dayLoading;

@@ -16,10 +16,11 @@
   P.LIST = [
     { key: "health", name: "Health", colour_token: "health", icon: "heart", position: 1, stat_function: "get_health_stat", holds: "body, training, rest, food, medical" },
     { key: "money", name: "Money", colour_token: "task", icon: "coins", position: 2, stat_function: "get_money_stat", holds: "accounts, spending, loans, savings and investments" },
-    { key: "time", name: "Time", colour_token: "work", icon: "line", position: 3, stat_function: "get_time_stat", holds: "past, present, future, plus work and admin projects" },
-    { key: "people", name: "People", colour_token: "people", icon: "people", position: 4, stat_function: "get_people_stat", holds: "relationships" },
-    { key: "spirit", name: "Spirit", colour_token: "spirit", icon: "spark", position: 5, stat_function: "get_spirit_stat", holds: "mood, reflection, music, travel, experiences" },
-    { key: "skills", name: "Skills", colour_token: "growth", icon: "book", position: 6, stat_function: "get_skills_stat", holds: "learning and growth: courses, books, languages, tools, learning projects" }
+    { key: "time", name: "Time", colour_token: "work", icon: "line", position: 3, stat_function: "get_time_stat", holds: "past, present, future: hours, free hours and what fills them" },
+    { key: "work", name: "Work", colour_token: "work", icon: "briefcase", position: 4, stat_function: "get_work_stat", holds: "Google and ArdForm Geo: work projects, deadlines and hours" },
+    { key: "people", name: "People", colour_token: "people", icon: "people", position: 5, stat_function: "get_people_stat", holds: "relationships" },
+    { key: "spirit", name: "Spirit", colour_token: "spirit", icon: "spark", position: 6, stat_function: "get_spirit_stat", holds: "mood, reflection, music, travel, experiences" },
+    { key: "skills", name: "Skills", colour_token: "growth", icon: "book", position: 7, stat_function: "get_skills_stat", holds: "learning and growth: courses, books, languages, tools, learning projects" }
   ];
   P.KEYS = P.LIST.map(function (p) { return p.key; });
   P.byKey = function (k, list) { return (list || P.LIST).filter(function (p) { return p.key === k; })[0] || null; };
@@ -35,11 +36,11 @@
   ];
 
   /* ---------- the old free-text area, read as a pillar (the same reading as pillar_from_area() in SQL) ---------- */
-  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "time", work: "time", maintenance: "time", home: "time", admin: "time", time: "time",
+  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "time", home: "time", admin: "time", time: "time",
     relationships: "people", people: "people", sol: "spirit", life: "spirit", spirit: "spirit", growth: "skills", learning: "skills", self: "skills", skills: "skills" };
   P.fromArea = function (area) { if (Array.isArray(area)) area = area[0]; return FROM_AREA[String(area == null ? "" : area).trim().toLowerCase()] || null; };
   /* Inside Time: Career is work, Maintenance is admin. */
-  P.timePart = function (area) { if (Array.isArray(area)) area = area[0]; var a = String(area == null ? "" : area).trim().toLowerCase(); return a === "career" || a === "work" ? "work" : a === "maintenance" || a === "home" || a === "admin" ? "admin" : null; };
+  P.timePart = function (area) { if (Array.isArray(area)) area = area[0]; var a = String(area == null ? "" : area).trim().toLowerCase(); return a === "maintenance" || a === "home" || a === "admin" ? "admin" : null; };
   /* A row's pillar: its own link when it has one, otherwise the old area text. Works for goals and events
      (category), projects and notes (categories), tasks (category; pass the parent's pillar or area as fallback). */
   P.of = function (row, fallback) {
@@ -59,7 +60,7 @@
     return FROM_AREA[s] || null;
   };
   /* The old area text that goes with a pillar, for writers that still store an area next to the link. */
-  P.areaFor = function (pillar, part) { return { health: "Health", money: "Finance", time: part === "admin" ? "Maintenance" : "Career", people: "Relationships", spirit: "Sol", skills: "Growth" }[pillar] || null; };
+  P.areaFor = function (pillar, part) { return { health: "Health", money: "Finance", time: "Maintenance", work: "Career", people: "Relationships", spirit: "Sol", skills: "Growth" }[pillar] || null; };
 
   /* ---------- the stat contract ---------- */
   var num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
@@ -69,7 +70,7 @@
       trend_good: o.value == null || o.trend_good == null ? null : !!o.trend_good, as_of: o.as_of || null, status: o.status || (o.value == null ? "no_data" : "ok"), note: o.note || null };
   };
   P.coming = function (pillar, label) { return P.stat(pillar, { value: null, label: label, status: "coming", note: "coming" }); };
-  var COMING_LABEL = { people: "how my close circle is doing", spirit: "mood over the past week", skills: "learning hours this month" };
+  var COMING_LABEL = { work: "the Work stat", people: "how my close circle is doing", spirit: "mood over the past week", skills: "learning hours this month" };
   P.comingLabel = function (k) { return COMING_LABEL[k] || ""; };
 
   var addDays = function (d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
