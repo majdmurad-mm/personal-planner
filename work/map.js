@@ -14,7 +14,7 @@
   var ST = { active: "Active", waiting: "Waiting", paused: "Paused", done: "Done" }, TS = { open: "Open", waiting: "Waiting", done: "Done" };
   var NEXT = { open: "waiting", waiting: "done", done: "open" };
   /* geometry */
-  var GW = 240, GH = 96, PW = 214, PH = 96, CW = 214, CH = 92, CGAP = 8, COL = 26, GGAP = 90, PY = 172, CY = 300, DONEW = 120, MAXC = 5;
+  var GW = 290, GH = 104, PW = 214, PH = 96, CW = 214, CH = 92, CGAP = 8, COL = 26, GGAP = 90, PY = 172, CY = 300, DONEW = 120, MAXC = 5;
   M.layout = function (model, expanded) {
     var x = 0, nodes = [], edges = [], cols = [];
     model.goals.forEach(function (g) {
@@ -155,7 +155,7 @@
       if (e.target.closest("[data-status-of],.wm-tools,.wm-panel,.wm-ico,.wm-donelist,.wm-more,.wm-doneline")) return;
       if (card) { S.drag = { kind: "card", id: card.dataset.card, from: card.closest("[data-in-project]") ? card.closest("[data-in-project]").dataset.inProject : card.closest("[data-in-goal]") ? "goal:" + card.closest("[data-in-goal]").dataset.inGoal : "tray", x: e.clientX, y: e.clientY, moved: false, el: card }; return; }
       if (!e.target.closest(".wm-view")) return;
-      S.pointers[e.pointerId] = pt(e); view.setPointerCapture(e.pointerId);
+      S.pointers[e.pointerId] = pt(e); S.capId = e.pointerId;   // captured only once a drag really moves, so a plain click still reaches its button
       var ids = Object.keys(S.pointers);
       if (ids.length === 2) { var a = S.pointers[ids[0]], b = S.pointers[ids[1]]; S.pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, k: S.k, tx: S.tx, ty: S.ty, mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; S.drag = null; return; }
       if (node) { var n = L.nodes.filter(function (x) { return x.id === node.dataset.node; })[0]; S.drag = { kind: "node", n: n, x: e.clientX, y: e.clientY, ox: n.x, oy: n.y, moved: false, el: node }; return; }
@@ -165,7 +165,7 @@
       if (S.pointers[e.pointerId]) S.pointers[e.pointerId] = pt(e);
       if (S.pinch && Object.keys(S.pointers).length === 2) { var ids = Object.keys(S.pointers), a = S.pointers[ids[0]], b = S.pointers[ids[1]], f = (Math.hypot(a[0] - b[0], a[1] - b[1]) || 1) / S.pinch.d, k = Math.max(0.25, Math.min(2.2, S.pinch.k * f)); S.tx = S.pinch.mx - (S.pinch.mx - S.pinch.tx) * k / S.pinch.k; S.ty = S.pinch.my - (S.pinch.my - S.pinch.ty) * k / S.pinch.k; S.k = k; apply(); return; }
       var D = S.drag; if (!D) return; var dx = e.clientX - D.x, dy = e.clientY - D.y;
-      if (!D.moved && Math.hypot(dx, dy) < 6) return; D.moved = true;
+      if (!D.moved && Math.hypot(dx, dy) < 6) return; if (!D.moved && D.kind !== "card") { try { view.setPointerCapture(e.pointerId); } catch (x) { /* already released */ } } D.moved = true;
       if (D.kind === "pan") { S.moved = true; S.tx = D.tx + dx; S.ty = D.ty + dy; apply(); view.classList.add("panning"); }
       else if (D.kind === "node") { D.n.x = D.ox + dx / S.k; D.n.y = D.oy + dy / S.k; D.el.style.left = D.n.x + "px"; D.el.style.top = D.n.y + "px"; D.el.classList.add("dragging"); }
       else if (D.kind === "card") {

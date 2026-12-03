@@ -632,7 +632,7 @@ Also passing: `timelib.test.js` (63, now with work block and pillar checks), and
 with confirm and My week), `pillars7`, `money7`, `fintool` and `body6`. The real page was checked in Chrome on your
 data: the Life map has 24 proposed items, and labels showed no overlap.
 
-# Decisions: Work redesign (mind map) — steps 1–2 done, steps 3–7 not started yet
+# Decisions: Work redesign (mind map)
 
 ## Step 1: data
 - **New fields, not the old `icon` column.** Goals and projects already had an `icon` column, which older views use
@@ -657,3 +657,74 @@ data: the Life map has 24 proposed items, and labels showed no overlap.
   - Google gets an automatic "G" monogram (the first letter after the colon in the goal title).
   - ArdForm gets a **placeholder** mark: a parcel grid with one parcel lifted, over contour lines. No logo file was
     found in this repo, OneDrive or Drive. Upload the real one in the picker.
+
+## Step 3: the canvas
+
+- **Layout: a tidy tree, not radial.** Goals sit side by side, oldest first, and each goal's branch is as wide as its
+  project columns, so a new goal simply gets room at the end. Nodes never overlap, and lines never cross because each
+  branch stays in its own room. A radial layout was rejected: card columns hanging under projects read badly on a
+  circle.
+- **Built from page elements on a moving surface, not a canvas drawing**, so every node and card is a real button
+  (keyboard, screen readers, sharp text).
+- **Opening zoom:** the map opens at 80 %, so text stays at least about 12 px. [ Fit ] shows everything, smaller. Until
+  you move the map, it keeps fitting itself as the page settles.
+- **Dragging:** dragged goals and projects keep their place (saved per goal or project, undoable). [ Tidy ] clears all
+  of them, and Undo brings them back.
+- **Hover** (or keyboard focus) on a project lights its goal, line and cards, and fades the rest to 22 %.
+- **Waiting and paused projects** are quieter (dashed ring, lighter tile) and show the status instead of a deadline.
+  Done projects fold into "done (n)" per goal.
+- A goal's own tasks (no project) hang in an "Under the goal" column.
+
+## Step 4: cards and the tray
+
+- **Card codes** are the project's initials plus a number in the order the tasks were made (e.g. "HRT-2"). Tasks under
+  a goal use the goal's initials; loose ones are W-1, W-2…
+- **Each card shows** a top strip in the goal colour, the code, a title of two lines at most, the due date and time,
+  the minutes ("default" when unset) and a status mark. One click moves the status on: open → waiting → done → open.
+  Overdue cards get a red corner, the only use of red.
+- **Columns:** at most 5 cards per project plus "+ n more" (expands in place). "done (n)" shows the done ones, faded.
+- **Clicking a card** opens a side panel over the map (title, due, time, minutes, status, "Move to project…", Open in
+  Things).
+- **Tray:** Work-pillar tasks with no project and no goal.
+- **Dragging a card:**
+  - onto a project links it;
+  - onto a goal files it under the goal;
+  - back to the tray unlinks it, with a small toast that has an Undo button. The planner's own toast has no button,
+    so the Work page has its own.
+- **Keyboard:**
+  - the map is one Tab stop; arrow keys move to the nearest node or card in that direction;
+  - Enter opens; S changes a task's status; I opens a goal's badge picker; + − zoom; 0 fits;
+  - "Move to project…" in the panel is the keyboard alternative to dragging.
+
+## Step 5: the strip
+
+- **Hours on work this week** come from Time (by pillar, work block included). They show "—" with "Set work hours"
+  (to Time › My week) while the hours aren't set. Today they aren't set, so it shows "—".
+- **Deadlines in the next 14 days** are chips; a click flies the map to the project (instantly with reduced motion).
+- **ArdForm Geo income** comes from Money: blurred until clicked, plus open invoices.
+
+## Step 6: the project page
+
+- The template (info bar, five tabs) is kept and restyled with the shared tokens.
+- **New header:** a goal-colour band at the top, the project icon (click to change or upload), and the goal badge
+  next to the goal name.
+
+## Step 7: checks
+
+`_Memory/tests/wk7test.js` (made-up data), 34 checks passing:
+- 1280×720, 1570×585 and phone, light and dark, without sideways scroll or console errors (the map page doesn't
+  scroll);
+- layout with 2 and 3 goals (no overlaps, separate rooms);
+- badges, icons, rings, quiet projects, done folding, codes, "+ n more", overdue corner, waiting status, goal
+  colours;
+- hover branch; drag to a project, to a goal, and back to the tray with Undo; node drag saved; Tidy;
+- one-click status; panel and "Move to project…"; the badge picker; "done (n)";
+- a real mouse click opening a project;
+- keyboard (one Tab stop, arrows, Enter);
+- the strip without work hours; a chip fly with reduced motion;
+- the phone outline with the tray at the end; the project header and icon change.
+
+The connector test `work7` passes too (icon, colour, waiting).
+
+**On your real data:** I added a test goal ("Test goal (temporary…)"). The map made room for it as a fourth branch
+in the next palette colour, with 0 overlapping nodes. I archived it right after. It is in the trash, not deleted.
