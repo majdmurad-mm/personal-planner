@@ -264,12 +264,19 @@ and Medical beside it. The tables come from `supabase/migrations/20261202*`, eac
   Places come in plain words (`right knee`, `lower back`, `L4`, `liver`, `left forearm`) or as region ids from
   `body_regions`. When the side is missing or the words fit several places, it asks and saves nothing. States: watch,
   recovering, cleared (kept as history). Each note records who added it (you, Claude or voice) and when.
+  3D body: a note also lands on the matching part of the 3D body (`right knee` → Patella, right), through
+  `body_region_parts` (migration 5400). `part` names a 3D part directly (`left patella`, `Vertebra L4`,
+  `Long head of biceps brachii, left`, from the models' public `anatomy/v1/parts.json`), with an optional `point`;
+  words that are no 2D place but name a part work as `where` too. update and clear find a note by place or by part.
+  Notes come back with `where` (2D region), `part` (clear name), `partId` and `point`. Voice `body` ("note on my left
+  knee") lands on the part the same way.
 - `log_measurement`: weight, waist, blood pressure (value and value2), a hand-taken resting heart rate, body fat.
 - `log_meal`: the meal type, the owner's own words and the items Claude estimates (kcal, protein, carbs, fat, how sure), or a
   saved meal by name. Answers with the meal and the day's totals against the calorie and protein targets.
 - `saved_meal` (save, list, archive) for one-phrase logging. `get_food` (from, to): daily totals and weekly averages.
 - `get_body`: the status bar (readiness, Body Battery, sleep score, stress and weight, each against its 30-day average), the
-  active notes, and the muscle load of the last 7 days from Hevy (a primary muscle counts each set, a secondary one half).
+  active notes (with their 3D part), `medicalMarks` (appointments, documents and sick periods marked on a 3D part), and
+  the muscle load of the last 7 days from Hevy (a primary muscle counts each set, a secondary one half).
 - `set_health` kind status, fixed: `normal` also closes a period whose end date is today or later, says which periods it
   closed, and when nothing is open it names the latest period instead of answering "closed 0". `closeStart` closes or
   corrects the period that began on that day.

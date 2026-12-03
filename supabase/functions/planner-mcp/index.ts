@@ -5659,14 +5659,66 @@ async function findRegion(text: string, layer?: string, kind?: string): Promise<
   }
   return { region: cands[0] };
 }
+// 3D body (Health step 6). A note pins to a part of the 3D body: body_region_parts (migration 5400) gives each 2D region its
+// part; the models' part list (anatomy/v1/parts.json, public storage) lets a note name a part directly. Both are optional:
+// without them a note keeps only its 2D region, as before.
 // deno-lint-ignore no-explicit-any
-const noteOut = (n: any) => ({ id: n.id, where: n.region, layer: n.layer, kind: n.kind, state: n.state, title: n.title, note: n.note || undefined, highlight: n.highlight || undefined, since: n.since || undefined, until: n.until || undefined, addedBy: n.added_by, nextCheckup: n.next_checkup || undefined });
+let REGION_PARTS: Record<string, any> | null = null;
+async function regionParts() {
+  if (REGION_PARTS) return REGION_PARTS;
+  const r = await db.from("body_region_parts").select("region,part,part_name,point,fit");
+  if (r.error) return {};
+  REGION_PARTS = Object.fromEntries(((r.data || []) as any[]).map((x) => [x.region, x]));
+  return REGION_PARTS;
+}
+// deno-lint-ignore no-explicit-any
+let ANATOMY: any[] | null = null;
+async function anatomyParts(): Promise<any[]> {
+  if (ANATOMY) return ANATOMY;
+  try {
+    const r = await fetch(SUPABASE_URL + "/storage/v1/object/public/anatomy/v1/parts.json");
+    if (!r.ok) return [];
+    ANATOMY = (((await r.json()).parts || []) as any[]).map((p) => ({ node: String(p.node), name: String(p.name), layer: String(p.layer), side: p.side || null }));
+    return ANATOMY;
+  } catch { return []; }
+}
+const LAYER_3D_TO_2D: Record<string, string> = { muscles: "muscle", organs: "organ", skeleton: "skeleton", outer: "outer" };
+// A part of the 3D body from its name ("Patella, left", "Patella.l", "Vertebra L4") or words ("left patella").
+// deno-lint-ignore no-explicit-any
+async function findPart(text: string): Promise<{ part?: any; ask?: string }> {
+  const all = await anatomyParts(); if (!all.length) return {};
+  const low = String(text || "").trim().toLowerCase();
+  const exact = all.find((p) => p.node.toLowerCase() === low || p.name.toLowerCase() === low);
+  if (exact) return { part: exact };
+  const side = /\b(left|links)\b/.test(low) ? "left" : /\b(right|rechts)\b/.test(low) ? "right" : null;
+  const words = low.replace(/\b(left|right|links|rechts|my|the|of)\b/g, " ").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length >= 2);
+  if (!words.length) return {};
+  let c = all.filter((p) => p.layer !== "outer" && words.every((w) => p.name.toLowerCase().includes(w)));
+  if (!c.length) return {};
+  const baseOf = (p: any) => p.name.replace(/, (left|right)$/, "");
+  const bases = Array.from(new Set(c.map(baseOf)));
+  if (bases.length > 1) {
+    const starts = bases.filter((b) => b.toLowerCase().startsWith(words.join(" ")));
+    if (starts.length !== 1) return { ask: "Which one: " + bases.slice(0, 4).join(", ") + (bases.length > 4 ? ", …" : "") + "?" };
+    c = c.filter((p) => baseOf(p) === starts[0]);
+  }
+  if (c.some((p) => p.side)) { if (!side) return { ask: "Which side, left or right? (" + baseOf(c[0]) + ")" }; c = c.filter((p) => p.side === side); }
+  return c[0] ? { part: c[0] } : {};
+}
+// the 2D region whose part this is (clear fits only), so the note also shows on the 2D figure
+async function regionOfPart(node: string) {
+  const rp = await regionParts(), id = Object.keys(rp).find((k) => rp[k].part === node && rp[k].fit === "clear");
+  return id ? (await regions()).find((r: any) => r.id === id) || null : null;
+}
+// deno-lint-ignore no-explicit-any
+const noteOut = (n: any) => ({ id: n.id, where: n.region, part: n.part_name || undefined, partId: n.part || undefined, point: n.point || undefined, layer: n.layer, kind: n.kind, state: n.state, title: n.title, note: n.note || undefined, highlight: n.highlight || undefined, since: n.since || undefined, until: n.until || undefined, addedBy: n.added_by, nextCheckup: n.next_checkup || undefined });
 function whoAmI() { return actorStore.getStore() === dbVoice ? "voice" : "claude"; }
 
 tool("body_note", {
   description:
     "Notes on the body figure of the Health Body page: a pain, an injury, a condition, a check-up, a test result or a plain note, pinned to a place on one of four layers (muscle, skeleton, organ, outer). " +
     "action add: give where (plain words like 'right knee', 'lower back', 'L4', 'liver', 'left forearm', or a region id) and a title; kind, state (watch, recovering, cleared), note, since and highlight (glow the whole bone or organ) are optional. " +
+    "The note also lands on the matching part of the 3D body (right knee → Patella, right); or give part to name a 3D part directly ('left patella', 'Vertebra L4', 'Long head of biceps brachii, left'), optionally with point. " +
     "If the side is missing or the words fit several places, it asks and saves nothing. action update: change state, note, title, kind, highlight or dates of a note (by id, or by where when one note sits there). " +
     "action clear: mark it cleared (kept as history). action list: the notes, active first. Archive happens on the page; nothing is deleted.",
   inputSchema: z.object({
@@ -5679,6 +5731,8 @@ tool("body_note", {
     note: z.string().max(2000).optional(), highlight: z.boolean().optional(),
     since: DAY.optional(), until: DAY.optional(),
     includeCleared: z.boolean().optional().describe("list: also the cleared ones"),
+    part: z.string().max(160).optional().describe("a part of the 3D body instead of where: 'left patella', 'Vertebra L4', 'Long head of biceps brachii, left' (names as get_body returns them)"),
+    point: z.array(z.number().min(-3).max(3)).length(3).optional().describe("add: x, y, z on the part, as the Body page gives it; leave out for the whole part"),
   }),
   handler: async (a: any) => {
     const now = new Date().toISOString(), by = whoAmI();
@@ -5689,24 +5743,40 @@ tool("body_note", {
       return ok({ notes: rows.map(noteOut), count: rows.length });
     }
     if (a.action === "add") {
-      if (!a.where || !a.title) return fail("add needs where and title.");
-      const f = await findRegion(a.where, a.layer, a.kind);
-      if (!f.region) return ok({ ok: false, question: f.ask });
+      if ((!a.where && !a.part) || !a.title) return fail("add needs where (or part) and title.");
       if (a.until && a.since && a.until < a.since) return fail("until is before since.");
-      const row = { user_id: OWNER, layer: f.region.layer, region: f.region.id, kind: a.kind || (f.region.layer === "organ" || f.region.layer === "any" ? "condition" : "pain"), state: a.state || "watch", title: a.title.trim(), note: a.note ?? null, highlight: !!a.highlight, since: a.since || berlinToday(), until: a.state === "cleared" ? (a.until || berlinToday()) : (a.until ?? null), added_by: by };
+      // deno-lint-ignore no-explicit-any
+      let region: any = null, part: any = null, point: number[] | null = a.point ?? null, named = false;
+      const usePart = async (text: string) => { const p = await findPart(text); if (!p.part) return p; part = { part: p.part.node, part_name: p.part.name, layer: LAYER_3D_TO_2D[p.part.layer] || "skeleton" }; region = await regionOfPart(p.part.node); named = true; return p; };
+      if (a.part) { const p = await usePart(a.part); if (p.ask) return ok({ ok: false, question: p.ask }); if (!part) return fail("No part of the 3D body is called '" + a.part + "'."); }
+      else {
+        const f = await findRegion(a.where, a.layer, a.kind);
+        if (f.region) { region = f.region; const m = (await regionParts())[region.id]; if (m && m.fit !== "none") { part = { part: m.part, part_name: m.part_name, layer: region.layer }; if (point == null) point = m.point; } }
+        else if (/^I don't know/.test(f.ask || "")) { const p = await usePart(a.where); if (!part) return ok({ ok: false, question: p.ask || f.ask }); }
+        else return ok({ ok: false, question: f.ask });
+      }
+      if (point && !part) point = null;
+      const layer = region ? region.layer : part.layer;
+      const row = { user_id: OWNER, layer, region: region ? region.id : null, part: part ? part.part : null, part_name: part ? part.part_name : null, point, kind: a.kind || (layer === "organ" || layer === "any" ? "condition" : "pain"), state: a.state || "watch", title: a.title.trim(), note: a.note ?? null, highlight: !!a.highlight, since: a.since || berlinToday(), until: a.state === "cleared" ? (a.until || berlinToday()) : (a.until ?? null), added_by: by };
       const ins = await db.from("body_notes").insert(row).select("*").single();
       if (ins.error) return fail(ins.error.message + V2_HINT);
-      return ok({ ok: true, result: "created", note: noteOut(ins.data), where: f.region.label_en });
+      return ok({ ok: true, result: "created", note: noteOut(ins.data), where: region && !named ? region.label_en : part.part_name, part: part ? part.part_name : undefined });
     }
     // update / clear: find the note
     let target: any = null;
     if (a.id) { const g = await owned("body_notes").eq("id", a.id).maybeSingle(); target = g.data; }
-    else if (a.where) {
-      const f = await findRegion(a.where, a.layer, a.kind);
-      if (!f.region) return ok({ ok: false, question: f.ask });
-      const g = await owned("body_notes").eq("region", f.region.id).is("archived_at", null);
-      const live = (g.data || []).filter((n: any) => n.state !== "cleared" || a.action === "update");
-      if (live.length > 1) return ok({ ok: false, question: "There are " + live.length + " notes on the " + f.region.label_en.toLowerCase() + ": " + live.map((n: any) => n.title).join(", ") + ". Which one? (pass its id)", notes: live.map(noteOut) });
+    else if (a.where || a.part) {
+      // deno-lint-ignore no-explicit-any
+      let rid: string | null = null, node: string | null = null, label = "";
+      if (a.part) { const p = await findPart(a.part); if (p.ask) return ok({ ok: false, question: p.ask }); if (!p.part) return fail("No part of the 3D body is called '" + a.part + "'."); node = p.part.node; label = p.part.name; }
+      else {
+        const f = await findRegion(a.where, a.layer, a.kind);
+        if (f.region) { rid = f.region.id; label = f.region.label_en; const m = (await regionParts())[rid!]; node = m && m.fit !== "none" ? m.part : null; }
+        else { const p: any = /^I don't know/.test(f.ask || "") ? await findPart(a.where) : {}; if (!p.part) return ok({ ok: false, question: p.ask || f.ask }); node = p.part.node; label = p.part.name; }
+      }
+      const g = await owned("body_notes").is("archived_at", null);
+      const live = (g.data || []).filter((n: any) => ((rid && n.region === rid) || (node && n.part === node)) && (n.state !== "cleared" || a.action === "update"));
+      if (live.length > 1) return ok({ ok: false, question: "There are " + live.length + " notes on the " + label.toLowerCase() + ": " + live.map((n: any) => n.title).join(", ") + ". Which one? (pass its id)", notes: live.map(noteOut) });
       target = live[0];
     } else return fail(a.action + " needs id or where.");
     if (!target || target.archived_at) return fail("No such note. Use action list to see them.");
@@ -5934,7 +6004,7 @@ tool("get_food", {
 
 // ---- the Body page in short ----
 tool("get_body", {
-  description: "The Health Body page in short: the status bar (readiness, Body Battery, last night's sleep score, average stress, weight; each with its 30-day average and a trend), the active body notes, and muscle load (working sets in the last 7 days per muscle from Hevy; a primary muscle counts each set, a secondary one half). Missing values are null.",
+  description: "The Health Body page in short: the status bar (readiness, Body Battery, last night's sleep score, average stress, weight; each with its 30-day average and a trend), the active body notes (each with its 2D place and its part of the 3D body), medical items marked on parts, and muscle load (working sets in the last 7 days per muscle from Hevy; a primary muscle counts each set, a secondary one half). Missing values are null.",
   inputSchema: z.object({}),
   handler: async () => {
     const today = berlinToday(), from = addDays(today, -31);
@@ -5946,6 +6016,7 @@ tool("get_body", {
       owned("exercise_muscle_map"),
     ]);
     if (notes.error) return fail(notes.error.message + V2_HINT);
+    const marks = await owned("body_marks").is("archived_at", null).order("created_at");   // medical items on 3D parts (empty before migration 5300)
     const D = (daily.data || []) as any[], n = (v: any) => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
     const row = (d: string) => D.find((x) => x.date === d) || {};
     const med = (arr: number[]) => { const s = arr.slice().sort((p, q) => p - q); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
@@ -5993,6 +6064,7 @@ tool("get_body", {
     return ok({
       date: today, status,
       notes: N.filter((x) => x.state !== "cleared").map(noteOut), clearedCount: N.filter((x) => x.state === "cleared").length,
+      medicalMarks: marks.error ? undefined : ((marks.data || []) as any[]).map((m) => ({ part: m.part_name, partId: m.part, item: m.item_kind, itemId: m.item_id })),
       muscleLoad7d: Object.fromEntries(Object.entries(load).sort((p, q) => q[1] - p[1])), unmappedExercises: unmapped.size ? Array.from(unmapped) : undefined,
       note: "Readiness uses the Health page's formula. Weight is the latest reading; its average covers the 30 days before it.",
     });
