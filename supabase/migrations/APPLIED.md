@@ -101,3 +101,10 @@ transaction first; the rollback restored all 32 outer regions.
 | Migration | Applied | How |
 |---|---|---|
 | 20261207006000_outer_to_inner | 2026-12-03 | Supabase SQL editor, run twice in one transaction (counts after: 0 outer regions, notes or marks on the outer body) |
+
+Time redesign step 1 ("My week": from when the work block counts).
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261208007000_time_redesign_backup | 2026-12-03 | Supabase SQL editor (counts: 1 settings row live, 1 in backup_20261208) |
+| 20261208007100_work_since | 2026-12-03 | same run (0 rows with work_since: the owner has not set it) |

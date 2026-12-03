@@ -21507,13 +21507,13 @@
     var one = function(q){ return q.then(function(r){ return r.error ? null : (r.data || null); }, function(){ return null; }); };
     var today = todayStr(), now = new Date(), since = dateToLocalStr(new Date(Date.now() - 60 * 864e5));
     var got = await Promise.all([
-      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done")),
-      rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions")),
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,pillar,created_at")),
+      rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions,pillar")),
       rows(sb.from("habits").select("*")),
       rows(sb.from("tracker_entries").select("variable_id,date,value")),
       rows(sb.from("workouts").select("id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null)),
-      rows(sb.from("goals").select("id,title,category,due,ongoing,score,archived_at")),
-      rows(sb.from("projects").select("id,goal_id,title,categories,due,done,archived_at")),
+      rows(sb.from("goals").select("id,title,category,due,ongoing,score,archived_at,pillar")),
+      rows(sb.from("projects").select("*")),
       rows(sb.from("life_chapters").select("*").is("archived_at", null)),
       rows(sb.from("milestones").select("*").is("archived_at", null)),
       one(sb.from("planner_settings").select("*").maybeSingle()),
@@ -21748,7 +21748,7 @@
     return { eyebrow:"Settings", title:"Settings", intro:"How the planner looks and what it assumes about your days.",
       sections:[
         { title:"Appearance", items:[{ title:"Switch between light and dark", sub:"Now: " + currentTheme(), act:"click", arg:"themeToggleBtn" }, { title:"Health pages: Auto, Light or Dark", sub:"Now: " + healthThemeLabel() + " · click to change (Auto follows the planner)", act:"healththeme" }] },
-        { title:"My days", note:"What free hours and money warnings are computed from.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › Set my hours", act:"go", arg:"time/past" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
+        { title:"My week", note:"Work days, work start and end, and the sleep window: what work hours and free hours are computed from. Until you set them, work hours are not counted and free hours say \u201cassumed\u201d.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › My week", act:"go", arg:"time/myweek" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
         { title:"My data", items:[{ title:"Export everything", sub:"A file with all your planner data", act:"click", arg:"exportDataBtn" }, { title:"Trash", sub:"Archived items; nothing is deleted", act:"click", arg:"openTrashBtn" }] },
         { title:"Account", items:[{ title:"Signed in", sub:mail.trim() || "—" }, { title:"Sign out", act:"click", arg:"signOutBtn" }] }
       ] };

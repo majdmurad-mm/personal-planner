@@ -5291,18 +5291,23 @@ tool("get_planner_settings", {
   handler: async () => { const s = await plannerSettings(); return ok(s); },
 });
 tool("set_planner_settings", {
-  description: "Change the work block, the base gym days or the time zone. Days are numbers: 1 Monday … 7 Sunday. Only the fields you pass change.",
-  inputSchema: z.object({ work_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), work_start: z.string().optional(), work_end: z.string().optional(), gym_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), timezone: z.string().max(60).optional() }),
+  description: "Change \"My week\": work days, work start and end (the work block, counted as work hours and taken out of free hours), the sleep window, and from when the work block counts (work_since; empty = the start of the ongoing work chapter). Also the base gym days and the time zone. Days are numbers: 1 Monday … 7 Sunday. Only the fields you pass change. Only store what the owner said.",
+  inputSchema: z.object({ work_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), work_start: z.string().optional(), work_end: z.string().optional(), sleep_start: z.string().optional(), sleep_end: z.string().optional(), work_since: DAY.nullable().optional(), gym_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), timezone: z.string().max(60).optional() }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
     const p: Record<string, unknown> = { user_id: OWNER, updated_at: new Date().toISOString() };
-    for (const k of ["work_start", "work_end"]) if (a[k] !== undefined) { if (!CC_TIME.test(a[k])) return fail(k + " must be HH:MM"); p[k] = a[k]; }
+    for (const k of ["work_start", "work_end", "sleep_start", "sleep_end"]) if (a[k] !== undefined) { if (!CC_TIME.test(a[k])) return fail(k + " must be HH:MM"); p[k] = a[k]; }
+    // hours the owner gives are "set": from then on the work block counts and free hours use them
+    if (a.work_start !== undefined || a.work_end !== undefined || a.work_days !== undefined) p.work_source = "set";
+    if (a.sleep_start !== undefined || a.sleep_end !== undefined) p.sleep_source = "set";
+    if (a.work_since !== undefined) p.work_since = a.work_since;
     if (a.work_start && a.work_end && a.work_end <= a.work_start) return fail("work_end must be after work_start");
     if (a.work_days) p.work_days = Array.from(new Set(a.work_days)).sort(); if (a.gym_days) p.gym_days = Array.from(new Set(a.gym_days)).sort();
     if (a.timezone) { try { new Intl.DateTimeFormat("en", { timeZone: a.timezone }); } catch { return fail("unknown time zone; use a name like Europe/Berlin"); } p.timezone = a.timezone; }
     const r = await db.from("planner_settings").upsert(p, { onConflict: "user_id" });
     if (r.error) return fail(r.error.message + " (run _Memory/migration_connector_v2.sql)");
-    return ok({ ok: true, ...(await plannerSettings()) });
+    const st = await db.from("planner_settings").select("work_source,sleep_start,sleep_end,sleep_source,work_since").eq("user_id", OWNER).maybeSingle();
+    return ok({ ok: true, ...(await plannerSettings()), myWeek: st.data ? { workHoursCounted: st.data.work_source === "set", sleepStart: st.data.sleep_start ? String(st.data.sleep_start).slice(0, 5) : null, sleepEnd: st.data.sleep_end ? String(st.data.sleep_end).slice(0, 5) : null, sleepSource: st.data.sleep_source || null, workSince: st.data.work_since || null } : null });
   },
 });
 
@@ -6043,13 +6048,13 @@ async function timeRaw(need: { life?: boolean; sleep?: boolean } = {}): Promise<
   const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
   const since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
   const [actions, events, habits, ticks, workouts, goals, projects, settings, chapters, milestones, sleep] = await Promise.all([
-    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done")),
-    rows(own("events", "id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions")),
+    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,pillar")),
+    rows(own("events", "id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions,pillar")),
     rows(own("habits", "*")), rows(own("tracker_entries", "variable_id,date,value")),
     rows(own("workouts", "id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null)),
-    rows(own("goals", "id,title,category,due,ongoing,score,archived_at")), rows(own("projects", "id,goal_id,title,categories,due,done,archived_at")),
+    rows(own("goals", "id,title,category,due,ongoing,score,archived_at,pillar")), rows(own("projects", "id,goal_id,title,categories,due,done,archived_at,pillar")),
     db.from("planner_settings").select("*").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null),
-    need.life ? rows(own("life_chapters", "*").is("archived_at", null)) : Promise.resolve([]),
+    rows(own("life_chapters", "*").is("archived_at", null)),
     need.life ? rows(own("milestones", "*").is("archived_at", null)) : Promise.resolve([]),
     need.sleep === false ? Promise.resolve([]) : rows(own("health_daily", "date,bed_time,wake_time,bed_time_corrected,wake_time_corrected").is("archived_at", null).gte("date", since)),
   ]);
@@ -6101,7 +6106,7 @@ tool("get_time", {
     const to = range === "day" ? d : range === "week" ? T.add(from, 6) : T.add(T.add(from, 31).slice(0, 8) + "01", -1);
     const hours = T.hoursByArea(raw, from, to), load = T.load(raw, 12), win = T.sleepWindow(raw), s = T.settings(raw.settings);
     // deno-lint-ignore no-explicit-any
-    const out: any = { range, from, to, ...hours };
+    const out: any = { range, from, to, ...hours, by_pillar: T.hoursByPillar(raw, from, to), work_hours_counted: s.workSet };
     if (range === "month") { // free hours per week of the month
       // deno-lint-ignore no-explicit-any
       const weeks: any[] = []; for (let m = T.monday(from); m <= to; m = T.add(m, 7)) { const w = T.week(raw, m); weeks.push({ week: m, free_hours: T.hours(w.free), planned_hours: T.hours(w.planned) }); }
@@ -6138,9 +6143,9 @@ tool("get_timeline", {
   },
 });
 tool("chapter", {
-  description: "Build the life timeline: add, edit or archive a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. Only store what the owner said.",
+  description: "Build the life timeline: add, edit, archive or confirm a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. confirm marks a proposed chapter as confirmed (all: true confirms every proposed chapter). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
-    action: z.enum(["add", "edit", "archive"]), chapter: z.string().max(160).optional().describe("for edit and archive: the id or title"),
+    action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed chapter"), chapter: z.string().max(160).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(120).optional(), kind: z.enum(CH_KINDS).optional(), place: z.string().max(120).optional(),
     start: WHEN.optional(), end: WHEN.optional(), ongoing: z.boolean().optional().describe("true clears the end date"),
     area: z.enum(AREA_INPUT).optional(), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), summary: z.string().max(600).optional(),
@@ -6158,6 +6163,13 @@ tool("chapter", {
     if (st) { p.start_date = st.date; p.start_precision = st.precision; }
     if (en) { p.end_date = en.date; p.end_precision = en.precision; }
     if (a.ongoing) { p.end_date = null; p.end_precision = "day"; }
+    if (a.action === "confirm") {
+      if (a.all) { const up = await db.from("life_chapters").update({ source: whoAmI(), updated_at: new Date().toISOString() }).eq("user_id", OWNER).eq("source", "proposed").is("archived_at", null).select("id"); if (up.error) return fail(up.error.message); return ok({ ok: true, result: "confirmed", chapters: (up.data || []).length }); }
+      const fc = await timeFind("life_chapters", a.chapter, "chapter"); if (fc.error) return fail(fc.error);
+      if (fc.row.source !== "proposed") return ok({ ok: true, result: "already confirmed", chapter: fc.row.title });
+      const up = await db.from("life_chapters").update({ source: whoAmI(), updated_at: new Date().toISOString() }).eq("id", fc.row.id).eq("user_id", OWNER).select().single(); if (up.error) return fail(up.error.message);
+      return ok({ ok: true, result: "confirmed", chapter: chapterOut(up.data) });
+    }
     if (a.action === "add") {
       if (!a.title || !st) return fail("a new chapter needs a title and a start");
       if (p.end_date && p.end_date < p.start_date) return fail("the end is before the start");
@@ -6189,9 +6201,9 @@ tool("chapter", {
   },
 });
 tool("milestone", {
-  description: "Add, edit or archive a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, other. chapter links it to a chapter (id or title). Only store what the owner said.",
+  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, other. chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
-    action: z.enum(["add", "edit", "archive"]), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
+    action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed milestone"), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
   }),
   // deno-lint-ignore no-explicit-any
@@ -6202,6 +6214,13 @@ tool("milestone", {
     for (const k of ["title", "kind", "note"]) if (a[k] !== undefined) p[k] = a[k];
     if (w) { p.date = w.precision === "day" ? w.date : null; p.year = w.precision === "day" ? null : +w.date.slice(0, 4); p.month = w.precision === "month" ? +w.date.slice(5, 7) : null; }
     if (a.chapter !== undefined) { if (!a.chapter) p.chapter_id = null; else { const c = await timeFind("life_chapters", a.chapter, "chapter"); if (c.error) return fail(c.error); p.chapter_id = c.row.id; } }
+    if (a.action === "confirm") {
+      if (a.all) { const up = await db.from("milestones").update({ source: whoAmI(), updated_at: new Date().toISOString() }).eq("user_id", OWNER).eq("source", "proposed").is("archived_at", null).select("id"); if (up.error) return fail(up.error.message); return ok({ ok: true, result: "confirmed", milestones: (up.data || []).length }); }
+      const fm = await timeFind("milestones", a.milestone, "milestone"); if (fm.error) return fail(fm.error);
+      if (fm.row.source !== "proposed") return ok({ ok: true, result: "already confirmed", milestone: fm.row.title });
+      const up = await db.from("milestones").update({ source: whoAmI(), updated_at: new Date().toISOString() }).eq("id", fm.row.id).eq("user_id", OWNER).select().single(); if (up.error) return fail(up.error.message);
+      return ok({ ok: true, result: "confirmed", milestone: milestoneOut(up.data) });
+    }
     if (a.action === "add") {
       if (!a.title || !w) return fail("a new milestone needs a title and a date (a year is enough)");
       // deno-lint-ignore no-explicit-any
@@ -6596,7 +6615,7 @@ merged("recurrence", "Change how an item repeats. actions: set (rule), end, skip
 merged("reschedule", "Move an item in time. modes: date (an action or event to a day and/or time; occurrenceDate moves one date of a series), snooze (to a later day, default tomorrow, keeping its time), someday (no date, never late).", ["mode"], [
   { when: { mode: "date" }, tool: "reschedule" }, { when: { mode: "snooze" }, tool: "snooze" }, { when: { mode: "someday" }, tool: "make_someday" },
 ]);
-merged("settings", "Read or change settings. action get|set with scope planner (work days and hours, gym days, timezone) or reminders (on/off, quiet hours, digest); set+item sets one item's reminder offsets; get+upcoming lists reminders due soon.", ["action", "scope"], [
+merged("settings", "Read or change settings. action get|set with scope planner (My week: work days and hours, sleep window, work_since; gym days, timezone) or reminders (on/off, quiet hours, digest); set+item sets one item's reminder offsets; get+upcoming lists reminders due soon.", ["action", "scope"], [
   { when: { action: "get", scope: "planner" }, tool: "get_planner_settings" }, { when: { action: "set", scope: "planner" }, tool: "set_planner_settings" },
   { when: { action: "get", scope: "reminders" }, tool: "get_reminder_settings" }, { when: { action: "set", scope: "reminders" }, tool: "set_reminder_settings" },
   { when: { action: "set", scope: "item" }, tool: "set_reminders" }, { when: { action: "get", scope: "upcoming" }, tool: "list_upcoming_reminders" },
