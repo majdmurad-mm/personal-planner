@@ -289,3 +289,22 @@ muscle now always means load); "Highlight the whole part" still tints a bone or 
 own point now get a pin too (on the part's surface), so they stay visible without the tint.
 
 **The 2D fallback figure** uses the same gradient on its muscle regions.
+
+## 4. The body stands on its own
+
+**No box.** The 3D area has no background, border, corner radius or shadow; the WebGL canvas is transparent (alpha
+on, clear colour fully transparent, no scene background), so the body stands on the page's own colour in both themes.
+The legend strip lost its background and line too; it is plain text under the body. **Checked by pixel:** 228 points
+sampled around the body (left and right of it, above the head, the canvas corners; 12 px clear of the floating
+controls and their own soft shadows) are exactly the page background in light (rgb 241, 238, 231) and dark
+(rgb 27, 27, 25), and the computed CSS of the stage and canvas is transparent with no border, radius or shadow.
+
+**Floor shadow:** a very soft, flat ellipse (62 × 42 cm in model space) just under the feet, made of a radial fade so
+it has no edge; 16 % black in light mode, 42 % in dark mode, where a lighter shadow would vanish. It turns with the
+model, like a base.
+
+**Keyboard focus** on the 3D area is a dashed green outline drawn only while the canvas has keyboard focus. *Why:*
+keyboard users need to see where they are; it is not a frame and disappears with the mouse.
+
+**Controls** (search, view buttons, zoom, layer chips) float at the edges of the body area with no frame around the
+area; each control keeps its own small raised look.

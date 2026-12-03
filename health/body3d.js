@@ -93,9 +93,10 @@
   };
   /* Layout over the canvas. Colours come from the shared tokens (--ui-*), with plain fallbacks. */
   var CSS = ".b3{position:relative;height:100%;min-height:0}" +
-    ".b3-stage{position:relative;height:100%;min-height:240px;overflow:hidden;border:1px solid var(--ui-line,rgba(0,0,0,.18));border-radius:var(--ui-radius,4px);background:var(--ui-card,#F7F5F0);touch-action:none}" +
-    ".b3-stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;outline:none}" +
-    ".b3-stage canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--ui-accent,#00793D)}" +
+    /* no box: the body stands on the page itself (transparent canvas, no background, border, corner or shadow) */
+    ".b3-stage{position:relative;height:100%;min-height:240px;overflow:hidden;border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none}" +
+    ".b3-stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;outline:none;background:transparent;border:0;border-radius:0}" +
+    ".b3-stage canvas:focus-visible{outline:2px dashed var(--ui-accent,#00793D);outline-offset:-4px}" +   /* keyboard focus only */
     ".b3-wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--ui-muted,#58564F);font:400 13px/1.4 var(--ui-mono,monospace);pointer-events:none}" +
     ".b3-top{position:absolute;left:8px;right:8px;top:8px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px;pointer-events:none}" +
     ".b3-top>*{pointer-events:auto}" +
@@ -115,7 +116,7 @@
     ".b3-st{font-size:12px;opacity:.85}" +
     ".b3-pop{position:absolute;left:0;bottom:calc(100% + 6px);z-index:7;display:grid;gap:6px;min-width:190px;padding:8px 10px;background:var(--ui-card,#fff);border:1px solid var(--ui-line-strong,rgba(0,0,0,.4));border-radius:var(--ui-radius,4px);box-shadow:var(--ui-lift);font:500 12px/1.3 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:.06em;color:var(--ui-muted,#58564F)}" +
     ".b3-pop label{display:grid;gap:6px}.b3-pop input{width:100%;accent-color:var(--ui-accent,#00793D)}.b3-pop b{color:var(--ui-ink,#1B1B19);font-weight:500}" +
-    ".b3-legend{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 14px;min-height:30px;padding:5px 10px;border-top:1px dotted var(--ui-line-strong,rgba(0,0,0,.4));background:var(--ui-card,#F7F5F0);font:400 12px/1.35 var(--ui-mono,monospace);color:var(--ui-muted,#58564F)}" +
+    ".b3-legend{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 14px;min-height:30px;padding:5px 8px;border:0;background:transparent;font:400 12px/1.35 var(--ui-mono,monospace);color:var(--ui-muted,#58564F)}" +
     ".b3-legend-main{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;min-width:0}.b3-legend-main>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}" +
     ".b3-credit{white-space:nowrap}.b3-credit a{color:inherit}" +
     ".b3-tip{position:absolute;z-index:8;pointer-events:none;background:var(--ui-ink,#1B1B19);color:var(--ui-paper,#F1EEE7);font:400 12.5px/1.3 var(--ui-mono,monospace);padding:4px 8px;border-radius:2px;white-space:nowrap;transform:translate(-50%,-130%)}" +
@@ -220,6 +221,14 @@
       var p1 = c.clone().add(dir.multiplyScalar(Math.max(dist, 0.35)));
       if (reduced()) { cam.position.copy(p1); controls.target.copy(c); controls.update(); draw(); return; }
       fly = { t0: performance.now(), ms: 650, p0: cam.position.clone(), p1: p1, c0: controls.target.clone(), c1: c }; draw();
+    }
+    /* a very soft, flat shadow ellipse under the feet, like a model on its base (the only thing that anchors the body) */
+    var floor = null;
+    function addFloor(c, y) {
+      var cv = document.createElement("canvas"); cv.width = cv.height = 128; var g = cv.getContext("2d"), rg = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+      rg.addColorStop(0, "rgba(0,0,0,1)"); rg.addColorStop(0.45, "rgba(0,0,0,.55)"); rg.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+      var tex = new T.CanvasTexture(cv), mat = new T.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: theme === "dark" ? 0.42 : 0.16, depthWrite: false });
+      floor = new T.Mesh(new T.PlaneGeometry(0.62, 0.42), mat); floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, y + 0.002, c.z); floor.renderOrder = 0; scene.add(floor);
     }
     function homeDir() { return new T.Vector3(Math.sin(AZIM) * Math.cos(ELEV), Math.sin(ELEV), Math.cos(AZIM) * Math.cos(ELEV)); }
     function view(v) {
@@ -342,8 +351,8 @@
       if (V.dead) return;
       T = L.THREE;
       renderer = new T.WebGLRenderer({ canvas: canvas, antialias: (window.devicePixelRatio || 1) < 2, alpha: true, powerPreference: "high-performance" });
-      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-      scene = new T.Scene(); cam = new T.PerspectiveCamera(30, 1, 0.01, 50);
+      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); renderer.setClearColor(0x000000, 0);   // fully transparent: the page shows through
+      scene = new T.Scene(); scene.background = null; cam = new T.PerspectiveCamera(30, 1, 0.01, 50);
       scene.add(new T.HemisphereLight(0xffffff, 0x444444, 2.1)); var keyLight = new T.DirectionalLight(0xffffff, 1.6); keyLight.position.set(1.5, 2.5, 3); scene.add(keyLight); var rim = new T.DirectionalLight(0xffffff, 0.7); rim.position.set(-2, 1, -2.5); scene.add(rim);
       controls = new L.OrbitControls(cam, canvas); controls.enableDamping = !reduced(); controls.dampingFactor = 0.12; controls.minDistance = 0.25; controls.maxDistance = 7; controls.enablePan = true; controls.screenSpacePanning = true; controls.keys = {};
       controls.addEventListener("change", draw); controls.addEventListener("start", pause);
@@ -355,6 +364,7 @@
       return Promise.all(START.map(function (l) { return setLayer(l, true); })).then(function (loaded) {
         var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.66;
         home = { c: c, d: d, floor: b.min.y }; cam.position.copy(c.clone().add(homeDir().multiplyScalar(d))); controls.target.copy(c); controls.update();
+        addFloor(c, b.min.y);
         wait.hidden = true; V.ready = true; draw();
         fetch(base + "parts.json").then(function (r) { return r.json(); }).then(function (j) { var m = {}; (j.parts || []).forEach(function (p) { m[key(p.node)] = p; V.byName[p.name] = p; }); V.parts = m; if (find.value) showResults(); if (opts.onParts) opts.onParts(); });
         if (opts.onReady) opts.onReady(V);
@@ -421,7 +431,7 @@
       theme = t === "dark" ? "dark" : "light";
       if (!T) return;
       Object.keys(V.layers).forEach(function (l) { var L = V.layers[l]; if (L.mat) { L.mat.color.set(BASE_COLOR[theme][l]); applyPaint(l); } });
-      hl.color.set(SELECTED[theme]); hl.emissive.set(HIGHLIGHT[theme]); draw();
+      hl.color.set(SELECTED[theme]); hl.emissive.set(HIGHLIGHT[theme]); if (floor) floor.material.opacity = theme === "dark" ? 0.42 : 0.16; draw();
     };
     V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { rot: { on: ROT.on, held: ROT.held, hover: ROT.hover, wait: Math.max(0, Math.round(ROT.until - performance.now())), turning: turning() }, ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, markers: markers ? markers.children.filter(function (x) { return x.userData.solid; }).length : 0, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
     V.destroy = function () { V.dead = true; clearTimeout(ROT.wake); cancelAnimationFrame(raf); if (io) io.disconnect(); if (ro) ro.disconnect(); document.removeEventListener("visibilitychange", onVis); if (renderer) renderer.dispose(); root.remove(); };
