@@ -24,3 +24,14 @@ Run newest first:
 
 As for Health, nothing is lost: new tables and added columns' values move or are copied into rollback_20261202,
 and the full pre-migration copy of every finance table stays in backup_20261202.
+
+## Time (Planner V2 step 3)
+
+Run newest first:
+
+    002600 time_hours → 002500 planner_settings_time → 002400 milestones → 002300 life_chapters
+    → 002200 durations → 002100 actions_done_at → 002000 time_backup (does nothing; the copies are kept)
+
+Nothing is lost: new tables move into rollback_20261203 with their rows, added columns' values are copied there
+before the columns go, and durations that were only defaults become empty again. The full pre-migration copy of
+the planning tables stays in backup_20261203.
