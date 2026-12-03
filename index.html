@@ -5500,6 +5500,8 @@
   if(/^time\//.test(bootHash)){ var bootTime = /^time\/(past|present|future)$/.exec(bootHash); bootTimeTab = bootTime ? bootTime[1] : null; bootHash = "time"; }
   // Health pages have their own routes (#/health/training …); the Health page reads the rest of the address itself
   if(/^health\//.test(bootHash)) bootHash = "health";
+  // Money pages too (#/money/accounts …): the Money page reads the rest of the address itself
+  if(/^money\//.test(bootHash)) bootHash = "finance";
   window.addEventListener("hashchange", function(){ var w = dayParseHash(location.hash); if(!w || !currentUser) return; dayWant = w; if(activeSection !== "day"){ showSection("day"); } else renderDay(); });
   // Open one date's Day page from anywhere in the planner.
   function openDay(date){ dayWant = { date:date || null, tab:"day" }; showSection("day"); renderAll(); }
@@ -5554,6 +5556,7 @@
     if(name !== "time" && /^#\/?time(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "work" && /^#\/?(work|project\/)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "health" && /^#\/?health(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if(name !== "finance" && /^#\/?money(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     var navParent = NAV_PARENT[name] || name, navChild = !!NAV_PARENT[name];
     document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); if(!l.classList.contains("sub")) l.classList.toggle("has-active", navChild && l.dataset.section === navParent); });
     document.querySelectorAll(".nv-subs").forEach(function(g){ g.classList.toggle("open", g.dataset.for === navParent); });
@@ -20488,7 +20491,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "9", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "10", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -20629,7 +20632,7 @@
       }
       var data = { data:finAcc.state, snapshot:(financeSnaps || [])[0] || null, theme:currentTheme(), today:todayStr() };
       if(finAcc.handle) finAcc.handle.update(data);
-      else finAcc.handle = window.PPMoney.mount(document.getElementById("finAccHost"), Object.assign(data, { css:"finance/money.css?v=" + FINANCE_VER, areasCss:"shared/areas.css?v=" + FINANCE_VER, onHistory:function(){ finAccShow("history"); },
+      else finAcc.handle = window.PPMoney.mount(document.getElementById("finAccHost"), Object.assign(data, { css:"finance/money.css?v=" + FINANCE_VER, uiBase:"shared/ui/", ver:FINANCE_VER, onHistory:function(){ finAccShow("history"); },
         onCategory:finAccCategory, onSettings:finAccSettings, onAction:finMoneyAction, onAddAction:finMoneyAddAction, onFullyMine:finMoneyFullyMine, onCategoryGroup:finMoneyCatGroup }));
       finAccShow(finAcc.mode);
       if(financeHandle && financeTheme !== currentTheme()){ financeTheme = currentTheme(); financeHandle.setTheme(financeTheme); }
@@ -21612,7 +21615,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "3", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "4", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;

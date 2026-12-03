@@ -25,6 +25,9 @@
 
   /* ---------------- Home ---------------- */
   var H = window.PPHome = {};
+  /* hide amounts: one setting on this device, shared with Money ([ hide € ]). Not set yet = hidden here, as before; a click
+     on the blurred value shows it for this visit. */
+  function hideOn() { try { return localStorage.getItem("pp_hide_amounts") !== "0"; } catch (e) { return true; } }
   H.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light";
@@ -41,7 +44,7 @@
     }
     function tile(p) {
       var s = S.stats[p.key], loading = !s && S.pending[p.key], coming = s && s.status === "coming", noData = s && s.status === "no_data";
-      var value = loading ? "…" : s ? s.display : "—", blur = p.key === "money" && s && s.value != null && !S.unblur;
+      var value = loading ? "…" : s ? s.display : "—", blur = p.key === "money" && s && s.value != null && !S.unblur && hideOn();
       var label = s && s.label ? s.label : (loading ? "reading…" : "");
       var foot = coming ? '<span class="tag">coming</span>' : noData ? '<span class="tr none">no data yet</span>' : trend(s);
       var asOf = s && s.as_of ? '<time datetime="' + esc(s.as_of) + '">' + (s.as_of === S.today ? "today" : "from " + dm(s.as_of)) + "</time>" : "";

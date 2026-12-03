@@ -5,7 +5,7 @@
    A shared account counts with "my share" (0–1) in net worth. Nothing here knows a full IBAN. */
 (function (g) {
   var F = {};
-  F.BANKS = { volksbank: "Berliner Volksbank", scalable: "Scalable Capital", dkb: "DKB", other: "Other" };
+  F.BANKS = { volksbank: "Berliner Volksbank", scalable: "Scalable Capital", dkb: "DKB", consors: "Consors Finanz", other: "Other" };
   F.BANK_ORDER = ["volksbank", "scalable", "dkb", "other"];
   F.TYPES = { checking: "Checking", savings: "Savings", credit_card: "Credit card", investment: "Investment", building_savings: "Building savings", loan: "Loan", share: "Membership share", shared: "Shared account" };
   F.STALE_DAYS = 14;
