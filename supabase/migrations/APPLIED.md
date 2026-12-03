@@ -94,3 +94,10 @@ transaction; the rollback brought back every note's 2D-only state.
 | Migration | Applied | How |
 |---|---|---|
 | 20261206005400_body_note_parts | 2026-12-03 | Supabase SQL editor, run twice in one transaction (counts: 4 notes moved, 1 kept on its 2D place) |
+
+Health redesign step 4 (the outer body leaves the 3D viewer). Dry run (twice) and rollback (twice) in a rolled-back
+transaction first; the rollback restored all 32 outer regions.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261207006000_outer_to_inner | 2026-12-03 | Supabase SQL editor, run twice in one transaction (counts after: 0 outer regions, notes or marks on the outer body) |

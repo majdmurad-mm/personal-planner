@@ -118,3 +118,31 @@ completely (rejected: a faint dot tells you a note is there).
 
 **The 2D figure** (no WebGL, or chosen) keeps its own layer buttons above it and its legend below it, inside the same
 left column, and its notes list stays on the right.
+
+## Step 4: the 3D body
+
+**The outer body is out of the viewer, and archived.** `PPBody3D.LAYERS` is now muscles, skeleton and organs; the
+viewer opens on muscles and skeleton together. The MakeHuman scripts moved to `tools/anatomy/archive/` (with a note
+on how to bring the layer back); the converted `outer.glb` stays in storage at `anatomy/v1/`, unused (files in `v1/`
+are never overwritten, because of the one-year cache). `LICENSES.md` marks MakeHuman as archived.
+
+**Notes on the outer body: none to move.** The owner's live notes and medical marks were checked (counts only): 0 were
+pinned to the outer body, so no note moved and there is nothing to list. What did point at the outer body was the
+region → part table from step 5: its 32 outer regions (for example "Forearm, left") sent notes to the outer body.
+Migration `20261207006000_outer_to_inner` (backup first, dry run, rollback tested, applied) points each at the inner
+part `shared/region_parts.js` already named for it (left forearm → Radius, left; knee → Patella; belly → Transverse
+colon …). The same migration moves any note or mark still on the outer body (for example one added by an older client)
+to that inner part, by its region or else the nearest one to its point. *Other option:* leaving the table and
+re-mapping in the page and the connector at read time (rejected: two places to keep in step).
+
+**Study-model finish.** Matte (roughness 0.85–0.92, no metalness). Light: muscles plaster `#E4DFD4`, skeleton
+bone-white `#F3EDDF`, organs muted clay `#BFA69B`. Dark: muscles soft grey `#9C9A95`, skeleton `#D8D1C0`, organs
+`#8E7D77`. The canvas ground is the card colour, so the model reads like plaster on paper.
+
+**Muscle load ramp** from the plain muscle colour to Health green (`#00793D` light, `#5CCB89` dark): a trained
+muscle starts at 15 % green and reaches full green at 16 sets in 7 days; helpers count half. Untrained muscles keep
+the plain colour (before, every muscle was repainted grey-brown).
+
+**Selection** fills the part with solid Health green and a faint glow. *Why:* the brief makes green the selection
+colour; full green with a glow is stronger than any step of the load ramp, and the side panel names the part.
+*Other option:* a pale "ghost" selection (the step 3 look), which disappeared against plaster.

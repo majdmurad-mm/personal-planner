@@ -25,16 +25,21 @@
    so a pin on the far side of the body shows only faintly and never through the front. A pin without its own point
    sits on the part's surface, facing front (or back for parts behind the body's midline).
 
-   Models: Z-Anatomy, after BodyParts3D (CC BY-SA 4.0). See LICENSES.md. Layers load only when switched on. Nothing is
+   Models: Z-Anatomy, after BodyParts3D (CC BY-SA 4.0). See LICENSES.md. The viewer opens on muscles and skeleton;
+   organs load when switched on. Nothing is
    drawn while the page is hidden or the viewer is off screen, and with reduced motion the camera jumps instead of
    flying. */
 (function () {
+  var P_BASE_HEX;
   var THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.160.0/";
   var NAMES = { outer: "Outer body", muscles: "Muscles", skeleton: "Skeleton", organs: "Organs" };
-  var BASE_COLOR = { light: { outer: 0xC9A68C, muscles: 0xB5534B, skeleton: 0xE6DFCC, organs: 0x7C9CC2 }, dark: { outer: 0xB89580, muscles: 0xC0625A, skeleton: 0xD9D1BC, organs: 0x86A5CB } };
-  var ROUGH = { outer: 0.7, muscles: 0.7, skeleton: 0.55, organs: 0.7 };
-  var HIGHLIGHT = { light: 0x00793D, dark: 0x5CCB89 };          // Health green (the glow of a selected part)
-  var SELECTED = { light: 0xF3F7F1, dark: 0xE9F5EC };            // a selected part turns pale and glows green, apart from the load colours
+  /* a matte, neutral finish like an architect's study model: plaster muscles (soft grey in dark mode), bone-white
+     skeleton, organs in muted tones; training load is painted over the muscles as a ramp to Health green */
+  var BASE_COLOR = { light: { outer: 0xC9A68C, muscles: 0xE4DFD4, skeleton: 0xF3EDDF, organs: 0xBFA69B }, dark: { outer: 0xB89580, muscles: 0x9C9A95, skeleton: 0xD8D1C0, organs: 0x8E7D77 } };
+  P_BASE_HEX = BASE_COLOR;
+  var ROUGH = { outer: 0.9, muscles: 0.92, skeleton: 0.85, organs: 0.9 };
+  var HIGHLIGHT = { light: 0x00793D, dark: 0x5CCB89 };          // Health green: a selected part fills with it and glows a little
+  var SELECTED = { light: 0x00793D, dark: 0x5CCB89 };
   var DEFAULT_OPACITY = { outer: 1, muscles: 1, skeleton: 1, organs: 1 };
   /* GLTFLoader cleans node names the way three.js PropertyBinding does: spaces → _, and . : / [ ] dropped */
   function key(n) { return String(n).replace(/\s/g, "_").replace(/[\[\]\.:\/]/g, ""); }
@@ -66,7 +71,10 @@
     return lib;
   }
   var P = window.PPBody3D = {};
-  P.LAYERS = ["outer", "muscles", "skeleton", "organs"];
+  P.LAYERS = ["muscles", "skeleton", "organs"];          // the outer body (MakeHuman) is archived: tools/anatomy/archive
+  P.START = ["muscles", "skeleton"];
+  /* the plain colours, for pages that paint parts (the load ramp starts here) */
+  P.baseColor = function (layer, theme) { var c = P_BASE_HEX[theme === "dark" ? "dark" : "light"][layer]; return c == null ? null : "#" + ("00000" + c.toString(16)).slice(-6); };
   P.supported = function () {
     try {
       if (/[?&#]body2d\b/.test(location.search + location.hash)) return false;
@@ -110,7 +118,7 @@
     if (!P.supported()) return null;
     opts = opts || {};
     var base = String(opts.base || "").replace(/\/?$/, "/"), theme = opts.theme === "dark" ? "dark" : "light";
-    var LAYERS = (opts.layers || P.LAYERS).slice(), START = (opts.start || [LAYERS[0]]).slice();
+    var LAYERS = (opts.layers || P.LAYERS).slice(), START = (opts.start || P.START.filter(function (l) { return LAYERS.indexOf(l) >= 0; })).slice();
     var root = document.createElement("div"); root.className = "b3";
     root.innerHTML = "<style>" + CSS + "</style>" +
       '<div class="b3-stage"><canvas tabindex="0" aria-label="3D body. Drag to turn, scroll or pinch to zoom. Arrow keys turn, plus and minus zoom. Click a part to open it."></canvas><div class="b3-wait" role="status">Loading the 3D body…</div>' +
@@ -318,7 +326,7 @@
       scene.add(new T.HemisphereLight(0xffffff, 0x444444, 2.1)); var keyLight = new T.DirectionalLight(0xffffff, 1.6); keyLight.position.set(1.5, 2.5, 3); scene.add(keyLight); var rim = new T.DirectionalLight(0xffffff, 0.7); rim.position.set(-2, 1, -2.5); scene.add(rim);
       controls = new L.OrbitControls(cam, canvas); controls.enableDamping = !reduced(); controls.dampingFactor = 0.12; controls.minDistance = 0.25; controls.maxDistance = 7; controls.enablePan = true; controls.screenSpacePanning = true; controls.keys = {};
       controls.addEventListener("change", draw);
-      hl = new T.MeshStandardMaterial({ color: SELECTED[theme], emissive: HIGHLIGHT[theme], emissiveIntensity: 0.45, roughness: 0.5, side: T.DoubleSide });
+      hl = new T.MeshStandardMaterial({ color: SELECTED[theme], emissive: HIGHLIGHT[theme], emissiveIntensity: 0.25, roughness: 0.6, side: T.DoubleSide });
       markers = new T.Group(); scene.add(markers); setMarkers(V.markers);
       var draco = new L.DRACOLoader().setDecoderPath(THREE_URL + "examples/jsm/libs/draco/gltf/");
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);

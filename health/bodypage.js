@@ -12,7 +12,7 @@
   var DAY = 864e5;
   var S = { host: null, ctx: null, layer: "muscle", mode: "load", sel: null, metric: "weight", range: 180, extra: null, extraFor: null, loading: false, msg: "", fig: null, adding: false,
     v3d: null, part3d: null, point3d: null, load3d: true, view: "body", sums: null, marking: false, openNote: null, openItem: null, use2d: (function () { try { return localStorage.getItem("pp_body_2d") === "1"; } catch (e) { return false; } })() };
-  var LAYER3D_NAMES = { outer: "Outer body", muscles: "Muscle", skeleton: "Bone or joint", organs: "Organ" };
+  var LAYER3D_NAMES = { muscles: "Muscle", skeleton: "Bone or joint", organs: "Organ" };
   /* the 3D models live in the public "anatomy" storage bucket (see LICENSES.md); sample mode passes ctx.anatomyBase */
   function anatomyBase() { var c = S.ctx; if (c.anatomyBase) return c.anatomyBase; try { return c.sb ? c.sb.storage.from("anatomy").getPublicUrl("v1/").data.publicUrl : null; } catch (e) { return null; } }
   function themeOf() { var t = S.host && S.host.closest ? S.host.closest("[data-theme]") : null; return t && t.dataset.theme === "dark" ? "dark" : "light"; }
@@ -23,7 +23,9 @@
   var TONES = { light: { pain: "#B23A26", watch: "#C48A12", cleared: "#8A877E", medical: "#3F4FB3" }, dark: { pain: "#EE7A63", watch: "#E6B54E", cleared: "#9C988D", medical: "#93A0F0" } };
   function tone(t) { return TONES[themeOf()][t]; }
   var SHAPE = { pain: "pain", watch: "watch", cleared: "cleared" };
-  var MUSCLE_NEUTRAL = { light: "#C9BDB0", dark: "#7D736A" }, LOAD_GREEN = { light: "#1E9A55", dark: "#5CCB89" };
+  /* the load ramp runs from the plain muscle colour (body3d's study-model finish) to Health green */
+  var LOAD_GREEN = { light: "#00793D", dark: "#5CCB89" };
+  function muscleBase(th) { return (window.PPBody3D && window.PPBody3D.baseColor && window.PPBody3D.baseColor("muscles", th)) || (th === "dark" ? "#9C9A95" : "#E4DFD4"); }
   var ITEM_KINDS = { appointment: "Appointment", document: "Document", period: "Sick or injured period" };
   function mix(a, b, t) { var p = function (h, i) { return parseInt(h.slice(1 + i * 2, 3 + i * 2), 16); }; return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16)).slice(-2); }).join(""); }
   /* the 2D region a 3D part belongs to, when there is a clear one (muscles, through the muscle table) */
@@ -57,10 +59,10 @@
   function paint3d(md) {
     var th = themeOf(), v = S.v3d, MP = window.PPMuscleParts, p = { muscles: {}, skeleton: {}, organs: {}, outer: {} }, ex = S.extra || {};
     if (S.load3d && MP && v && v.parts) {
-      p.muscles["*"] = { color: MUSCLE_NEUTRAL[th] };
+      var base = muscleBase(th);
       Object.keys(MP.GROUPS).forEach(function (g) {
         var s = md.sets[g] || 0; if (!s) return;
-        MP.partsOf(g).forEach(function (x) { var node = v.nodeOf(x.name); if (node) p.muscles[node] = { color: mix(MUSCLE_NEUTRAL[th], LOAD_GREEN[th], 0.2 + 0.8 * Math.min(1, s / 16) * x.weight) }; });
+        MP.partsOf(g).forEach(function (x) { var node = v.nodeOf(x.name); if (node) p.muscles[node] = { color: mix(base, LOAD_GREEN[th], 0.15 + 0.85 * Math.min(1, s / 16) * x.weight) }; });
       });
     }
     (ex.marks || []).forEach(function (m) { var l = L2TO3[m.layer]; if (p[l]) p[l][m.part] = { color: tone("medical") }; });

@@ -2,7 +2,8 @@
    connector to turn "note on my left knee" into a part. One entry per region in shared/body_regions.js.
    Names are Z-Anatomy clear names without the side; a region ending in .l / .r adds ", left" / ", right".
      part  the 3D part the note pins to
-     at    for the outer body (one mesh, "Body"): the inner part whose centre gives the point on the body
+     at    outer regions: the inner muscle or bone the note pins to. The outer body (one MakeHuman mesh, "Body") is no
+           longer shown since the Health redesign, so an outer region resolves to that inner part.
      fit   "clear"  the region is that part (a bone, an organ, a joint, a muscle group's main muscle)
            "approx" the region spans several parts; the note goes to a representative one and the owner checks it
            "none"   nothing in the models matches (left out for licence reasons, or not a single place)
@@ -51,6 +52,7 @@
     if (NONE[base]) return { fit: "none", why: NONE[base] };
     var t = T[base]; if (!t) return { fit: "none", why: "unknown region" };
     var add = function (n) { return !n || n === "Body" || SIDED_PARTS.test(n) || !side ? n : n + ", " + side; };
+    if (t[0] === "Body" && t[2]) return { part: add(t[2]), at: null, fit: t[1], side: side, outer: true };   // the nearest inner part
     return { part: add(t[0]), at: t[2] ? add(t[2]) : null, fit: t[1], side: side };
   }
   var api = { TABLE: T, NONE: NONE, forRegion: forRegion };
