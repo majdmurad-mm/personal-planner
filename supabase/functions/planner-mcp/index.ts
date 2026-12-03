@@ -35,6 +35,7 @@ import "../_shared/fin.js"; // sets globalThis.PPFin: finance by bank and accoun
 import "../_shared/day.js"; // sets globalThis.PPDay: one day built from the planner's tables (the Day page uses the same code)
 import "../_shared/time.js"; // sets globalThis.PPTime: hours per area, free hours and the life timeline (the Time page uses the same code)
 import "../_shared/pillars.js"; // sets globalThis.PPPillars: the pillars, the area → pillar reading and the stat contract (Home uses the same code)
+import "../_shared/spirit.js"; // sets globalThis.PPSpirit: mood, life force and lifts (the Spirit page uses the same code)
 import "../_shared/people.js"; // sets globalThis.PPPeopleScore: the connection score and bands (the People page uses the same code)
 import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
@@ -2762,8 +2763,15 @@ tool("add_note", {
     noteType: z.enum(NOTE_TYPES).optional()
       .describe("what kind of note this is (default reflection). Only 'reflection' gets sentiment analysis in the app — a reference or a decision record isn't a mood."),
     timeOfDay: z.string().optional().describe("HH:MM 24h, optional"),
+    owner_asked: z.boolean().optional().describe("true ONLY when the owner asked for exactly this note in this conversation. Without it the note is stored as a journal suggestion the owner can accept on Spirit."),
   }),
   handler: async (args: any) => {
+    // The journal is the owner's (Spirit brief): without the owner's explicit ask, a note becomes a suggestion, never an entry.
+    if (args.owner_asked !== true) {
+      const sg = await db.from("journal_suggestions").insert({ user_id: OWNER, date: args.date || berlinToday(), text: args.text, title: args.title || null, status: "pending", source: "claude" }).select("id").single();
+      if (sg.error) return fail(sg.error.message);
+      return ok({ ok: true, suggestion_id: sg.data.id, stored_as: "journal suggestion", note: "Not added to the journal: the owner can accept it on Spirit, or say yes (journal_suggestion accept). Pass owner_asked: true only when they asked for this exact note." });
+    }
     const { data, error } = await safeWrite((p) => db.from("journal").insert(p).select().single(), {
       user_id: OWNER, date: args.date || todayUTC(), text: args.text,
       title: args.title || null, priority: args.priority || null,
@@ -2786,8 +2794,10 @@ tool("edit_note", {
     noteType: z.enum(NOTE_TYPES).optional(),
     date: z.string().optional().describe("YYYY-MM-DD"),
     timeOfDay: z.string().optional().describe("HH:MM 24h; pass an empty string to clear it"),
+    owner_asked: z.boolean().optional().describe("required: true only when the owner asked for this change to their journal"),
   }),
   handler: async (args: any) => {
+    if (args.owner_asked !== true) return fail("The journal is the owner's: change an entry only when they ask for it, then pass owner_asked: true.");
     const patch: Record<string, unknown> = {};
     if (args.text !== undefined) patch.text = args.text;
     if (args.title !== undefined) patch.title = args.title || null;
@@ -3153,20 +3163,45 @@ async function dayRaw(from: string, to: string) {
 }
 // A conversation summary for a date: shown on that Day page under "Conversations with Claude".
 // Its own table (day_summaries), never Notes/journal. Several per day are fine; the owner can archive one.
-async function saveDaySummary(a: { date?: string; summary: string[]; topics?: string[]; source?: string }, fallbackSource: string) {
+// One summary per day (Spirit migration 20261211010100): a new save MERGES into the day's summary. Bullets are
+// appended (no repeats), topics joined, cards merged by title (same title = the newer card replaces the older one).
+// deno-lint-ignore no-explicit-any
+async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: string[]; source?: string; cards?: any[] }, fallbackSource: string) {
   const bullets = (a.summary || []).map((x) => String(x).replace(/^[\s•*-]+/, "").trim()).filter(Boolean).slice(0, 8);
-  if (bullets.length < 3) return { error: "give 3 to 8 short bullet points" };
-  const row = { user_id: OWNER, date: a.date || berlinToday(), summary: bullets.map((b) => b.slice(0, 300)), topics: (a.topics || []).map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 8), source: a.source === "voice" || a.source === "chat" ? a.source : fallbackSource };
+  const cards = (a.cards || []).map((c) => ({ id: crypto.randomUUID(), title: String(c.title).trim().slice(0, 120), summary: String(c.summary).trim().slice(0, 900), kind: c.kind === "personal" ? "personal" : "practical",
+    pillar: c.pillar || null, project_id: c.project_id || null, source: c.source || (fallbackSource === "voice" ? "voice" : "conversation"),
+    tone: c.kind === "personal" && c.tone != null ? Math.max(-2, Math.min(2, Math.round(+c.tone))) : null, emotion: c.kind === "personal" ? c.emotion || null : null, emotion2: c.kind === "personal" ? c.emotion2 || null : null }));
+  if (bullets.length && bullets.length < 3) return { error: "give 3 to 8 short bullet points" };
+  if (!bullets.length && !cards.length) return { error: "give cards (title, summary, kind) or 3 to 8 short bullet points" };
+  const date = a.date || berlinToday(), topics = (a.topics || []).map((t) => String(t).trim().slice(0, 40)).filter(Boolean), source = a.source === "voice" || a.source === "chat" ? a.source : fallbackSource;
+  const cur = await db.from("day_summaries").select("*").eq("user_id", OWNER).eq("date", date).is("archived_at", null).maybeSingle();
+  if (cur.error) return { error: cur.error.message + (/day_summaries/.test(cur.error.message) ? " (the owner needs to run _Memory/migration_day_summaries.sql first)" : "") };
+  if (cur.data) {
+    const old = cur.data, sum = (old.summary || []).slice(), seen = sum.map((x: string) => x.toLowerCase());
+    for (const b of bullets) if (seen.indexOf(b.toLowerCase()) < 0) { sum.push(b.slice(0, 300)); seen.push(b.toLowerCase()); }
+    const merged = (old.cards || []).slice();
+    for (const c of cards) { const i = merged.findIndex((x: { title: string }) => String(x.title).toLowerCase() === c.title.toLowerCase()); if (i >= 0) merged[i] = { ...c, id: merged[i].id }; else merged.push(c); }
+    const top = Array.from(new Set([...(old.topics || []), ...topics])).slice(0, 12);
+    const u = await db.from("day_summaries").update({ summary: sum.slice(0, 24), topics: top, cards: merged, updated_at: new Date().toISOString() }).eq("id", old.id).eq("user_id", OWNER);
+    if (u.error) return { error: u.error.message };
+    return { date, bullets: bullets.length, cards: cards.length, merged: true, source: old.source };
+  }
+  const row = { user_id: OWNER, date, summary: bullets.map((b) => b.slice(0, 300)), topics: topics.slice(0, 8), source, cards };
   const r = await db.from("day_summaries").insert(row).select("id").single();
-  if (r.error) return { error: r.error.message + (/day_summaries/.test(r.error.message) ? " (the owner needs to run _Memory/migration_day_summaries.sql first)" : "") };
-  return { date: row.date, bullets: bullets.length, source: row.source };
+  if (r.error) return { error: r.error.message };
+  return { date, bullets: bullets.length, cards: cards.length, merged: false, source };
 }
+const EMOTION_ANY = z.enum(["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"]);
 tool("save_day_summary", {
   description: "Save a short summary of this conversation to a day, shown on that Day page under 'Conversations with Claude' and returned by get_day. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
   inputSchema: z.object({
     date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)"),
-    summary: z.array(z.string().min(3).max(300)).min(3).max(8).describe("3 to 8 short bullet points"),
+    summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional().describe("3 to 8 short bullet points (optional when cards are given)"),
     topics: z.array(z.string().max(40)).max(8).optional(), source: z.enum(["chat", "voice"]).optional().describe("defaults to chat"),
+    cards: z.array(z.object({ title: z.string().min(1).max(120), summary: z.string().min(3).max(900).describe("two to four sentences"), kind: z.enum(["practical", "personal"]).describe("practical: work, projects, prompting, admin (feeds Work and the other pillars). personal: how the owner felt, what was on their mind (feeds Spirit)"),
+      pillar: z.enum(["health", "money", "time", "work", "people", "spirit", "skills"]).optional(), project_id: z.string().optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
+      tone: z.number().int().min(-2).max(2).optional().describe("personal cards: how the owner seemed, -2 low … 2 very good (a guess)"), emotion: EMOTION_ANY.optional().describe("personal cards: the main emotion you read (a guess, shown dashed)"), emotion2: EMOTION_ANY.optional() })).max(16).optional()
+      .describe("small topic cards for the day; merged into the day's summary (same title replaces), never overwriting it"),
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => { const r = await saveDaySummary(a, "chat"); return r.error ? fail(r.error) : ok({ ok: true, ...r, note: "Saved to the Day page. The owner can archive it there." }); },
@@ -3972,11 +4007,12 @@ tool("get_exercise_progress", {
 });
 tool("log_checkin", {
   description: "Record how the body feels today: energy 1 (very low) to 5 (great), a short note in the user's words, and any pains. One check-in per day per author; sending again the same day updates it. Pains also mark the region on the body figure (as a 'watch' flag, unless one is already open). Returns the check-in.",
-  inputSchema: z.object({ energy: z.number().int().min(1).max(5), mood: z.number().int().min(1).max(5).optional().describe("how the owner sounded in this conversation: 1 very low, 3 even, 5 bright. Feeds the day's worked-out mood. Set it whenever they tell you how they feel or their tone is clear; leave it out when unsure."), note: z.string().max(400).optional(), pains: z.array(PAIN).max(8).optional(), date: DAY.optional().describe("defaults to today (Berlin)"), source: z.enum(["claude", "me"]).optional().describe("who wrote it; default claude") }),
+  inputSchema: z.object({ energy: z.number().int().min(1).max(5), emotion: EMOTION_ANY.optional().describe("the owner's own emotion today, in their words mapped to one of the seven (it always wins over guesses)"), emotion2: EMOTION_ANY.optional(), mood: z.number().int().min(1).max(5).optional().describe("how the owner sounded in this conversation: 1 very low, 3 even, 5 bright. Feeds the day's worked-out mood. Set it whenever they tell you how they feel or their tone is clear; leave it out when unsure."), note: z.string().max(400).optional(), pains: z.array(PAIN).max(8).optional(), date: DAY.optional().describe("defaults to today (Berlin)"), source: z.enum(["claude", "me"]).optional().describe("who wrote it; default claude") }),
   handler: async (a: any) => {
     const date = a.date || berlinToday(), source = a.source || "claude";
     const pains = (a.pains || []).map((p: any) => ({ region: String(p.region).trim().toLowerCase().replace(/[\s-]+/g, "_"), level: p.level || 1, note: p.note || "" }));
-    let r = await healthUpsert("health_checkins", { date, source }, { energy: a.energy, note: a.note ?? null, pains, mood: a.mood });
+    let r = await healthUpsert("health_checkins", { date, source }, { energy: a.energy, note: a.note ?? null, pains, mood: a.mood, emotion: a.emotion, emotion2: a.emotion2 });
+    if (r.error && (a.emotion !== undefined || a.emotion2 !== undefined) && /emotion/.test(r.error)) r = await healthUpsert("health_checkins", { date, source }, { energy: a.energy, note: a.note ?? null, pains, mood: a.mood });
     // the mood column arrives with _Memory/migration_checkin_mood.sql; until then the check-in is saved without it
     if (r.error && a.mood !== undefined && /mood/.test(r.error)) r = await healthUpsert("health_checkins", { date, source }, { energy: a.energy, note: a.note ?? null, pains });
     if (r.error) return fail(r.error);
@@ -6576,6 +6612,130 @@ tool("person_photo", {
   },
 });
 
+// ============================ SPIRIT: MOOD, LIFE FORCE, DAY CARDS, EXPERIENCES ============================
+// Spirit pillar (supabase/migrations/20261211010*). Every number comes from PPSpirit (_shared/spirit.js), the same code
+// the Spirit page uses. The journal is the owner's: suggest_journal only stores a draft, and a draft becomes a journal
+// entry only when the owner accepts it (journal_suggestion accept with owner_said_yes, or on the page).
+// deno-lint-ignore no-explicit-any
+const PPSpirit: any = (globalThis as any).PPSpirit;
+const EMOTION = z.enum(["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"]);
+const EXP_TYPE = z.enum(["travel", "concert", "event", "nice", "inspiration"]);
+async function spiritRaw(fromDays = 400) {
+  const today = berlinToday(), from = addDays(today, -fromDays);
+  const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
+  const [moods, checkins, summaries, journal, experiences, settings] = await Promise.all([
+    rows(db.from("day_moods").select("date,amplitude,emotion,emotion2,status,source,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
+    rows(db.from("health_checkins").select("*").eq("user_id", OWNER).gte("date", from)),
+    rows(db.from("day_summaries").select("date,cards,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
+    rows(db.from("journal").select("date,sentiment,note_type,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
+    rows(db.from("experiences").select("*").eq("user_id", OWNER).is("archived_at", null)),
+    rows(db.from("spirit_settings").select("*").eq("user_id", OWNER).limit(1)),
+  ]);
+  return { today, moods, checkins, summaries, journal, experiences, settings: settings[0] || null };
+}
+tool("suggest_journal", {
+  description: "Suggest a journal entry for a day. It is stored as a draft that shows on the Spirit page with [ Add to journal ] and [ Dismiss ]; it becomes a journal entry ONLY when the owner accepts it (on the page, or by saying yes, then journal_suggestion accept). Never write to the journal directly.",
+  inputSchema: z.object({ day: DAY.optional().describe("defaults to today (Berlin)"), text: z.string().min(3).max(4000), title: z.string().max(120).optional() }),
+  handler: async (a: { day?: string; text: string; title?: string }) => {
+    const r = await db.from("journal_suggestions").insert({ user_id: OWNER, date: a.day || berlinToday(), text: a.text.trim(), title: a.title?.trim() || null, status: "pending", source: "claude" }).select("id,date").single();
+    if (r.error) return fail(r.error.message);
+    return ok({ ok: true, id: r.data.id, date: r.data.date, status: "pending", note: "Shown on Spirit as a suggestion. Ask the owner; only a yes adds it to the journal." });
+  },
+});
+tool("journal_suggestion", {
+  description: "Journal suggestions: list the pending ones, accept one (only after the owner said yes in this conversation; pass owner_said_yes: true), or dismiss one. Without an id, accept and dismiss act on the newest pending suggestion.",
+  inputSchema: z.object({ action: z.enum(["list", "accept", "dismiss"]), id: z.string().optional(), owner_said_yes: z.boolean().optional().describe("required for accept: true only when the owner just said yes to adding it") }),
+  handler: async (a: { action: string; id?: string; owner_said_yes?: boolean }) => {
+    const pend = await db.from("journal_suggestions").select("*").eq("user_id", OWNER).eq("status", "pending").is("archived_at", null).order("created_at", { ascending: false }).limit(50);
+    if (pend.error) return fail(pend.error.message);
+    // deno-lint-ignore no-explicit-any
+    const list = (pend.data || []) as any[];
+    if (a.action === "list") return ok({ pending: list.map((s) => ({ id: s.id, date: s.date, title: s.title, words: String(s.text).split(/\s+/).length })) });
+    const s = a.id ? list.find((x) => x.id === a.id) : list[0];
+    if (!s) return fail(a.id ? "No pending suggestion with that id." : "There is no pending journal suggestion.");
+    const now = new Date().toISOString();
+    if (a.action === "dismiss") {
+      const u = await db.from("journal_suggestions").update({ status: "dismissed", decided_at: now }).eq("id", s.id).eq("user_id", OWNER);
+      return u.error ? fail(u.error.message) : ok({ ok: true, dismissed: s.id });
+    }
+    if (a.owner_said_yes !== true) return fail("Ask the owner first. A suggestion becomes a journal entry only after they say yes; then call accept with owner_said_yes: true.");
+    const j = await db.from("journal").insert({ user_id: OWNER, date: s.date, text: s.text, title: s.title, note_type: "reflection", source: "claude", categories: [] }).select("id").single();
+    if (j.error) return fail(j.error.message);
+    await db.from("journal_suggestions").update({ status: "accepted", decided_at: now, journal_id: j.data.id }).eq("id", s.id).eq("user_id", OWNER);
+    return ok({ ok: true, accepted: s.id, journal_id: j.data.id, date: s.date });
+  },
+});
+tool("mood", {
+  description: "Set or correct one day's mood. amplitude: -2 low, -1 somewhat low, 0 neutral, 1 good, 2 very good. emotion (one word): happy, calm, sad, angry, anxious, tired or overwhelmed, plus an optional emotion2. Use it when the owner says how a day was or corrects a guess ('that day was tired, not sad'): it is stored as confirmed and wins over guesses. Only the fields you pass change.",
+  inputSchema: z.object({ day: DAY.optional().describe("defaults to today (Berlin)"), amplitude: z.number().int().min(-2).max(2).optional(), emotion: EMOTION.optional(), emotion2: EMOTION.nullable().optional(), note: z.string().max(300).optional(), clear: z.boolean().optional().describe("true: forget the owner's setting for that day (guesses show again)") }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const date = a.day || berlinToday(), now = new Date().toISOString();
+    const cur = await db.from("day_moods").select("*").eq("user_id", OWNER).eq("date", date).is("archived_at", null).maybeSingle();
+    if (cur.error) return fail(cur.error.message);
+    if (a.clear) { if (cur.data) await db.from("day_moods").update({ archived_at: now }).eq("id", cur.data.id).eq("user_id", OWNER); return ok({ ok: true, date, cleared: !!cur.data }); }
+    const f: Record<string, unknown> = { status: "confirmed", updated_at: now };
+    for (const k of ["amplitude", "emotion", "emotion2", "note"]) if (a[k] !== undefined) f[k] = a[k];
+    if (Object.keys(f).length === 2) return fail("Pass amplitude and/or emotion.");
+    const r = cur.data ? await db.from("day_moods").update(f).eq("id", cur.data.id).eq("user_id", OWNER) : await db.from("day_moods").insert({ user_id: OWNER, date, source: "claude", ...f });
+    if (r.error) return fail(r.error.message);
+    const raw = await spiritRaw(3), m = PPSpirit.mood(PPSpirit.index(raw)[date]);
+    return ok({ ok: true, date, mood: m ? { amplitude: m.amplitude, word: m.word, emotion: m.emotion, emotion2: m.emotion2, confirmed: !m.guessed } : null });
+  },
+});
+tool("experience", {
+  description: "The experiences log that fills life force. action add: date (or date and end_date), title, type (travel, concert, event, nice = a nice thing such as an outing or a good evening, inspiration = a talk, a book, an idea), size (small, medium, big), place, people (names or ids), note; a future date or status planned marks a plan (it shows ahead and counts once it happens). edit: id plus the fields to change. archive: id (kept, never deleted). tune: half_life_days and/or boosts (travel_base, travel_per_day, travel_max, concert, event, nice, inspiration, small, medium, big). list: recent and planned.",
+  inputSchema: z.object({ action: z.enum(["add", "edit", "archive", "tune", "list"]), id: z.string().optional(), date: DAY.optional(), end_date: DAY.nullable().optional(), title: z.string().min(1).max(160).optional(), type: EXP_TYPE.optional(),
+    size: z.enum(["small", "medium", "big"]).optional(), status: z.enum(["done", "planned"]).optional(), place: z.string().max(160).nullable().optional(), people: z.array(z.string()).max(20).optional(), note: z.string().max(600).nullable().optional(),
+    half_life_days: z.number().min(3).max(180).optional(), boosts: z.record(z.number().min(0).max(100)).optional() }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const today = berlinToday(), now = new Date().toISOString();
+    if (a.action === "list") {
+      const r = await db.from("experiences").select("id,date,end_date,title,type,size,status,place").eq("user_id", OWNER).is("archived_at", null).order("date", { ascending: false }).limit(40);
+      return r.error ? fail(r.error.message) : ok({ experiences: r.data });
+    }
+    if (a.action === "tune") {
+      const cur = await db.from("spirit_settings").select("*").eq("user_id", OWNER).maybeSingle();
+      const boosts = Object.assign({}, (cur.data && cur.data.boosts) || {}, a.boosts || {});
+      const row = { user_id: OWNER, half_life_days: a.half_life_days ?? (cur.data ? cur.data.half_life_days : PPSpirit.DEFAULTS.half_life_days), boosts, updated_at: now };
+      const r = await db.from("spirit_settings").upsert(row, { onConflict: "user_id" });
+      return r.error ? fail(r.error.message) : ok({ ok: true, settings: PPSpirit.settings(row) });
+    }
+    const people: string[] = [];
+    for (const p of a.people || []) { const f = await findPerson(p); if (!f.person) return fail(f.error!); people.push(f.person.id); }
+    if (a.action === "add") {
+      if (!a.title || !a.type) return fail("Pass at least title and type.");
+      const date = a.date || today, row: Record<string, unknown> = { user_id: OWNER, date, end_date: a.end_date || null, title: a.title.trim(), type: a.type, size: a.size || (a.type === "travel" ? "big" : a.type === "inspiration" ? "small" : "medium"),
+        status: a.status || (date > today ? "planned" : "done"), place: a.place || null, people, note: a.note || null, source: "claude" };
+      const r = await db.from("experiences").insert(row).select("id").single();
+      if (r.error) return fail(r.error.message);
+      return ok({ ok: true, id: r.data.id, status: row.status, boost: Math.round(PPSpirit.boost(row, PPSpirit.settings(null))) });
+    }
+    if (!a.id) return fail("Pass the experience id (experience list shows them).");
+    if (a.action === "archive") { const r = await db.from("experiences").update({ archived_at: now }).eq("id", a.id).eq("user_id", OWNER); return r.error ? fail(r.error.message) : ok({ ok: true, archived: a.id }); }
+    const f: Record<string, unknown> = { updated_at: now };
+    for (const k of ["date", "end_date", "title", "type", "size", "status", "place", "note"]) if (a[k] !== undefined) f[k] = a[k];
+    if (a.people) f.people = people;
+    const r = await db.from("experiences").update(f).eq("id", a.id).eq("user_id", OWNER);
+    return r.error ? fail(r.error.message) : ok({ ok: true, changed: Object.keys(f).filter((k) => k !== "updated_at") });
+  },
+});
+async function spiritStatNow() { const raw = await spiritRaw(); const st = PPSpirit.stat(raw, raw.today); return { stat: PPPillars.spiritStat(st), say: PPSpirit.say(st), st }; }
+tool("get_spirit_stat", {
+  description: "The Spirit stat: mood over the past week (average amplitude as low, neutral or good, the main emotion, a short summary in words, trend) and life force today (0-100, trend, days since the last experience). 'say' is one or two gentle sentences for 'how am I doing?'. No journal text.",
+  inputSchema: z.object({}),
+  handler: async () => { const s = await spiritStatNow(); return ok({ ...s.stat, say: s.say }); },
+});
+tool("explain_life_force", {
+  description: "Why life force is where it is today, in one sentence ('Life force 62: the concert and the talk are fading; nothing new for 18 days'), plus the experiences that still count, with what each adds now, and the settings (half-life, boosts).",
+  inputSchema: z.object({ day: DAY.optional() }),
+  handler: async (a: { day?: string }) => {
+    const raw = await spiritRaw(), d = a.day || raw.today, set = PPSpirit.settings(raw.settings), lf = PPSpirit.lifeForce(raw.experiences, d, set);
+    return ok({ day: d, sentence: PPSpirit.explain(lf), value: lf ? lf.value : null, trend: PPSpirit.lifeTrend(raw.experiences, d, set), counting: lf ? lf.parts.filter((p: { now: number }) => p.now >= 0.5).slice(0, 8) : [], settings: set });
+  },
+});
+
 // ============================ PILLARS V2: THE CHARACTER ============================
 // Six pillars, one stat each (supabase/functions/_shared/pillars.js holds the contract). get_character gives all
 // six in one call; a pillar that is not built yet says "coming" and never carries an invented value.
@@ -6597,6 +6757,7 @@ const PILLAR_STATS: Record<string, () => Promise<any>> = {
     return PPPillars.moneyStat(PPFin.stat(PPFin.model(raw, berlinToday())));
   },
   get_people_stat: async () => (await peopleStatNow()).stat,
+  get_spirit_stat: async () => (await spiritStatNow()).stat,
   get_time_stat: async () => {
     const raw = await timeRaw(), T = PPTime;
     return PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free));
@@ -6628,7 +6789,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.1.0";
+const CONNECTOR_VERSION = "2.2.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -6702,7 +6863,7 @@ merged("set_done", "Tick something off, or done:false to untick. kinds: action (
   { when: { kind: "item", done: false }, tool: "uncomplete_item" },
   { when: { kind: "item" }, tool: "complete_item", consume: ["done"] },
 ]);
-merged("save_knowledge", "Keep something the owner wants kept. kinds: note, idea (ideaKind: idea|question|…), link, quote, author (Knowledge page), journal (a note on the Notes page).", ["kind"], [
+merged("save_knowledge", "Keep something the owner wants kept. kinds: note, idea (ideaKind: idea|question|…), link, quote, author (Knowledge page), journal (a note in the owner's journal: only with owner_asked true when they asked for it; otherwise it is kept as a suggestion they can accept on Spirit).", ["kind"], [
   { when: { kind: "note" }, tool: "save_note" }, { when: { kind: "idea" }, tool: "save_idea", rename: { ideaKind: "kind" } }, { when: { kind: "link" }, tool: "save_link" },
   { when: { kind: "quote" }, tool: "save_quote" }, { when: { kind: "author" }, tool: "save_author" }, { when: { kind: "journal" }, tool: "add_note" },
 ]);
@@ -6958,8 +7119,8 @@ vtool("money", "Money in a sentence or two: net worth, cash against the floor an
   const M = PPFin.model(raw, berlinToday()), eur = (v: number | null) => v == null ? "unknown" : Math.round(v).toLocaleString("en-GB") + " euros";
   return "Net worth " + eur(M.netWorth) + (M.change != null ? ", " + (M.change >= 0 ? "up " : "down ") + eur(Math.abs(M.change)) + " since last month" : "") + ". Cash " + eur(M.cash) + (M.cash == null ? "" : M.cash >= M.cashFloor ? ", above your floor of " + eur(M.cashFloor) : ", below your floor of " + eur(M.cashFloor)) + ", and debt " + eur(M.debts) + ".";
 });
-vtool("checkin", "Log how you feel today: energy and mood from 1 to 5, and an optional note.", z.object({ energy: z.number().int().min(1).max(5), mood: z.number().int().min(1).max(5), note: z.string().max(300).optional() }), async (a) => {
-  const res = vOut(await ALL_DEFS.log_checkin.handler({ energy: a.energy, note: ("Mood " + a.mood + "/5" + (a.note ? ". " + a.note.trim() : "")).slice(0, 400), source: "claude" }));
+vtool("checkin", "Log how you feel today: energy and mood from 1 to 5, an optional emotion (happy, calm, sad, angry, anxious, tired, overwhelmed) and an optional note.", z.object({ energy: z.number().int().min(1).max(5), mood: z.number().int().min(1).max(5), emotion: EMOTION_ANY.optional(), note: z.string().max(300).optional() }), async (a) => {
+  const res = vOut(await ALL_DEFS.log_checkin.handler({ energy: a.energy, mood: a.mood, emotion: a.emotion, note: ("Mood " + a.mood + "/5" + (a.note ? ". " + a.note.trim() : "")).slice(0, 400), source: "claude" }));
   return res.error ? "I couldn't log that: " + res.error : "Logged: energy " + a.energy + ", mood " + a.mood + (a.note ? ", with your note" : "") + ".";
 });
 vtool("note", "Save a quick idea or note to Knowledge.", z.object({ text: z.string().min(2).max(2000) }), async (a) => {
@@ -6988,6 +7149,21 @@ vtool("contact", "Log that you talked to someone, with an optional short note.",
   return "Logged that you talked to " + r.name + " today" + (a.note ? ", and saved your note" : "") + ".";
 });
 
+vtool("spirit", "How you are doing: your mood over the past week and your life force, in one or two gentle sentences. Use it for 'how am I doing?'. No journal text.", z.object({}), async () => (await spiritStatNow()).say);
+vtool("mood", "Set or correct a day's mood in a word: 'that day was tired, not sad', 'today was good'. emotion: happy, calm, sad, angry, anxious, tired or overwhelmed; feeling: low, neutral, good or very good.", z.object({ day: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional(), emotion: EMOTION_ANY.optional(), feeling: z.enum(["low", "somewhat low", "neutral", "good", "very good"]).optional() }), async (a) => {
+  const amp = a.feeling ? ({ low: -2, "somewhat low": -1, neutral: 0, good: 1, "very good": 2 } as Record<string, number>)[a.feeling] : undefined;
+  if (amp === undefined && !a.emotion) return "Tell me the feeling or the emotion, for example tired, or good.";
+  const res = vOut(await ALL_DEFS.mood.handler({ day: a.day, amplitude: amp, emotion: a.emotion }));
+  return res.error ? "I couldn't change it: " + res.error : "Got it: " + (a.day && a.day !== berlinToday() ? a.day : "today") + " is " + [a.feeling, a.emotion].filter(Boolean).join(" and ") + ".";
+});
+vtool("experience", "Log something you did or plan: 'went to a concert tonight, amazing', 'flying to Vietnam on 3 March for two weeks'. type: travel, concert, event, nice (an outing, a good evening, a new place) or inspiration (a talk, a book, an idea).", z.object({ title: z.string().min(2).max(160), type: EXP_TYPE, date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional(), end_date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional(), size: z.enum(["small", "medium", "big"]).optional(), place: z.string().max(160).optional() }), async (a) => {
+  const res = vOut(await ALL_DEFS.experience.handler({ action: "add", ...a }));
+  return res.error ? "I couldn't log it: " + res.error : res.status === "planned" ? "Saved " + a.title + " as a plan; it counts toward your life force once it happens." : "Logged " + a.title + ". It lifts your life force.";
+});
+vtool("journal", "Answer a pending journal suggestion: yes adds it to your journal, no dismisses it. Only call with yes when the owner just said yes.", z.object({ answer: z.enum(["yes", "no"]) }), async (a) => {
+  const res = vOut(await ALL_DEFS.journal_suggestion.handler({ action: a.answer === "yes" ? "accept" : "dismiss", owner_said_yes: a.answer === "yes" }));
+  return res.error ? res.error : a.answer === "yes" ? "Added to your journal." : "Dismissed; nothing was added.";
+});
 vtool("circle", "How your close circle is doing (the people in your inner and close bands): one or two sentences, no names, no notes. Use it for 'how's my circle doing?'.", z.object({}), async () => {
   const s = await peopleStatNow(); return s.say;
 });
@@ -7269,7 +7445,8 @@ const SERVER_INSTRUCTIONS = [
   "The planner has seven pillars, what the owner has: Health, Money, Time (hours: past, present, future, free hours; admin projects), Work, People, Spirit and Skills. Each has one stat; get_character gives them all, and Work, People, Spirit and Skills are still to come, so never state a value for them. Goals, projects, tasks, events and notes take a pillar (and second_pillars); the old area names still work (Career is Work).",
   "Work has two sides, Google and ArdForm Geo: get_work for both, get_project for one project, project to add or change one, link_to_project to link an email, document, note, task, event, transaction or invoice. Google work is titles, dates and status only: never copy internal employer documents, data or work email into the planner, and never attach amounts to Google projects (that is salary, already in Money).",
   "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
-  "The journal is the owner's. Never write a note to it unless the owner asks for that note; your own observations go to agent memory (From Claude) or a day summary.",
+  "The journal is the owner's. Never write a note to it unless the owner asks for that note (add_note with owner_asked: true); otherwise use suggest_journal, which shows on Spirit and becomes an entry only when they accept. Your own observations go to agent memory (From Claude) or a day summary.",
+  "Spirit: at the end of a day or when asked, save_day_summary with small cards: practical ones (work, projects, prompting, admin) and personal ones (how the owner felt, what was on their mind) kept apart; for personal cards add tone and emotion as your guess. mood sets or corrects a day (the owner's word always wins); log_checkin takes the owner's emotion; experience logs travel, concerts, events, nice things and inspiration (they fill life force); get_spirit_stat and explain_life_force answer how they are doing. Never read journal text aloud unless asked.",
   "The user's personal planner (one person, Europe/Berlin time).",
   "For 'what's my day', a morning check-in or any voice conversation, call get_today_overview first: one small call with times and titles. Use get_agenda, list_* or search tools only when more detail is needed.",
   "In voice mode the answer is spoken: keep it short, lead with times and titles, never read out ids, JSON or long lists, and prefer one tool call over several.",

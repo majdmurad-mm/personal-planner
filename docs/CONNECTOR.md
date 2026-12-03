@@ -387,3 +387,34 @@ note text is returned, and "Your view" is never read.
 
 The existing people tools (`create_person`, `edit_person`, `set_relationship`, `log_contact`, `set_person_situation`,
 the `list` tool with kind `people`, and the rest) are unchanged.
+
+## Spirit: mood, life force, day cards, experiences (December 2026)
+
+Connector 2.2.0, with 128 owner tools and 26 voice tools. The numbers come from `supabase/functions/_shared/spirit.js`
+(`PPSpirit`), the same code the Spirit page uses.
+
+- `save_day_summary` now takes `cards`: title, two to four sentences, kind `practical` or `personal`, optional pillar
+  and project, and source. Personal cards carry Claude's guessed `tone` (−2…+2) and `emotion`.
+  - There is one summary per day. A new save merges into it: bullets are appended, topics joined, and a card with
+    the same title replaces the older one.
+  - Bullets-only callers still work. `get_day` shows one conversation entry per day.
+- **The journal rule, in code:**
+  - `save_knowledge` with kind `journal` (`add_note`) writes to the journal only with `owner_asked: true`. Without
+    it, the note is stored as a journal suggestion.
+  - `edit_note` refuses without `owner_asked: true`.
+  - `suggest_journal(day, text, title?)` stores a draft.
+  - `journal_suggestion(action: list | accept | dismiss)`: accept needs `owner_said_yes: true`.
+  - Voice `journal` answers yes or no.
+- `mood(day, amplitude?, emotion?, emotion2?, note?, clear?)` sets or corrects a day, stored as confirmed. Voice
+  `mood` does the same: "that day was tired, not sad".
+- `log_checkin` takes `emotion` and `emotion2`; the owner's check-in always wins. The voice `checkin` now also stores
+  its mood value.
+- `experience(action: add | edit | archive | tune | list)`:
+  - `add` takes travel (with `end_date`), concert, event, nice or inspiration, plus a size, place and people. A
+    future date is a plan.
+  - `tune` sets the half-life and the boosts.
+  - Voice `experience` logs in one sentence.
+- `get_spirit_stat` gives the week's mood (word, main emotion, words, trend) and life force (value, trend, days since
+  the last experience). `say` gives "how am I doing?" in one or two sentences with no journal text; voice `spirit`
+  uses it. `get_character` now carries it.
+- `explain_life_force(day?)` gives one sentence, the experiences that still count and the settings.

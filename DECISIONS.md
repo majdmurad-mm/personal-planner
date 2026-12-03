@@ -1079,3 +1079,24 @@ an emotion or a score. Tests use made-up rows, and screenshots are blurred.
   average. The display shows both: "good · calm · life force 62". The trend follows life force.
 - **Tests:** `_Memory/tests/s1test.js`, 18 checks on made-up rows. They cover guessed vs confirmed, an empty week, a
   trip boosting the battery, a long empty stretch draining it, settings, and "fewer than five examples hidden".
+
+## Step 2: connector
+
+- **One summary per day, merged.** A save with the same card title replaces that card, so Claude can refine
+  "how the day felt" later the same day.
+  - Bullets-only callers still work, and their bullets are appended.
+  - The Day page now shows one conversation entry per day. Before, it could show one per conversation.
+  - *Other option:* keep one row per conversation and merge only when reading. Rejected, because the brief asks to
+    merge into the day's summary.
+- **The journal rule is enforced in code, not just in the instructions.**
+  - `add_note` (`save_knowledge` kind journal) without `owner_asked: true` stores a suggestion instead of an entry,
+    and still answers ok, so current callers keep working.
+  - `edit_note` refuses without it.
+  - Accepting a suggestion needs `owner_said_yes: true`, sent by voice or chat only after the owner says yes.
+  - The page's own writes are the owner's clicks.
+  - *Other option:* refuse `add_note` outright. Rejected, because it would break current callers.
+- **Voice gets 4 new tools:** `spirit` ("how am I doing?"), `mood`, `experience` and `journal`. The voice `checkin`
+  now really stores the mood (before, it only went into the note) and takes an emotion.
+- **Connector version 2.2.0.** It deploys from master only, so these tools go live at the merge.
+- **Tests:** `mcptest/spirit7.mjs`, 25 checks on made-up rows. The Work, People and Day connector tests pass, the Day
+  test updated for one summary per day.
