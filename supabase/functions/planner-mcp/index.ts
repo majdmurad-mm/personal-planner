@@ -35,6 +35,7 @@ import "../_shared/fin.js"; // sets globalThis.PPFin: finance by bank and accoun
 import "../_shared/day.js"; // sets globalThis.PPDay: one day built from the planner's tables (the Day page uses the same code)
 import "../_shared/time.js"; // sets globalThis.PPTime: hours per area, free hours and the life timeline (the Time page uses the same code)
 import "../_shared/pillars.js"; // sets globalThis.PPPillars: the pillars, the area → pillar reading and the stat contract (Home uses the same code)
+import "../_shared/people.js"; // sets globalThis.PPPeopleScore: the connection score and bands (the People page uses the same code)
 import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
 
@@ -6482,6 +6483,99 @@ tool("link_to_project", {
   },
 });
 
+// ============================ PEOPLE V2: CONNECTION, BANDS, PHOTOS ============================
+// People redesign (supabase/migrations/20261210009*). Every score comes from PPPeopleScore (_shared/people.js), the
+// same code the People page uses: score = 0.50 tie + 0.25 tone + 0.25 contact; bands inner / close / good / wider.
+// Notes are read only to count positive, neutral and strained mentions: no note text ever leaves these tools, and
+// "Your view" (person_profile_notes) is never read.
+// deno-lint-ignore no-explicit-any
+const PPPeopleScore: any = (globalThis as any).PPPeopleScore;
+const BAND_KEYS = ["inner", "close", "good", "wider"] as const;
+async function peopleRaw() {
+  const today = berlinToday();
+  const [pe, jo, si] = await Promise.all([
+    owned("people").is("archived_at", null).limit(3000),
+    db.from("journal").select("date,title,text,sentiment,linked_objects,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", addDays(today, -400)).limit(20000),
+    db.from("person_situations").select("person_id,noted_on,text,mood,archived_at,created_at").eq("user_id", OWNER).is("archived_at", null).limit(10000),
+  ]);
+  if (pe.error) throw new Error(pe.error.message);
+  return { today, people: pe.data || [], notes: jo.error ? [] : (jo.data || []), sits: si.error ? [] : (si.data || []) };
+}
+tool("explain_connection", {
+  description: "Why someone sits where they do on the People constellation, in one sentence, plus the numbers: their band (inner, close, good, wider), whether the owner pinned it, the connection score (0-100) and its three parts (tie, tone from mentions in notes and situation notes, contact). Never quotes notes.",
+  inputSchema: z.object({ person: PERSON_REF }),
+  handler: async (a: { person: string }) => {
+    const f = await findPerson(a.person); if (!f.person) return fail(f.error!);
+    const raw = await peopleRaw(), all = PPPeopleScore.all(raw.people, raw.notes, raw.sits, raw.today), r = all[f.person.id] || PPPeopleScore.compute(f.person, [], raw.today);
+    const p = f.person, band = p.band_pin || p.band || r.band;
+    return ok({ person: p.name, sentence: PPPeopleScore.explain(p, r), band: BAND_KEYS[band - 1], pinned: !!p.band_pin, score: r.score, score_alone_says: BAND_KEYS[r.band - 1],
+      parts: { tie: r.parts.tie, tone: r.parts.tone, contact: r.parts.contact }, tie_type: r.tieType, tone: r.toneWord, mentions_90_days: { positive: r.pos, neutral: r.neu, strained: r.neg },
+      days_since_contact_or_mention: r.daysSince, in_band_since: p.band_since || null });
+  },
+});
+tool("pin_band", {
+  description: "Pin someone to a band on the People constellation by voice, e.g. 'keep Sam in my inner circle'. band: inner, close, good or wider; 'unpin' lets the score decide again. A pin always wins over the score and is marked on the map. The move is kept in the band history.",
+  inputSchema: z.object({ person: PERSON_REF, band: z.enum(["inner", "close", "good", "wider", "unpin"]) }),
+  handler: async (a: { person: string; band: string }) => {
+    const f = await findPerson(a.person); if (!f.person) return fail(f.error!);
+    const p = f.person, today = berlinToday();
+    if (a.band === "unpin") {
+      const { error } = await db.from("people").update({ band_pin: null, band_pinned_at: null }).eq("id", p.id).eq("user_id", OWNER);
+      if (error) return fail(error.message);
+      return ok({ ok: true, person: p.name, pinned: false, band: p.band ? BAND_KEYS[p.band - 1] : null, note: "The score decides again; the person moves at most one band at a time." });
+    }
+    const b = BAND_KEYS.indexOf(a.band as typeof BAND_KEYS[number]) + 1;
+    const patch: Record<string, unknown> = { band_pin: b, band_pinned_at: new Date().toISOString() };
+    if (p.band !== b) { patch.band = b; patch.band_since = today; }
+    const { error } = await db.from("people").update(patch).eq("id", p.id).eq("user_id", OWNER);
+    if (error) return fail(error.message);
+    if (p.band !== b) await db.from("person_band_history").insert({ user_id: OWNER, person_id: p.id, from_band: p.band || null, to_band: b, reason: "pin", changed_on: today, score: p.connection_score ?? null });
+    return ok({ ok: true, person: p.name, pinned: true, band: a.band, moved: p.band !== b });
+  },
+});
+async function peopleStatNow() {
+  const raw = await peopleRaw(), st = PPPeopleScore.stat(raw.people, raw.notes, raw.sits, raw.today);
+  return { stat: PPPillars.peopleStat(st), say: PPPeopleScore.say(st) };
+}
+tool("get_people_stat", {
+  description: "The People stat in short: how the close circle (people in the inner and close bands) feels, positive, neutral or strained, with a trend against 30 days ago and the counts. 'say' is one or two sentences for 'how's my circle doing?': no names, no notes.",
+  inputSchema: z.object({}),
+  handler: async () => { const s = await peopleStatNow(); return ok({ ...s.stat, say: s.say }); },
+});
+const PHOTO_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+tool("person_photo", {
+  description: "Someone's photo on the People page (private storage). action get: a link to it, valid for an hour. action set: store a picture from an https image_url (JPEG, PNG or WebP, at most 300 KB; it is shown cropped to a circle; the page's own upload also resizes to 256 px). action remove: take the photo off the person (the file is kept, never deleted).",
+  inputSchema: z.object({ person: PERSON_REF, action: z.enum(["get", "set", "remove"]), image_url: z.string().url().optional().describe("for set: an https link to the picture") }),
+  handler: async (a: { person: string; action: string; image_url?: string }) => {
+    const f = await findPerson(a.person); if (!f.person) return fail(f.error!);
+    const p = f.person;
+    if (a.action === "get") {
+      if (!p.photo_path) return ok({ person: p.name, photo: null, note: "No photo yet. Add one on their People panel, or pass action set with an image_url." });
+      const s = await db.storage.from("people-photos").createSignedUrl(p.photo_path, 3600);
+      if (s.error) return fail(s.error.message);
+      return ok({ person: p.name, url: s.data.signedUrl, expires_in_seconds: 3600 });
+    }
+    if (a.action === "remove") {
+      const { error } = await db.from("people").update({ photo_path: null }).eq("id", p.id).eq("user_id", OWNER);
+      if (error) return fail(error.message);
+      return ok({ ok: true, person: p.name, photo: null, note: "Taken off the person; the file stays in storage." });
+    }
+    if (!a.image_url || !/^https:\/\//i.test(a.image_url)) return fail("Pass image_url, an https link to a JPEG, PNG or WebP picture.");
+    let res: Response; try { res = await fetch(a.image_url, { redirect: "follow" }); } catch (e) { return fail("Could not fetch the picture: " + String((e as Error).message || e)); }
+    if (!res.ok) return fail("Could not fetch the picture (HTTP " + res.status + ").");
+    const type = String(res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase(), ext = PHOTO_TYPES[type];
+    if (!ext) return fail("That link is not a JPEG, PNG or WebP picture.");
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > 307200) return fail("The picture is larger than 300 KB. Use a smaller one, or upload it on the People panel (it is resized there).");
+    const path = OWNER + "/" + p.id + "-" + Date.now() + "." + ext;
+    const up = await db.storage.from("people-photos").upload(path, buf, { contentType: type, upsert: false });
+    if (up.error) return fail(up.error.message);
+    const { error } = await db.from("people").update({ photo_path: path }).eq("id", p.id).eq("user_id", OWNER);
+    if (error) return fail(error.message);
+    return ok({ ok: true, person: p.name, photo: "saved", note: "Shown in a circle everywhere on the People page." });
+  },
+});
+
 // ============================ PILLARS V2: THE CHARACTER ============================
 // Six pillars, one stat each (supabase/functions/_shared/pillars.js holds the contract). get_character gives all
 // six in one call; a pillar that is not built yet says "coming" and never carries an invented value.
@@ -6502,6 +6596,7 @@ const PILLAR_STATS: Record<string, () => Promise<any>> = {
     const raw = await finRaw(1); if (!raw.accounts.length) return PPPillars.moneyStat({});
     return PPPillars.moneyStat(PPFin.stat(PPFin.model(raw, berlinToday())));
   },
+  get_people_stat: async () => (await peopleStatNow()).stat,
   get_time_stat: async () => {
     const raw = await timeRaw(), T = PPTime;
     return PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free));
@@ -6533,7 +6628,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.0.0";
+const CONNECTOR_VERSION = "2.1.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -6675,7 +6770,7 @@ merged("comm_status", "Communication page. views: sources (iCloud Mail and Whats
 { const left = [...FOLD].filter((t) => !MERGED_ROUTES[t]); if (left.length) throw new Error("folded but not merged: " + left.join(", ")); }
 
 // ============================ VOICE (/mcp-voice) ============================
-// A small, separate connector for Claude voice calls: 12 tools, flat parameters, answers written to be
+// A small, separate connector for Claude voice calls: a short list of tools, flat parameters, answers written to be
 // spoken (times and titles first, at most five things, no ids, no JSON). Names are matched loosely; if two
 // things fit, it asks which and changes nothing. Same database, same rules; its writes are logged as "voice".
 const VOICE_TOKEN = Deno.env.get("VOICE_MCP_TOKEN") ?? "";
@@ -6891,6 +6986,10 @@ vtool("contact", "Log that you talked to someone, with an optional short note.",
   if (res.error) return "I couldn't log it: " + res.error;
   if (a.note) { const n = vOut(await ALL_DEFS.set_person_situation.handler({ person: r.id, text: a.note.trim() })); if (n.error) return "Logged that you talked to " + r.name + " today, but the note didn't save."; }
   return "Logged that you talked to " + r.name + " today" + (a.note ? ", and saved your note" : "") + ".";
+});
+
+vtool("circle", "How your close circle is doing (the people in your inner and close bands): one or two sentences, no names, no notes. Use it for 'how's my circle doing?'.", z.object({}), async () => {
+  const s = await peopleStatNow(); return s.say;
 });
 
 const httpHandler0 = new StreamableHttpTransport().bind(mcp);
@@ -7207,7 +7306,7 @@ app.all("*", async (c) => {
     if (!row.data || !k || k !== row.data.key) return c.json({ error: "unauthorized" }, 401);
     return c.json(await refreshGoalScores());
   }
-  // The voice edition: its own token, 12 tools, spoken answers.
+  // The voice edition: its own token, a short list of tools, spoken answers.
   if (pathname.endsWith("/mcp-voice") && !pathname.includes("/.well-known/")) {
     if (tokenRole(c.req.raw) !== "voice") return c.json({ error: "unauthorized" }, 401);
     if (!OWNER) return c.json({ error: "server not configured: OWNER_USER_ID is unset" }, 500);

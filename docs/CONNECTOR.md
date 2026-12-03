@@ -365,3 +365,25 @@ Balances and transactions come only from Claude reading the banks in the browser
 `update_balance`. The monthly snapshot import (`import_finance_snapshot`, the exported finance file) is retired and
 archived in `archive/finance-snapshot-import/`; snapshots already stored are still read (`get_finance_snapshot`, the
 Money history and Spending "from the monthly snapshot"). `get_finance` view `freshness` lists what to read next.
+
+## People: connection, bands, photos (People redesign, December 2026)
+
+Connector 2.1.0. Every number comes from `supabase/functions/_shared/people.js` (`PPPeopleScore`), the same code the
+People page uses. The score is 0.50 × tie + 0.25 × tone + 0.25 × contact. The bands are Inner (66 or more), Close
+(53 or more), Good (45 or more) and Wider. Notes are read only to count positive, neutral and strained mentions; no
+note text is returned, and "Your view" is never read.
+
+- `explain_connection(person)`: one sentence on why someone sits where they do, plus the band, whether it is pinned,
+  the score, the three parts and the mention counts.
+- `pin_band(person, band)`: band is `inner`, `close`, `good`, `wider` or `unpin`. A pin always wins over the score and
+  is marked on the map. A move made by a pin is logged in `person_band_history` with reason `pin`.
+- `get_people_stat`: how the close circle (the Inner and Close bands) feels, positive, neutral or strained, with a
+  trend against 30 days ago. `say` is one or two sentences with no names. `get_character` now carries this stat.
+- `person_photo(person, action, image_url?)`:
+  - `get` returns a link that works for an hour.
+  - `set` stores an https JPEG, PNG or WebP of at most 300 KB in the private `people-photos` bucket.
+  - `remove` takes the photo off the person; the file is kept.
+- Voice (`/mcp-voice`): `circle` answers "how's my circle doing?" in one or two sentences, with no names and no notes.
+
+The existing people tools (`create_person`, `edit_person`, `set_relationship`, `log_contact`, `set_person_situation`,
+the `list` tool with kind `people`, and the rest) are unchanged.
