@@ -62,3 +62,4 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 @container hm (max-width:900px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr)}}
 @container hm (max-width:460px){.tiles{gap:8px}.tile{padding:12px;min-height:150px}.tile .v{font-size:27px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@container hm (max-width:640px){.pg .statbox{justify-items:start;text-align:left}.pg .top{align-items:flex-start}}
