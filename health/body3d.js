@@ -21,6 +21,12 @@
    bottom left (the small arrow, or a long press on the chip, opens that layer's opacity slider), and one legend line
    inside the bottom edge with the credit.
 
+   Camera: in perspective from a three-quarter angle above (30° over eye level, turned 45°), like a model on a table,
+   turning slowly around the vertical axis (one turn in 45 s). Pointing at the body, dragging, zooming, clicking or the
+   keys pause it; it resumes 5 s after the last of these. Front / Back / Left / Right (and flying to a part) hold that
+   view until Reset, which returns to the turning three-quarter view. Reduced motion: a still three-quarter view.
+   Nothing turns while the page is hidden or the viewer is off screen.
+
    Pins: each marker is drawn twice, a solid dot that the body hides when it is behind it, and a faint dot on top,
    so a pin on the far side of the body shows only faintly and never through the front. A pin without its own point
    sits on the part's surface, facing front (or back for parts behind the body's midline).
@@ -41,6 +47,7 @@
   var HIGHLIGHT = { light: 0x00793D, dark: 0x5CCB89 };          // Health green: a selected part fills with it and glows a little
   var SELECTED = { light: 0x00793D, dark: 0x5CCB89 };
   var DEFAULT_OPACITY = { outer: 1, muscles: 1, skeleton: 1, organs: 1 };
+  var TURN_MS = 45000, RESUME_MS = 5000, ELEV = 30 * Math.PI / 180, AZIM = 45 * Math.PI / 180;   // one turn in 45 s; 30° above, 45° round
   /* GLTFLoader cleans node names the way three.js PropertyBinding does: spaces → _, and . : / [ ] dropped */
   function key(n) { return String(n).replace(/\s/g, "_").replace(/[\[\]\.:\/]/g, ""); }
   // what people type → parts (matched against clear names); "left"/"right" in the text narrows to one side
@@ -136,15 +143,23 @@
     var $ = function (q) { return root.querySelector(q); }, canvas = $("canvas"), stage = $(".b3-stage"), wait = $(".b3-wait"), tip = $(".b3-tip");
     var V = { el: root, ready: false, layers: {}, parts: null, byName: {}, byNode: {}, sel: null, paint: opts.paint || {}, markers: [], dead: false };
     var T, renderer, scene, cam, controls, mats = {}, hl, markers = null, needs = true, visible = true, raf = 0, fly = null, home = null;
+    /* the slow turn: off with reduced motion; held by a chosen view; paused for 5 s after any interaction */
+    var ROT = { on: !reduced(), held: false, until: 0, hover: false, last: 0, wake: 0 };
+    function turning() { return ROT.on && !ROT.held && !ROT.hover && !fly && visible && !!home && performance.now() >= ROT.until; }
+    function pause() { ROT.until = performance.now() + RESUME_MS; clearTimeout(ROT.wake); ROT.wake = setTimeout(draw, RESUME_MS + 30); }
 
     function status(l, text) { var s = root.querySelector('.b3-lc[data-l="' + l + '"] .b3-st'); if (s) s.textContent = text ? " " + text : ""; }
     function draw() { needs = true; if (!raf && visible && !V.dead) raf = requestAnimationFrame(frame); }
     function frame() {
       raf = 0; if (!renderer || V.dead) return;
+      var now = performance.now(), dt = ROT.last ? Math.min(500, now - ROT.last) : 0; ROT.last = now;
+      if (turning() && dt) { var off = cam.position.clone().sub(controls.target); off.applyAxisAngle(new T.Vector3(0, 1, 0), dt / TURN_MS * Math.PI * 2); cam.position.copy(controls.target).add(off); needs = true; }
       if (fly) { var k = Math.min(1, (performance.now() - fly.t0) / fly.ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
         cam.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.c0, fly.c1, e); if (k >= 1) fly = null; needs = true; }
       if (controls.update() || needs || fly) { renderer.render(scene, cam); needs = false; }
-      if (fly) raf = requestAnimationFrame(frame);
+      // one frame queued at most: moving the camera fires the controls' change event, which may already have queued one
+      if (fly || turning()) { if (!raf) raf = requestAnimationFrame(frame); } else ROT.last = 0;
+      if (markers) markers.children.forEach(function (m) { if (m.userData.billboard) m.quaternion.copy(cam.quaternion); });
     }
     function size() { var w = stage.clientWidth, h = stage.clientHeight; if (!renderer || !w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
     function material(l) {
@@ -206,10 +221,12 @@
       if (reduced()) { cam.position.copy(p1); controls.target.copy(c); controls.update(); draw(); return; }
       fly = { t0: performance.now(), ms: 650, p0: cam.position.clone(), p1: p1, c0: controls.target.clone(), c1: c }; draw();
     }
+    function homeDir() { return new T.Vector3(Math.sin(AZIM) * Math.cos(ELEV), Math.sin(ELEV), Math.cos(AZIM) * Math.cos(ELEV)); }
     function view(v) {
       if (!home) return;
+      ROT.held = v !== "reset"; ROT.until = 0;
       var c = v === "reset" ? home.c.clone() : controls.target.clone(), d = v === "reset" ? home.d : cam.position.distanceTo(controls.target);
-      var dir = { front: [0, 0, 1], back: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0], reset: [0, 0, 1] }[v];
+      var dir = v === "reset" ? homeDir().toArray() : { front: [0, 0, 1], back: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0] }[v];
       var p1 = c.clone().add(new T.Vector3(dir[0], dir[1], dir[2]).multiplyScalar(d));
       if (reduced()) { cam.position.copy(p1); controls.target.copy(c); controls.update(); draw(); return; }
       fly = { t0: performance.now(), ms: 500, p0: cam.position.clone(), p1: p1, c0: controls.target.clone(), c1: c }; draw();
@@ -274,7 +291,7 @@
       return Promise.all(Object.keys(layers).map(function (l) { return setLayer(l, true); })).then(function () {
         var objs = list.map(function (p) { return V.byNode[key(p.node)]; }).filter(Boolean); if (!objs.length) return false;
         if (V.layers.outer && V.layers.outer.on && !layers.outer) { V.layers.outer.opacity = Math.min(V.layers.outer.opacity, 0.25); syncSlider("outer"); applyOpacity("outer"); }
-        select(objs[0]); flyTo(boxOf(objs), list.length > 1 ? 1.3 : 2.2); return true;
+        ROT.held = true; select(objs[0]); flyTo(boxOf(objs), list.length > 1 ? 1.3 : 2.2); return true;
       });
     }
     function syncSlider(l) { var s = root.querySelector('input[data-op="' + l + '"]'); if (s) { s.value = Math.round(V.layers[l].opacity * 100); var b = s.parentNode.querySelector(".b3-opv"); if (b) b.textContent = s.value + " %"; } }
@@ -307,7 +324,7 @@
       if (b.dataset.more) { openPop(b.dataset.more); return; }
       if (!renderer) return;
       if (b.dataset.v) view(b.dataset.v);
-      if (b.dataset.z) { var d = cam.position.clone().sub(controls.target), k = b.dataset.z === "in" ? 0.8 : 1.25, n = d.length() * k; if (n > controls.minDistance && n < controls.maxDistance) { cam.position.copy(controls.target).add(d.multiplyScalar(k)); draw(); } }
+      if (b.dataset.z) { pause(); var d = cam.position.clone().sub(controls.target), k = b.dataset.z === "in" ? 0.8 : 1.25, n = d.length() * k; if (n > controls.minDistance && n < controls.maxDistance) { cam.position.copy(controls.target).add(d.multiplyScalar(k)); draw(); } }
     });
     root.addEventListener("keydown", function (e) { if (e.key === "Escape" && e.target.closest && e.target.closest(".b3-pop")) { var l = e.target.closest(".b3-lc").dataset.l; closePops(); root.querySelector('.b3-more[data-more="' + l + '"]').focus(); } });
     root.addEventListener("input", function (e) {
@@ -325,15 +342,15 @@
       scene = new T.Scene(); cam = new T.PerspectiveCamera(30, 1, 0.01, 50);
       scene.add(new T.HemisphereLight(0xffffff, 0x444444, 2.1)); var keyLight = new T.DirectionalLight(0xffffff, 1.6); keyLight.position.set(1.5, 2.5, 3); scene.add(keyLight); var rim = new T.DirectionalLight(0xffffff, 0.7); rim.position.set(-2, 1, -2.5); scene.add(rim);
       controls = new L.OrbitControls(cam, canvas); controls.enableDamping = !reduced(); controls.dampingFactor = 0.12; controls.minDistance = 0.25; controls.maxDistance = 7; controls.enablePan = true; controls.screenSpacePanning = true; controls.keys = {};
-      controls.addEventListener("change", draw);
+      controls.addEventListener("change", draw); controls.addEventListener("start", pause);
       hl = new T.MeshStandardMaterial({ color: SELECTED[theme], emissive: HIGHLIGHT[theme], emissiveIntensity: 0.25, roughness: 0.6, side: T.DoubleSide });
       markers = new T.Group(); scene.add(markers); setMarkers(V.markers);
       var draco = new L.DRACOLoader().setDecoderPath(THREE_URL + "examples/jsm/libs/draco/gltf/");
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);
       size();
       return Promise.all(START.map(function (l) { return setLayer(l, true); })).then(function (loaded) {
-        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.62;
-        home = { c: c, d: d }; cam.position.set(c.x, c.y, c.z + d); controls.target.copy(c); controls.update();
+        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.66;
+        home = { c: c, d: d, floor: b.min.y }; cam.position.copy(c.clone().add(homeDir().multiplyScalar(d))); controls.target.copy(c); controls.update();
         wait.hidden = true; V.ready = true; draw();
         fetch(base + "parts.json").then(function (r) { return r.json(); }).then(function (j) { var m = {}; (j.parts || []).forEach(function (p) { m[key(p.node)] = p; V.byName[p.name] = p; }); V.parts = m; if (find.value) showResults(); if (opts.onParts) opts.onParts(); });
         if (opts.onReady) opts.onReady(V);
@@ -342,7 +359,9 @@
 
     /* clicking a part: a press and release without dragging; a see-through layer is skipped */
     var down = null, ray = null, ptr = null;
-    canvas.addEventListener("pointerdown", function (e) { down = { x: e.clientX, y: e.clientY, t: performance.now() }; closePops(); });
+    canvas.addEventListener("pointerdown", function (e) { down = { x: e.clientX, y: e.clientY, t: performance.now() }; closePops(); pause(); });
+    canvas.addEventListener("wheel", function () { pause(); }, { passive: true });
+    canvas.addEventListener("pointerup", function () { pause(); });
     function pick(e) {
       if (!renderer) return null;
       ray = ray || new T.Raycaster(); ptr = ptr || new T.Vector2();
@@ -359,11 +378,11 @@
     var tipT = 0;
     canvas.addEventListener("pointermove", function (e) {
       if (e.pointerType !== "mouse" || e.buttons) { tip.hidden = true; return; }
-      clearTimeout(tipT); tipT = setTimeout(function () { var mk = pickMarker(e), h = mk ? null : pick(e); if (!mk && !h) { tip.hidden = true; return; } var r = stage.getBoundingClientRect(); tip.textContent = mk ? (mk.label || "Note") : partOf(h.object).name; tip.style.left = (e.clientX - r.left) + "px"; tip.style.top = (e.clientY - r.top) + "px"; tip.hidden = false; }, 120);
+      clearTimeout(tipT); tipT = setTimeout(function () { var mk = pickMarker(e), h = mk ? null : pick(e); ROT.hover = !!(mk || h); if (ROT.hover) pause(); if (!mk && !h) { tip.hidden = true; draw(); return; } var r = stage.getBoundingClientRect(); tip.textContent = mk ? (mk.label || "Note") : partOf(h.object).name; tip.style.left = (e.clientX - r.left) + "px"; tip.style.top = (e.clientY - r.top) + "px"; tip.hidden = false; }, 120);
     });
-    canvas.addEventListener("pointerleave", function () { tip.hidden = true; });
+    canvas.addEventListener("pointerleave", function () { tip.hidden = true; if (ROT.hover) { ROT.hover = false; pause(); } });
     canvas.addEventListener("keydown", function (e) {
-      if (!renderer) return; var k = e.key, a = 0.12;
+      if (!renderer) return; var k = e.key, a = 0.12; pause();
       if (k === "ArrowLeft" || k === "ArrowRight") { var off = cam.position.clone().sub(controls.target); off.applyAxisAngle(new T.Vector3(0, 1, 0), k === "ArrowLeft" ? -a : a); cam.position.copy(controls.target).add(off); }
       else if (k === "ArrowUp" || k === "ArrowDown") { var off2 = cam.position.clone().sub(controls.target), axis = new T.Vector3().crossVectors(off2, cam.up).normalize(); off2.applyAxisAngle(axis, k === "ArrowUp" ? a : -a); cam.position.copy(controls.target).add(off2); }
       else if (k === "+" || k === "=") cam.position.copy(controls.target).add(cam.position.clone().sub(controls.target).multiplyScalar(0.85));
@@ -375,12 +394,12 @@
     /* stop drawing when nobody can see it */
     var io = window.IntersectionObserver ? new IntersectionObserver(function (en) { visible = en[0].isIntersecting && !document.hidden; if (visible) draw(); }) : null;
     if (io) io.observe(stage);
-    var onVis = function () { visible = !document.hidden; if (visible) draw(); };
+    var onVis = function () { visible = !document.hidden; ROT.last = 0; if (visible) draw(); };
     document.addEventListener("visibilitychange", onVis);
     var legendEl = root.querySelector(".b3-legend"), legendH = function () { stage.style.setProperty("--b3-lh", legendEl.offsetHeight + "px"); };
     var ro = window.ResizeObserver ? new ResizeObserver(function () { size(); legendH(); }) : null; if (ro) { ro.observe(stage); ro.observe(legendEl); }
 
-    V.select = function (node) { var o = node ? V.byNode[key(node)] : null; if (o) { select(o, true); flyTo(boxOf([o]), 2.2); } else select(null, true); };
+    V.select = function (node) { var o = node ? V.byNode[key(node)] : null; if (o) { ROT.held = true; select(o, true); flyTo(boxOf([o]), 2.2); } else select(null, true); };
     V.fly = function (nodes) { var objs = (nodes || []).map(function (n) { return V.byNode[key(n)]; }).filter(Boolean); if (objs.length) flyTo(boxOf(objs), 1.4); };
     V.goTo = function (list) { return goTo(list); };
     V.part = function (node) { return V.parts ? V.parts[key(node)] || null : null; };
@@ -400,8 +419,8 @@
       Object.keys(V.layers).forEach(function (l) { var L = V.layers[l]; if (L.mat) { L.mat.color.set(BASE_COLOR[theme][l]); applyPaint(l); } });
       hl.color.set(SELECTED[theme]); hl.emissive.set(HIGHLIGHT[theme]); draw();
     };
-    V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, markers: markers ? markers.children.filter(function (x) { return x.userData.solid; }).length : 0, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
-    V.destroy = function () { V.dead = true; cancelAnimationFrame(raf); if (io) io.disconnect(); if (ro) ro.disconnect(); document.removeEventListener("visibilitychange", onVis); if (renderer) renderer.dispose(); root.remove(); };
+    V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { rot: { on: ROT.on, held: ROT.held, hover: ROT.hover, wait: Math.max(0, Math.round(ROT.until - performance.now())), turning: turning() }, ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, markers: markers ? markers.children.filter(function (x) { return x.userData.solid; }).length : 0, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
+    V.destroy = function () { V.dead = true; clearTimeout(ROT.wake); cancelAnimationFrame(raf); if (io) io.disconnect(); if (ro) ro.disconnect(); document.removeEventListener("visibilitychange", onVis); if (renderer) renderer.dispose(); root.remove(); };
     return V;
   };
 })();

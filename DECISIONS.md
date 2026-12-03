@@ -244,3 +244,25 @@ on the filled card and the rules ask for 4.5:1. `#1C7043` carries paper-white at
 (paper on it 5.0:1). The same tokens now fill pressed chips, current tabs and primary buttons, so every filled
 green element follows one rule. *Other options:* dark icons on the bright green (what dark mode did before; the
 brief asks for paper-white), or a lighter paper (still under 4.5:1).
+
+## 2. The body turns by itself, from a three-quarter view
+
+**Camera:** perspective (30° lens), 30° above eye level and turned 45°, aimed at the middle of the body, framed a
+little wider than before so the whole figure fits while it turns. This is the start view and the [ Reset ] view.
+
+**Turn:** around the vertical axis through the body, one full turn in 45 s, measured in time rather than frames, so
+the speed is the same on a fast and a slow screen.
+
+**What pauses it:** pointing at the body (the mouse over a part or a pin), pressing, dragging, the scroll wheel, the
+canvas keys, and the + and − buttons. It resumes 5 s after the last of these, from where the view is. Moving the
+mouse over empty space next to the body does not pause it.
+
+**Held views:** [ Front ] [ Back ] [ Left ] [ Right ] fly there and hold until [ Reset ]. Flying to a part (search, a
+pin, a note in the list) also holds, so the part you asked for stays in front of you. *Other option:* resume after
+5 s there too (rejected: the part would turn away while you read its panel).
+
+**Stillness:** with reduced motion the body does not turn (a still three-quarter view). Nothing turns or draws while
+the tab is hidden or the body is scrolled out of view.
+
+**Bug found and fixed while checking:** during a turn the drawing loop could queue two frames for every frame, which
+doubled until the browser tab crashed. The loop now never queues more than one frame.
