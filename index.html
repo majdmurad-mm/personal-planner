@@ -21839,7 +21839,88 @@
   }
   function renderSkills(){ renderPillarPage("skills", skillsModel); }   // Skills is parked (3 Dec): its route lands on Planner
   var planWant = null;
-  function renderPlan(){ renderPillarPage("plan", function(){ var P = window.PPPillars; return { token:"planner", eyebrow:"Pillar", title:"Planner", intro:"The weekly planner and admin projects.", stat:P.coming("planner", P.comingLabel("planner")), coming:[], sections:[] }; }); }
+  /* Planner (Planner V2, 3 Dec): planner/planner.js draws the weekly planner and the admin projects; the week comes from
+     PPPlan (supabase/functions/_shared/planner.js, on top of PPTime), the same code as the connector. Status, moves and
+     new tasks touch one row, by id, and can be undone. Bump PLAN_VER with each release of planner/*. */
+  var PLAN_VER = "1", planLoading = null, planHandle = null;
+  function planLoadScripts(){
+    if(window.PPPlanPage && window.PPPlan && window.PPTime && window.PPWorkIcons) return Promise.resolve();
+    if(planLoading) return planLoading;
+    var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
+    planLoading = (window.PPTime ? Promise.resolve() : one("supabase/functions/_shared/time.js?v=" + TIME_VER)).then(function(){ return one("supabase/functions/_shared/planner.js?v=" + PLAN_VER); })
+      .then(function(){ return window.PPWorkIcons ? null : one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("planner/planner.js?v=" + PLAN_VER); });
+    planLoading.catch(function(){ planLoading = null; });
+    return planLoading;
+  }
+  async function planFetch(){
+    var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
+    var one = function(q){ return q.then(function(r){ return r.error ? null : (r.data || null); }, function(){ return null; }); };
+    var today = todayStr(), since = dateToLocalStr(new Date(Date.now() - 120 * 864e5));
+    var got = await Promise.all([
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,pillar,status").is("archived_at", null)),
+      rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions,pillar").is("archived_at", null)),
+      rows(sb.from("habits").select("*")), rows(sb.from("tracker_entries").select("variable_id,date,value").gte("date", since)),
+      rows(sb.from("workouts").select("id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null).gte("date", since)),
+      rows(sb.from("goals").select("id,title,category,pillar,archived_at")), rows(sb.from("projects").select("*").is("archived_at", null)),
+      one(sb.from("planner_settings").select("*").maybeSingle()), one(sb.from("health_settings").select("sessions_goal").maybeSingle()),
+      rows(sb.from("activity_log").select("row_id,after,before,undone_at,created_at").eq("table_name", "people").eq("op", "update").gte("created_at", since).limit(5000)),
+      rows(sb.from("fin_transactions").select("date,amount,kind,internal,archived_at").is("archived_at", null).gte("date", since).limit(20000))
+    ]);
+    var seen = {}, contacts = []; got[9].forEach(function(r){ if(r.undone_at || !r.after || !r.after.last_contact_at) return; if(r.before && r.before.last_contact_at === r.after.last_contact_at) return; var d = String(r.after.last_contact_at).slice(0, 10), k = r.row_id + "@" + d; if(seen[k]) return; seen[k] = 1; contacts.push({ date:d }); });
+    var upl = got[6].map(function(p){ return /^upload:/.test(p.map_icon || "") ? p.map_icon.slice(7) : null; }).filter(Boolean), iconUrls = {};
+    if(upl.length){ try { var su = await sb.storage.from("work-icons").createSignedUrls(upl, 3600); (su.data || []).forEach(function(x){ if(x.signedUrl) iconUrls[x.path] = x.signedUrl; }); } catch(e){} }
+    return { today:today, actions:got[0], events:got[1], habits:got[2], ticks:got[3], workouts:got[4], goals:got[5], projects:got[6], settings:got[7], healthSettings:got[8], contacts:contacts, tx:got[10], iconUrls:iconUrls };
+  }
+  // one card's status, by id (a repeating task: only that day's tick)
+  async function planStatus(c, st){
+    if(!c.id) return;
+    if(c.occurrence){
+      var w = await sb.from("actions").select("recurrence_done").eq("id", c.id).single(); if(w.error) throw w.error;
+      var was = w.data.recurrence_done || [], next = was.filter(function(d){ return d !== c.occurrence; }); if(st === "done") next.push(c.occurrence);
+      var r = await sb.from("actions").update({ recurrence_done:next }).eq("id", c.id); if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("That could not be saved."); }
+      pushUndo("change a task", async function(){ await sb.from("actions").update({ recurrence_done:was }).eq("id", c.id); if(planHandle) planHandle.update({ refresh:true }); });
+    } else {
+      await workSaveTask(c.id, { status:st });   // it records the undo and reloads
+      return;
+    }
+    loadAll().then(renderStats).catch(function(){});
+  }
+  // move one card to another day (or a Planner task to No date)
+  async function planMove(c, date){
+    var table = c.kind === "event" ? "events" : "actions", was = await sb.from(table).select("date").eq("id", c.id).single();
+    var r = await sb.from(table).update({ date:date || null }).eq("id", c.id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't move"); throw new Error("That could not be moved."); }
+    if(was.data) pushUndo("move " + (c.title || "a card"), async function(){ await sb.from(table).update({ date:was.data.date }).eq("id", c.id); if(planHandle) planHandle.update({ refresh:true }); });
+    loadAll().then(renderStats).catch(function(){});
+  }
+  async function planAdd(date, title, time){
+    var res = await safeInsert("actions", { title:title, date:date || null, time_of_day:time ? time + ":00" : null, parent_type:"none", parent_id:null, priority:"P3", category:"Maintenance", pillar:"planner", kind:"task", source:"me" }, state.actions);
+    if(res.error){ dbErrorToast(res.error, "Couldn't add"); throw new Error("That task could not be added."); }
+    pushUndo("add a task", async function(){ await sb.from("actions").update({ archived_at:new Date().toISOString() }).eq("id", res.data.id); if(planHandle) planHandle.update({ refresh:true }); });
+    loadAll().then(renderStats).catch(function(){});
+    return res.data;
+  }
+  async function planNewProject(title){
+    var res = await safeInsert("projects", { title:title, priority:"P2", goal_id:null, categories:["Maintenance"], pillar:"planner", status:"active", info_fields:["status","progress"] }, state.projects);
+    if(res.error){ dbErrorToast(res.error, "Couldn't create"); throw new Error("That could not be created."); }
+    pushUndo("add a project", async function(){ await sb.from("projects").update({ archived_at:new Date().toISOString() }).eq("id", res.data.id); if(planHandle) planHandle.update({ refresh:true }); });
+    loadAll().then(renderStats).catch(function(){});
+    return res.data;
+  }
+  function renderPlan(){
+    if(activeSection !== "plan") return;
+    var host = document.getElementById("planSection"), want = planWant; planWant = null;
+    planLoadScripts().then(function(){
+      if(activeSection !== "plan") return;
+      if(planHandle){ planHandle.update({ theme:currentTheme(), today:todayStr(), week:want && want.week || null, refresh:true }); return; }
+      planHandle = window.PPPlanPage.mount(host, { css:"planner/planner.css?v=" + PLAN_VER, uiBase:"shared/ui/", ver:"2", theme:currentTheme(), today:todayStr(), week:want && want.week || null, load:planFetch, toast:toast,
+        onStatus:planStatus, onMove:planMove, onAdd:planAdd, onNewProject:planNewProject, onSetIcon:workSetIcon, onUploadIcon:workUploadIcon,
+        onOpenItem:function(id){ homeOpenItem(id); }, onOpenProject:function(id){ openProjectPage(id); } });
+    }).catch(function(err){
+      if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Planner couldn’t load. Check your connection and open it again.</div>';
+      console.warn(err);
+    });
+  }
   function renderNumbers(){ renderPillarPage("numbers", numbersModel); }
   function renderSettings(){ renderPillarPage("settings", settingsModel); }
   // The Data part of the sidebar can be folded away; the choice is remembered on this device.

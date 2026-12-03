@@ -1256,3 +1256,45 @@ Branch v2, December 2026.
   - TIME_VER is now 10 and HOME_VER 12.
 - **Tests:** the Time suite (`tm6test`) now checks that Time has no Week tab and that a week link opens the Planner.
   It passes.
+
+## Step 2: the weekly planner
+
+- **Files:** the page is `planner/planner.js` and `planner/planner.css`. The week is built by
+  `supabase/functions/_shared/planner.js` (`PPPlan`), on top of `PPTime`, the same code the connector uses. The host
+  wires it up in `renderPlan`, `planFetch`, `planStatus`, `planMove` and `planAdd` in index.html. PLAN_VER is 1.
+- **The week shows everything**, so the load is real:
+  - tasks of every pillar;
+  - events, habits and workouts;
+  - one work block per work day, but only once "My week" is set. Before that, a line says so.
+  - Each card names its pillar in text, plus its project or goal, the duration (or "default"), and its kind for
+    non-tasks. The pillar colour is never the only cue.
+- **States:** done cards are filled and struck through; open cards are outlined; waiting cards are dashed. An
+  overdue card has a red corner mark.
+- **Status: one click on the mark toggles done and open.** The ⋯ menu also offers waiting.
+  - A repeating task's mark ticks only that day (`recurrence_done`).
+  - Events, habits, workouts and work blocks show "planned", "past", "repeats" or "work block" instead of a status.
+    *Why:* only tasks have a status in the data.
+  - *Other option:* cycle open → waiting → done in one button. Rejected, because one click should not land on
+    "waiting" by surprise.
+- **Moving:**
+  - Drag a task or a one-off event to another day. Planner tasks can also go to the "No date" tray.
+  - Keyboard alternative: ⋯ → "Move to" (each day of the week, next Monday, or No date). Arrow keys move inside the
+    menu, and Escape closes it.
+  - Every move is one row, by id, with an undo.
+  - Repeating items, habits, workouts and work blocks don't move.
+- **Adding:** `[ + ]` under each day takes plain language. "call the landlord 10:00", "dentist at 3pm" and
+  "pay rent 9.30" all become a Planner task with that time. A number without a time sign ("buy 2 lamps") stays in the
+  title.
+- **Overflow:** after 6 cards a day shows "+ n more", which opens in place.
+- **Overdue from earlier weeks** collects behind a "n overdue from earlier" button above the week.
+- **Counters:**
+  - work hours against the "My week" target (work blocks up to today plus work events), or "set" when there is no
+    target;
+  - training sessions against the Health goal (`sessions_goal`);
+  - social contacts (logged contacts plus People events up to today);
+  - money moved in both directions, with the ring against a typical week of the last 8;
+  - admin (Planner) tasks done of planned.
+  - A counter filters the week to its pillar; choosing it again clears the filter.
+- **Today's column** is raised and lit in purple.
+- **Fit:** seven columns plus a 150 px tray fit the width without scrolling sideways.
+- **Phone:** one day at a time (‹ › or swipe), with the counters on top in two columns.

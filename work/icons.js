@@ -53,12 +53,17 @@
     star: '<path d="M24 7l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z"/>',
     box: '<path d="M24 7l16 8v18l-16 8-16-8V15z"/><path d="M8 15l16 8 16-8M24 23v18"/>',
     pen: '<path d="M32 8l8 8-22 22-10 2 2-10z"/><path d="M28 12l8 8"/>',
+    // Planner (admin projects): a steering wheel, a house with a key, a floor plan, stacked sheets
+    wheel: '<circle cx="24" cy="24" r="17"/><circle cx="24" cy="24" r="4"/><path d="M7.5 21c5-2 11-2.5 16.5-2.5S35.5 19 40.5 21M20.5 27l-6 12.5M27.5 27l6 12.5"/>',
+    housekey: '<path d="M6 22L22 9l16 13"/><path d="M10 19v20h14"/><circle cx="33" cy="31" r="4.5"/><path d="M33 35.5V43M33 39.5h3.5M33 42h2.5"/>',
+    floorplan: '<rect x="7" y="8" width="34" height="32" rx="1"/><path d="M7 22h13M26 8v10M26 24v16M26 30h15M20 22v6"/><path d="M33 24a7 7 0 0 0-7-7" opacity=".7"/>',
+    sheets: '<path d="M14 12h20v28H14z"/><path d="M18 8h20v28"/><path d="M10 16v28h20" opacity=".7"/><path d="M18 20h12M18 26h12M18 32h8"/>',
     // the ArdForm Geo mark, a PLACEHOLDER in its spirit: a parcel grid with one parcel lifted, over contour lines.
     // Upload the real logo in the picker (it is stored in the private work-icons bucket) to replace it.
     ardform: '<path d="M6 34l18 9 18-9-18-9z"/><path d="M15 29.5l18 9M33 29.5l-18 9"/><path d="M24 16l9 4.5-9 4.5-9-4.5z"/><path d="M15 20.5v4l9 4.5 9-4.5v-4"/><path d="M24 25v4"/><path d="M6 13c6-3 10 1 18-1s12-4 18-1" opacity=".7"/><path d="M8 8c5-2 9 1 16 0s11-3 16-1" opacity=".5"/>'
   };
-  I.KEYS = ["ticket", "signal", "mapsect", "merge", "enter", "citygrid", "browser", "parcel", "layers", "briefcase", "flag", "chart", "doc", "code", "people", "globe", "gear", "star", "box", "pen", "ardform"];
-  I.NAMES = { ticket: "Ticket", signal: "Signal over a line", mapsect: "Map section", merge: "Lines merging", enter: "Arrow into a frame", citygrid: "City grid", browser: "Browser with contours", parcel: "Parcel with a pin", layers: "Stacked layers", briefcase: "Briefcase", flag: "Flag", chart: "Chart", doc: "Document", code: "Code", people: "People", globe: "Globe", gear: "Gear", star: "Star", box: "Box", pen: "Pen", ardform: "ArdForm Geo mark (placeholder)" };
+  I.KEYS = ["ticket", "signal", "mapsect", "merge", "enter", "citygrid", "browser", "parcel", "layers", "briefcase", "flag", "chart", "doc", "code", "people", "globe", "gear", "star", "box", "pen", "wheel", "housekey", "floorplan", "sheets", "ardform"];
+  I.NAMES = { wheel: "Steering wheel", housekey: "House with a key", floorplan: "Floor plan", sheets: "Stacked sheets", ticket: "Ticket", signal: "Signal over a line", mapsect: "Map section", merge: "Lines merging", enter: "Arrow into a frame", citygrid: "City grid", browser: "Browser with contours", parcel: "Parcel with a pin", layers: "Stacked layers", briefcase: "Briefcase", flag: "Flag", chart: "Chart", doc: "Document", code: "Code", people: "People", globe: "Globe", gear: "Gear", star: "Star", box: "Box", pen: "Pen", ardform: "ArdForm Geo mark (placeholder)" };
   I.icon = function (key, label) {
     var d = D[key] || D.briefcase;
     return '<svg class="wi" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"' + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true" focusable="false"') + ">" + d + "</svg>";
