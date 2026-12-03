@@ -20275,7 +20275,7 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "19", healthLoading = null;
+  var HEALTH_VER = "20", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
     var files = ["../shared/ui/ppui", "body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "strip", "bodypage", "subpages", "health"];
@@ -21689,6 +21689,7 @@
     else if(act === "project") editProject(arg);
     else if(act === "item") homeOpenItem(arg);
     else if(act === "click"){ var el = document.getElementById(arg); if(el) el.click(); }
+    else if(act === "healththeme"){ var nx = HEALTH_THEMES[(HEALTH_THEMES.indexOf(healthTheme()) + 1) % 3]; try { window.localStorage.setItem("pp_health_theme", nx); } catch(e){} renderSettings(); }
   }
   var fmtShort = function(d){ return d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" }) : ""; };
   function notesOfType(types, limit){
@@ -21735,11 +21736,15 @@
         { title:"Time", note:"Hours counted from tasks, events, habits and workouts.", items:[{ title:"Hours per area and per week", sub:"Time › Past", act:"go", arg:"time/past" }, { title:"One day, with every number of that day", sub:"Day and trends", act:"go", arg:"day" }] }
       ] };
   }
+  // The Health pages keep their own Auto / Light / Dark choice (it moved here from the Health header in the redesign)
+  var HEALTH_THEMES = ["auto", "light", "dark"];
+  function healthTheme(){ var t = safeGet(window.localStorage, "pp_health_theme") || "auto"; return HEALTH_THEMES.indexOf(t) >= 0 ? t : "auto"; }
+  function healthThemeLabel(){ return { auto:"Auto", light:"Light", dark:"Dark" }[healthTheme()]; }
   function settingsModel(){
     var mail = (document.getElementById("userEmailLabel") || {}).textContent || "";
     return { eyebrow:"Settings", title:"Settings", intro:"How the planner looks and what it assumes about your days.",
       sections:[
-        { title:"Appearance", items:[{ title:"Switch between light and dark", sub:"Now: " + currentTheme(), act:"click", arg:"themeToggleBtn" }] },
+        { title:"Appearance", items:[{ title:"Switch between light and dark", sub:"Now: " + currentTheme(), act:"click", arg:"themeToggleBtn" }, { title:"Health pages: Auto, Light or Dark", sub:"Now: " + healthThemeLabel() + " · click to change (Auto follows the planner)", act:"healththeme" }] },
         { title:"My days", note:"What free hours and money warnings are computed from.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › Set my hours", act:"go", arg:"time/past" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
         { title:"My data", items:[{ title:"Export everything", sub:"A file with all your planner data", act:"click", arg:"exportDataBtn" }, { title:"Trash", sub:"Archived items; nothing is deleted", act:"click", arg:"openTrashBtn" }] },
         { title:"Account", items:[{ title:"Signed in", sub:mail.trim() || "—" }, { title:"Sign out", act:"click", arg:"signOutBtn" }] }

@@ -175,3 +175,22 @@ the data, not decoration; one green could not tell the four sleep stages apart. 
 
 **Fix found while checking:** the weight tile now sorts the readings itself before taking the latest (it relied on
 the database's order).
+
+## Step 6: clean-up
+
+**Auto / Light / Dark moved to Settings,** as a row under Appearance: "Health pages: Auto, Light or Dark", showing
+the current choice; each click moves to the next (Auto → Light → Dark). It keeps the same stored preference
+(`pp_health_theme` in this browser), so nothing resets. *Why a cycling row:* the Settings page is built from list rows;
+a three-button switch would need a new kind of row in the shared page component for one setting. *Other option:*
+dropping the Health-only choice and following the planner's own light/dark switch (Auto already does that).
+
+**Refresh** is the small icon at the end of the stat strip (on the Body page and every sub-page).
+
+**Footer.** The Body page footer keeps the wellness disclaimer and credits the body to Z-Anatomy only ("Body:
+Z-Anatomy, after BodyParts3D, CC BY-SA 4.0"); the line "Body figure: original artwork for this planner" is gone. The
+older detail views (for example the daily log) keep their credit for the small 2D muscle drawings they still use
+(body-muscles by Ivan Vulović, Apache-2.0), because those drawings are still on those pages.
+
+**Shared with other pages:** only `index.html`'s Settings model (the new row) and the router lines that recognise and
+clear `#/health/…`. The sidebar and every other page look exactly as before; the new fonts are loaded into the
+document head only when Health opens, and the tokens and components only work inside `.ppui`.
