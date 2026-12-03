@@ -58,3 +58,18 @@ Before the run: a dry run of the pillar migrations (twice) and rollbacks (twice)
 five tables were copied into the private backup schema by 3000 in the same transaction. Row counts and the old
 area text were the same before and after. In the same transaction, owner-approved corrections moved single
 Growth rows to the pillar they belong to; those are data and are not in the repo.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261205004000_work_backup | 2026-12-03 | Supabase SQL editor, one transaction together with 4100–4600 |
+| 20261205004100_work_pillar | 2026-12-03 | same transaction |
+| 20261205004200_project_fields | 2026-12-03 | same transaction |
+| 20261205004300_links | 2026-12-03 | same transaction |
+| 20261205004400_invoices | 2026-12-03 | same transaction |
+| 20261205004500_milestone_project | 2026-12-03 | same transaction |
+| 20261205004600_project_stats | 2026-12-03 | same transaction |
+
+Before the run: a dry run of the Work migrations (twice), the project status trigger, the links uniqueness, the
+"no money on Google projects" rule and all rollbacks (twice) in a rolled-back transaction; the touched tables were
+copied into the private backup schema by 4000. Row counts and the old area text were the same before and after.
+Sides, statuses and invoices are data, entered separately; they are not in the repo.
