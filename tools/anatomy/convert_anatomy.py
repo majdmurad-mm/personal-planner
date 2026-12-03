@@ -40,18 +40,21 @@ BUDGET = {
 }
 # Smallest part keeps at least this many triangles, so small bones and muscles stay recognisable.
 MIN_TRIS_PER_PART = 120
-# Z-Anatomy groups parts in collections; these patterns pick the layer for each collection (case-insensitive,
-# first match wins). Collections that match none are left out and listed in the report.
+# Z-Anatomy keeps its atlas in numbered top-level collections ("1: Skeletal system" ...). The "Bonus collection",
+# "9: Regions of human body" (surface regions) and "2: Muscular insertions" (attachment marks) are not exported.
 LAYER_RULES = [
-    ("skeleton", r"skelet|bone|osteolog|joint|ligament|cartilag|articul|teeth|tooth"),
-    ("muscles", r"muscle|myolog|tendon|fascia"),
-    ("organs", r"organ|splanchn|viscer|digest|respirat|urinar|genital|heart|cardio|vascul|arter|vein|lymph|nerv|neuro|brain|endocrin|sense|eye"),
+    ("skeleton", r"^(1: skeletal system|3: joints)$"),
+    ("muscles", r"^4: muscular system$"),
+    ("organs", r"^(5: cardiovascular system|6: lymphoid organs|7: nervous system & sense organs|8: visceral systems)$"),
 ]
-# Sources with a non-commercial licence (named in the Z-Anatomy README attributions). Their parts are left out so
-# the whole set stays CC BY-SA. Matched against collection names, object names and custom properties.
-EXCLUDE_SOURCES = [r"inner\s*ear", r"cowley", r"\bkidney\b.*(cowley|lissie)"]
+# Z-Anatomy also bundles an inner ear model (CC BY-NC-SA 4.0) and a kidney model (CC BY-NC 4.0). The file does not
+# record which mesh came from which source, so every inner-ear structure and the kidneys are left out, which keeps
+# the whole set CC BY-SA. Matched against object names.
+EXCLUDE_SOURCES = [r"^(cochlea|vestibule|kidney|renal pelvis)\.(l|r)$", r"^cochlear nerve$", r"semicircular canal"]
 # Labels and helper objects that are not anatomy
-SKIP_OBJECTS = r"(^text|label|\.label|_label|camera|light|lamp|empty|annotation|cheat|cutting|plane$)"
+SKIP_OBJECTS = r"(\.[gji]$|^text|label|camera|light|lamp|annotation|cheat|cutting|plane$)"   # .g/.j/.i are Z-Anatomy group labels
+# Covering sheets in the muscle collection (fascia, retinacula, subcutaneous layers) hide the muscles: not exported.
+MUSCLE_SKIP = r"fascia|retinacul|\btela\b|subcutan|panniculus"
 SIDE_PATTERNS = [(r"(\.l$|\.l\.|_l$|\bleft\b|\(l\)|sinister|sin\.?$)", "left"), (r"(\.r$|\.r\.|_r$|\bright\b|\(r\)|dexter|dext\.?$)", "right")]
 
 
@@ -59,7 +62,7 @@ def args():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser()
     p.add_argument("--zanatomy", required=True)
-    p.add_argument("--makehuman", required=True)
+    p.add_argument("--makehuman", default=None, help="optional: without it, outer.glb is not written")
     p.add_argument("--out", required=True)
     p.add_argument("--draco-level", type=int, default=7)
     return p.parse_args(a)
@@ -103,12 +106,13 @@ def tris(obj):
 
 
 def excluded(obj, collection_names):
-    hay = " ".join([obj.name] + collection_names + [str(v) for k, v in obj.items() if isinstance(v, str)])
-    return any(re.search(p, hay, re.I) for p in EXCLUDE_SOURCES)
+    return any(re.search(p, obj.name, re.I) for p in EXCLUDE_SOURCES)
 
 
 def realise(obj):
     """Apply modifiers and transforms so the exported mesh is what Z-Anatomy shows."""
+    if obj.data.users > 1:
+        obj.data = obj.data.copy()                         # mirrored parts can share one mesh
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
@@ -141,7 +145,8 @@ def decimate_to(objs, target):
 
 
 def export_layer(objs, path, level):
-    bpy.ops.object.select_all(action="DESELECT")
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
     for o in objs:
         o.select_set(True)
     bpy.ops.export_scene.gltf(
@@ -169,26 +174,60 @@ def convert_zanatomy(folder, out, level, report, parts):
         raise SystemExit("No .blend file found under " + folder)
     bpy.ops.wm.open_mainfile(filepath=blends[0])
     report["zanatomy_file"] = os.path.basename(blends[0])
-    by_layer, skipped_cols, left_out = {"skeleton": [], "muscles": [], "organs": []}, set(), 0
-    for o in list(bpy.data.objects):
-        if o.type != "MESH" or re.search(SKIP_OBJECTS, o.name, re.I):
-            continue
-        cols = [c.name for c in o.users_collection]
-        parent_cols = [c.name for c in bpy.data.collections if any(o.name in cc.objects for cc in [c])]
-        names = cols + parent_cols
-        if excluded(o, names):
-            left_out += 1
-            continue
-        layer = layer_of(names) or layer_of([c.name for c in bpy.data.collections if any(child in c.children_recursive for child in o.users_collection)])
+    by_layer, skipped_cols, left_out, seen = {"skeleton": [], "muscles": [], "organs": []}, set(), 0, set()
+    for top in list(bpy.context.scene.collection.children):
+        layer = layer_of([top.name])
         if not layer:
-            skipped_cols.update(cols)
+            skipped_cols.add(top.name)
             continue
-        by_layer[layer].append(o)
+        for o in top.all_objects:
+            if o.type != "MESH" or o.name in seen or re.search(SKIP_OBJECTS, o.name, re.I):
+                continue
+            seen.add(o.name)
+            o.data.calc_loop_triangles()
+            if not o.data.loop_triangles:
+                continue
+            if excluded(o, [top.name]):
+                left_out += 1
+                continue
+            if layer == "muscles" and re.search(MUSCLE_SKIP, o.name, re.I):
+                report["muscle_sheets_left_out"] = report.get("muscle_sheets_left_out", 0) + 1
+                continue
+            by_layer[layer].append(o)
     report["left_out_noncommercial_parts"] = left_out
-    report["collections_without_layer"] = sorted(skipped_cols)[:80]
+    report["collections_not_exported"] = sorted(skipped_cols)
+    # every chosen part goes into one visible collection per layer, so it can be selected and exported
+    for lc in bpy.context.view_layer.layer_collection.children:
+        lc.exclude = True
+    for layer, objs in by_layer.items():
+        col = bpy.data.collections.new("WEB_" + layer)
+        bpy.context.scene.collection.children.link(col)
+        for o in objs:
+            col.objects.link(o)
+            o.hide_viewport = False
+            o.hide_render = False
+        bpy.context.view_layer.update()
+        for o in objs:
+            o.hide_set(False)
     for layer, objs in by_layer.items():
         for o in objs:
             realise(o)
+        if layer == "skeleton":
+            pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+            report["skeleton_bounds"] = [[min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)], [max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)]]
+        elif report.get("skeleton_bounds"):
+            # a part whose box is not inside the body (with a margin), or bigger than the body, is broken: leave it out
+            lo, hi = Vector(report["skeleton_bounds"][0]), Vector(report["skeleton_bounds"][1]); h = hi.z - lo.z; m = 0.12 * h
+            keep, dropped = [], report.setdefault("dropped_outside_body", [])
+            for o in objs:
+                p = [o.matrix_world @ Vector(c) for c in o.bound_box]
+                a = Vector((min(v.x for v in p), min(v.y for v in p), min(v.z for v in p))); b = Vector((max(v.x for v in p), max(v.y for v in p), max(v.z for v in p)))
+                inside = a.x > lo.x - m and a.y > lo.y - m and a.z > lo.z - m and b.x < hi.x + m and b.y < hi.y + m and b.z < hi.z + m
+                if inside and max(b - a) < 1.1 * h:
+                    keep.append(o)
+                else:
+                    dropped.append(layer + ": " + o.name)
+            objs[:] = keep
         before = sum(tris(o) for o in objs)
         after = decimate_to(objs, BUDGET[layer]["tris"])
         size = export_layer(objs, os.path.join(out, layer + ".glb"), level)
@@ -211,6 +250,22 @@ def convert_makehuman(path, out, level, report, parts):
         realise(o)
     body = objs[0] if len(objs) == 1 else max(objs, key=tris)
     body.name = "Body"
+    sb = report.get("skeleton_bounds")
+    if sb:                                                  # fit the outer body around the skeleton
+        pts = [body.matrix_world @ Vector(c) for c in body.bound_box]
+        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        k = (sb[1][2] - sb[0][2]) / max(hi.z - lo.z, 1e-6) * 1.02   # skin sits a little outside the bones
+        body.scale = (k, k, k)
+        bpy.context.view_layer.update()
+        pts = [body.matrix_world @ Vector(c) for c in body.bound_box]
+        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        body.location += Vector(((sb[0][0] + sb[1][0]) / 2 - (lo.x + hi.x) / 2, (sb[0][1] + sb[1][1]) / 2 - (lo.y + hi.y) / 2, sb[0][2] - (sb[1][2] - sb[0][2]) * 0.01 - lo.z))
+        bpy.context.view_layer.update()
+        bpy.ops.object.select_all(action="DESELECT"); body.select_set(True); bpy.context.view_layer.objects.active = body
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        report["outer_fit_scale"] = round(k, 4)
     before = tris(body)
     after = decimate_to([body], BUDGET["outer"]["tris"])
     size = export_layer([body], os.path.join(out, "outer.glb"), level)
@@ -222,8 +277,9 @@ def main():
     a = args()
     os.makedirs(a.out, exist_ok=True)
     report, parts = {"layers": {}, "budget": BUDGET}, []
-    convert_makehuman(a.makehuman, a.out, a.draco_level, report, parts)
     convert_zanatomy(a.zanatomy, a.out, a.draco_level, report, parts)
+    if a.makehuman:
+        convert_makehuman(a.makehuman, a.out, a.draco_level, report, parts)
     with open(os.path.join(a.out, "parts.json"), "w", encoding="utf-8") as f:
         json.dump({"licence": "CC BY-SA 4.0 (Z-Anatomy, after BodyParts3D CC BY-SA 2.1 JP); outer body CC0 (MakeHuman)", "parts": parts}, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(a.out, "report.json"), "w", encoding="utf-8") as f:
