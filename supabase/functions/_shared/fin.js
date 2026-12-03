@@ -35,12 +35,16 @@
   /* everything the page and get_finance show: accounts with their latest reading, banks, net worth, cash, loans */
   F.model = function (raw, today) {
     raw = raw || {}; today = day(today);
+    // loan terms live in fin_loans (V2); they win over the older keys in details
+    var LT = {}; (raw.loans || []).forEach(function (l) { LT[l.account_id] = l; });
     var prevEnd = (function () { var d = new Date(today.slice(0, 7) + "-01T12:00:00Z"); d.setUTCDate(0); return d.toISOString().slice(0, 10); })();
     var byAcc = {}; (raw.balances || []).forEach(function (b) { (byAcc[b.account_id] = byAcc[b.account_id] || []).push(b); });
     var accounts = (raw.accounts || []).filter(function (a) { return !a.archived_at; }).map(function (a) {
       var hist = (byAcc[a.id] || []).slice().sort(function (x, y) { return day(x.as_of) < day(y.as_of) ? -1 : 1; });
       var last = hist[hist.length - 1] || null, prev = null; hist.forEach(function (h) { if (day(h.as_of) <= prevEnd) prev = h; });
-      var det = Object.assign({}, a.details || {}, (last && last.details) || {}), debt = F.isDebt(a, det), share = num(a.my_share) == null ? 1 : +a.my_share;
+      var det = Object.assign({}, a.details || {}, (last && last.details) || {}), lt = LT[a.id];
+      if (lt) { if (num(lt.rate_pct) != null) det.rate = +lt.rate_pct; if (num(lt.monthly_payment) != null) det.monthlyPayment = +lt.monthly_payment; if (num(lt.original_amount) != null) det.original = +lt.original_amount; if (lt.end_date) det.endDate = day(lt.end_date); if (lt.lender) det.lender = lt.lender; }
+      var debt = F.isDebt(a, det), share = num(a.my_share) == null ? 1 : +a.my_share;
       // a debt is what is owed, whichever sign the bank or an import used
       var owed = function (v) { v = num(v); return v == null ? null : debt ? Math.abs(v) : v; };
       var bal = last ? owed(last.balance) : null, sign = debt ? -1 : 1, age = last ? diff(day(last.as_of), today) : null;
@@ -50,7 +54,8 @@
         history: hist.map(function (h) { return { d: day(h.as_of), v: owed(h.balance) }; }).filter(function (h) { return h.v != null; }) };
       if (debt && a.type !== "credit_card") {
         var p = F.payoff(bal, det.rate, det.monthlyPayment), orig = num(det.original) != null ? +det.original : (o.history.length > 1 ? Math.max.apply(null, o.history.map(function (h) { return h.v; })) : null);
-        o.loan = { rate: num(det.rate), payment: num(det.monthlyPayment), monthsLeft: num(det.monthsLeft) != null ? +det.monthsLeft : p.months, futureInterest: num(det.futureInterest) != null ? +det.futureInterest : p.interest, original: orig, progress: orig && bal != null ? Math.max(0, Math.min(1, 1 - bal / orig)) : null };
+        o.loan = { rate: num(det.rate), payment: num(det.monthlyPayment), monthsLeft: num(det.monthsLeft) != null ? +det.monthsLeft : p.months, futureInterest: num(det.futureInterest) != null ? +det.futureInterest : p.interest, original: orig, progress: orig && bal != null ? Math.max(0, Math.min(1, 1 - bal / orig)) : null, lender: det.lender || null };
+        o.loan.payoffDate = o.loan.monthsLeft != null ? F.addMonths(today, o.loan.monthsLeft) : (det.endDate || null);
       }
       return o;
     });
@@ -121,6 +126,84 @@
       if (!cat) toCheck.push(t);
     });
     return { months: Object.keys(months).sort().map(function (k) { return months[k]; }), toCheck: toCheck, internal: internal };
+  };
+  /* ---------- V2: kinds, imports, spending, subscriptions, early payoff, the stat ---------- */
+  F.addMonths = function (d, n) { var x = new Date(day(d) + "T12:00:00Z"), dd = x.getUTCDate(); x.setUTCDate(1); x.setUTCMonth(x.getUTCMonth() + n); var last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); x.setUTCDate(Math.min(dd, last)); return x.toISOString().slice(0, 10); };
+  var monthsBetween = function (a, b) { var out = [], y = +a.slice(0, 4), m = +a.slice(5, 7); while (true) { var k = y + "-" + (m < 10 ? "0" : "") + m; if (k > b) break; out.push(k); m++; if (m > 12) { m = 1; y++; } } return out; };
+  F.monthsBetween = monthsBetween;
+  /* name -> category row (case-insensitive) */
+  F.catIndex = function (cats) { var o = {}; (cats || []).forEach(function (c) { if (!c.archived_at && c.name) o[String(c.name).toLowerCase()] = c; }); return o; };
+  /* what a transaction is: income, spending, internal, investment or loan_payment */
+  F.kindOf = function (t, catIdx) {
+    if (t.internal) return "internal";
+    var c = t.category && catIdx ? catIdx[String(t.category).toLowerCase()] : null, g = c ? c.category_group : null;
+    if (g === "internal") return "internal"; if (g === "investment") return "investment"; if (g === "loan") return "loan_payment"; if (g === "income") return "income";
+    return num(t.amount) != null && +t.amount > 0 ? "income" : "spending";
+  };
+  /* what one push of transactions covered, and the months it did not: months inside its range with no rows, and
+     months between the account's previous import and this one. "No guessing": these are reported, never filled. */
+  F.coverage = function (dates, prevTo) {
+    var ds = (dates || []).map(day).filter(Boolean).sort(); if (!ds.length) return { from: null, to: null, months: [], missing: [] };
+    var from = ds[0], to = ds[ds.length - 1], have = {}; ds.forEach(function (d) { have[d.slice(0, 7)] = 1; });
+    var span = monthsBetween(from.slice(0, 7), to.slice(0, 7)), missing = span.filter(function (m) { return !have[m]; });
+    if (prevTo && day(prevTo) < from) { var gap = monthsBetween(day(prevTo).slice(0, 7), from.slice(0, 7)).slice(1, -1); missing = gap.concat(missing); }
+    return { from: from, to: to, months: Object.keys(have).sort(), missing: missing.filter(function (m, i, l) { return l.indexOf(m) === i; }) };
+  };
+  /* accounts at a bank that a balances push did not include */
+  F.missingAccounts = function (accounts, bank, seenIds) { var s = {}; (seenIds || []).forEach(function (id) { s[id] = 1; }); return (accounts || []).filter(function (a) { return !a.archived_at && a.bank === bank && !s[a.id]; }).map(function (a) { return a.name; }); };
+  /* Spending by month. Internal moves (between my accounts, to and from the shared one) and money put into savings
+     are neither income nor spending. On a shared account my share of each transaction counts, or all of it when the
+     category is marked fully mine. Groups come from fin_categories: fixed, flexible, income. */
+  F.spending = function (txs, accounts, cats, rules) {
+    var acc = {}; (accounts || []).forEach(function (a) { acc[a.id] = a; });
+    var idx = F.catIndex(cats), internal = F.internalIds(txs), months = {}, toCheck = [];
+    (txs || []).forEach(function (t) {
+      if (t.archived_at || num(t.amount) == null) return;
+      var cat = t.category || F.categorize(t, rules), tt = { internal: t.internal || internal[t.id], category: cat, amount: t.amount };
+      var kind = t.kind && t.kind !== "spending" && t.kind !== "income" ? t.kind : F.kindOf(tt, idx), m = day(t.date).slice(0, 7);
+      var M = months[m] = months[m] || { month: m, income: 0, spend: 0, fixed: 0, flexible: 0, categories: {}, internal: 0, invested: 0, loans: 0, count: 0 };
+      M.count++;
+      if (kind === "internal") { M.internal = r2(M.internal + Math.abs(+t.amount)); return; }
+      var a = acc[t.account_id] || {}, share = num(a.my_share) == null ? 1 : +a.my_share, c = cat ? idx[String(cat).toLowerCase()] : null;
+      var f = (share < 1 && !(c && c.fully_mine)) ? share : 1, v = r2(+t.amount * f);
+      if (kind === "investment") { M.invested = r2(M.invested - v); return; }
+      if (kind === "income") { M.income = r2(M.income + v); if (!cat) toCheck.push(t); return; }
+      var out = -v, grp = kind === "loan_payment" ? "fixed" : c && c.category_group === "fixed" ? "fixed" : "flexible", k = cat || "To check";
+      if (kind === "loan_payment") M.loans = r2(M.loans + out);
+      M.spend = r2(M.spend + out); M[grp] = r2(M[grp] + out);
+      var C = M.categories[k] = M.categories[k] || { name: k, amount: 0, group: grp }; C.amount = r2(C.amount + out);
+      if (!cat) toCheck.push(t);
+    });
+    var list = Object.keys(months).sort().map(function (k) { var M = months[k]; M.net = r2(M.income - M.spend); return M; });
+    var avg = function (key) { var full = list.slice(0, -1); if (!full.length) return null; return r2(full.reduce(function (s, M) { return s + M[key]; }, 0) / full.length); };
+    var catAvg = {}; list.slice(0, -1).forEach(function (M) { Object.keys(M.categories).forEach(function (k) { catAvg[k] = (catAvg[k] || 0) + M.categories[k].amount; }); });
+    var n = Math.max(1, list.length - 1); Object.keys(catAvg).forEach(function (k) { catAvg[k] = r2(catAvg[k] / n); });
+    return { months: list, toCheck: toCheck, internal: internal, average: { income: avg("income"), spend: avg("spend"), fixed: avg("fixed"), flexible: avg("flexible"), categories: catAvg } };
+  };
+  /* recurring charges: the same counterparty charged in at least 2 of the last 4 months at a similar amount */
+  F.subscriptions = function (txs, today) {
+    var since = F.addMonths(day(today), -4), by = {};
+    (txs || []).forEach(function (t) { if (t.archived_at || num(t.amount) == null || +t.amount >= 0 || day(t.date) < since || t.internal) return; var k = norm(t.counterparty); if (!k) return; (by[k] = by[k] || []).push(t); });
+    return Object.keys(by).map(function (k) {
+      var l = by[k].slice().sort(function (a, b) { return day(a.date) < day(b.date) ? 1 : -1; }), months = {}; l.forEach(function (t) { months[day(t.date).slice(0, 7)] = 1; });
+      var last = -l[0].amount, similar = l.filter(function (t) { return Math.abs(-t.amount - last) <= Math.max(1, last * 0.15); }).length;
+      return Object.keys(months).length >= 2 && similar >= 2 ? { name: l[0].counterparty, monthly: r2(last), lastCharge: day(l[0].date), charges: l.length, category: l[0].category || null } : null;
+    }).filter(Boolean).sort(function (a, b) { return b.monthly - a.monthly; });
+  };
+  /* early payoff estimate: the balance left on a chosen date if the plan runs as now, and the interest that paying it
+     off then would save. An estimate: the bank's payoff quote is the real number. */
+  F.earlyPayoff = function (balance, ratePct, payment, today, date) {
+    var B = num(balance), P = num(payment), r = num(ratePct); today = day(today); date = day(date);
+    if (B == null || !P || r == null || !date || date <= today) return null;
+    var i = r / 100 / 12, months = monthsBetween(today.slice(0, 7), date.slice(0, 7)).length - 1, paidInterest = 0;
+    for (var k = 0; k < months && B > 0; k++) { var it = B * i; paidInterest += it; B = Math.max(0, B + it - P); }
+    var full = F.payoff(balance, ratePct, payment);
+    return { date: date, months: months, balance: r2(B), interestUntilThen: r2(paidInterest), interestSaved: full.interest == null ? null : r2(Math.max(0, full.interest - paidInterest)), estimate: true };
+  };
+  /* the Money stat (the Character page will read this later) */
+  F.stat = function (M) {
+    return { netWorth: M.netWorth, changeSinceLastMonth: M.change, cash: M.cash, cashFloor: M.cashFloor, cashAboveFloor: M.cash == null ? null : r2(M.cash - M.cashFloor), debt: M.debts, loanDebt: M.loanDebt,
+      lastUpdated: M.accounts.reduce(function (m, a) { return a.asOf && (!m || a.asOf > m) ? a.asOf : m; }, null) };
   };
   F.similar = function (t, txs) { var c = norm(t.counterparty); return c ? (txs || []).filter(function (x) { return x.id !== t.id && !x.archived_at && norm(x.counterparty) === c; }) : []; };
   /* a short form for Claude: names and amounts, no ids, no account numbers */

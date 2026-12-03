@@ -939,6 +939,46 @@ function finFind(accounts: any[], bank: string | undefined, ref: string): any {
   const pool = bank ? accounts.filter((a) => a.bank === bank) : accounts, r = String(ref || "").trim(), slug = PPFin.slug(r), l4 = /^[0-9A-Za-z]{4}$/.test(r) ? r.toUpperCase() : null;
   return pool.find((a) => a.id === r || a.key === r || a.key === slug) || pool.find((a) => String(a.name).toLowerCase() === r.toLowerCase()) || pool.find((a) => (a.aliases || []).some((x: string) => PPFin.norm(x) === PPFin.norm(r))) || (l4 && pool.find((a) => a.iban_last4 === l4)) || pool.find((a) => PPFin.norm(a.name).includes(PPFin.norm(r)) && PPFin.norm(r).length >= 4) || null;
 }
+// ---- V2: every time data comes in is one fin_imports row (what it added, skipped, sent to "To check", what it
+// covered and what was missing). If the table is not there yet, the import still works, just without the log.
+async function finImport(row: Record<string, unknown>): Promise<string | null> {
+  try { const r = await db.from("fin_imports").insert({ user_id: OWNER, created_by: whoAmI() === "voice" ? "voice" : "claude", ...row }).select("id").single(); return r.error ? null : r.data.id; } catch { return null; }
+}
+async function finImportDone(id: string | null, patch: Record<string, unknown>) {
+  if (!id) return; try { await db.from("fin_imports").update(patch).eq("id", id).eq("user_id", OWNER); } catch { /* the log is a record, not a gate */ }
+}
+// loan terms from a balances push go to fin_loans (only the fields that were read)
+// deno-lint-ignore no-explicit-any
+async function finLoanTerms(row: any, x: any) {
+  const isLoan = row.type === "loan" || (row.type === "building_savings" && (x.phase || (row.details || {}).phase) === "loan");
+  if (!isLoan) return;
+  const p: Record<string, unknown> = {}; if (typeof x.rate === "number") p.rate_pct = x.rate; if (typeof x.monthlyPayment === "number") p.monthly_payment = x.monthlyPayment; if (typeof x.original === "number") p.original_amount = x.original;
+  if (!Object.keys(p).length) return;
+  try {
+    const had = await db.from("fin_loans").select("account_id").eq("account_id", row.id).limit(1);
+    if (had.error) return;
+    if (had.data && had.data[0]) await db.from("fin_loans").update({ ...p, updated_at: new Date().toISOString() }).eq("account_id", row.id).eq("user_id", OWNER);
+    else await db.from("fin_loans").insert({ user_id: OWNER, account_id: row.id, ...p });
+  } catch { /* table missing: the terms are still kept in details */ }
+}
+// holdings from a balances push go to fin_holdings, one row per holding per date (a re-push of the same date updates)
+// deno-lint-ignore no-explicit-any
+async function finHoldings(accountId: string, as_of: string, holdings: any[] | undefined, imp: string | null) {
+  if (!Array.isArray(holdings) || !holdings.length) return;
+  try {
+    const had = await db.from("fin_holdings").select("id,isin,name").eq("user_id", OWNER).eq("account_id", accountId).eq("as_of", as_of).is("archived_at", null);
+    if (had.error) return;
+    for (const h of holdings) {
+      const isin = h.isin && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(String(h.isin).toUpperCase()) ? String(h.isin).toUpperCase() : null;
+      // deno-lint-ignore no-explicit-any
+      const same = (had.data || []).find((y: any) => isin ? y.isin === isin : String(y.name).toLowerCase() === String(h.name).toLowerCase());
+      const row: Record<string, unknown> = { name: PPFin.scrub(h.name).slice(0, 120), isin, quantity: typeof h.quantity === "number" ? h.quantity : null, value: typeof h.value === "number" ? h.value : null, source: "claude" };
+      if (imp) row.import_id = imp;
+      if (same) await db.from("fin_holdings").update(row).eq("id", same.id).eq("user_id", OWNER);
+      else await db.from("fin_holdings").insert({ user_id: OWNER, account_id: accountId, as_of, ...row });
+    }
+  } catch { /* table missing: holdings are still kept in the reading's details */ }
+}
 const FIN_BANK = z.string().min(2).max(30).describe("volksbank, scalable, dkb or other");
 const FIN_TYPE = z.enum(["checking", "savings", "credit_card", "investment", "building_savings", "loan", "share", "shared"]);
 const FIN_ACC = z.object({
@@ -969,17 +1009,18 @@ tool("push_finance", {
     // deno-lint-ignore no-explicit-any
     const accounts: any[] = acc.data || [], today = berlinToday();
     // deno-lint-ignore no-explicit-any
-    const reading = async (id: string, as_of: string, balance: number, details: Record<string, unknown>, source = "claude"): Promise<any> => {
+    const reading = async (id: string, as_of: string, balance: number, details: Record<string, unknown>, source = "claude", import_id: string | null = null): Promise<any> => {
       const had = await db.from("fin_balances").select("id").eq("user_id", OWNER).eq("account_id", id).eq("as_of", as_of).limit(1);
       if (had.error) return had.error;
-      const row = { balance, details, source };
+      const row: Record<string, unknown> = { balance, details, source }; if (import_id) row.import_id = import_id;
       const w = had.data && had.data[0] ? await db.from("fin_balances").update(row).eq("id", had.data[0].id).eq("user_id", OWNER) : await db.from("fin_balances").insert({ user_id: OWNER, account_id: id, as_of, ...row });
       return w.error || null;
     };
     if (a.kind === "balances") {
       if (!a.bank || !a.accounts || !a.accounts.length) return fail("balances needs bank and accounts");
-      const as_of = a.as_of || today, out: unknown[] = [];
+      const as_of = a.as_of || today, out: unknown[] = [], seenIds: string[] = [];
       if (as_of > today) return fail("as_of is in the future");
+      const imp = await finImport({ source: "push_finance", kind: "balances", bank: a.bank, as_of });
       for (const x of a.accounts) {
         const det: Record<string, unknown> = {}; for (const k of ["value", "gainEur", "gainPct", "holdings"]) if (x[k] !== undefined) det[k] = x[k];
         const keep: Record<string, unknown> = {}; for (const k of ["sparplan", "rate", "monthlyPayment", "monthsLeft", "original", "phase"]) if (x[k] !== undefined) keep[k] = x[k];
@@ -995,11 +1036,15 @@ tool("push_finance", {
           const up = await db.from("fin_accounts").update(patch).eq("id", row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
         }
         const owes = row.type === "loan" || row.type === "credit_card" || (row.type === "building_savings" && String((keep.phase || (row.details || {}).phase) || "") === "loan");
-        const err = await reading(row.id, as_of, owes ? Math.abs(x.balance) : x.balance, det); if (err) return fail(err.message + FIN2_HINT);
-        out.push({ account: row.name, balance: x.balance, created });
+        const err = await reading(row.id, as_of, owes ? Math.abs(x.balance) : x.balance, det, "claude", imp); if (err) return fail(err.message + FIN2_HINT);
+        await finLoanTerms(row, x); await finHoldings(row.id, as_of, x.holdings, imp);
+        seenIds.push(row.id); out.push({ account: row.name, balance: x.balance, created });
       }
+      const missing = PPFin.missingAccounts(accounts, a.bank, seenIds);
+      // deno-lint-ignore no-explicit-any
+      await finImportDone(imp, { balances: seenIds.length, accounts_covered: seenIds.map((id) => { const r: any = accounts.find((y) => y.id === id); return r.bank + "/" + r.key; }), missing });
       await refreshGoalScores().catch(() => null);
-      return ok({ ok: true, bank: PPFin.bankName(a.bank), as_of, accounts: out });
+      return ok({ ok: true, bank: PPFin.bankName(a.bank), as_of, accounts: out, notInThisRead: missing.length ? missing : undefined, note: missing.length ? "These known accounts at this bank were not in the read, so their balance was not updated: " + missing.join(", ") + "." : undefined });
     }
     if (!a.account) return fail("say which account (its key or name)");
     const row = finFind(accounts, a.bank, a.account);
@@ -1007,7 +1052,9 @@ tool("push_finance", {
     if (a.kind === "balance") {
       if (typeof a.amount !== "number") return fail("balance needs amount");
       const d = a.date || today; if (d > today) return fail("date is in the future");
-      const err = await reading(row.id, d, a.amount, {}, "me"); if (err) return fail(err.message + FIN2_HINT);
+      const imp = await finImport({ source: "manual", kind: "balance", bank: row.bank, account_id: row.id, as_of: d, created_by: "me" });
+      const err = await reading(row.id, d, PPFin.isDebt(row) ? Math.abs(a.amount) : a.amount, {}, "me", imp); if (err) return fail(err.message + FIN2_HINT);
+      await finImportDone(imp, { balances: 1, accounts_covered: [row.bank + "/" + row.key] });
       await refreshGoalScores().catch(() => null);
       return ok({ ok: true, account: row.name, balance: a.amount, date: d });
     }
@@ -1015,14 +1062,22 @@ tool("push_finance", {
     // deno-lint-ignore no-explicit-any
     const list = a.transactions.map((t: any) => ({ date: t.date, amount: t.amount, counterparty: PPFin.scrub(t.counterparty || "").slice(0, 160), purpose: PPFin.scrub(t.purpose || "").slice(0, 400), category: t.category || null }));
     const prints: string[] = PPFin.fingerprints(list), dates = list.map((t: { date: string }) => t.date).sort();
-    const [had, rules] = await Promise.all([db.from("fin_transactions").select("fingerprint").eq("user_id", OWNER).eq("account_id", row.id).gte("date", dates[0]).lte("date", dates[dates.length - 1]).limit(10000), owned("fin_rules").is("archived_at", null)]);
+    const [had, rules, cats, prev] = await Promise.all([
+      db.from("fin_transactions").select("fingerprint").eq("user_id", OWNER).eq("account_id", row.id).gte("date", dates[0]).lte("date", dates[dates.length - 1]).limit(10000), owned("fin_rules").is("archived_at", null),
+      owned("fin_categories").is("archived_at", null), owned("fin_imports").eq("account_id", row.id).eq("kind", "transactions").order("period_to", { ascending: false }).limit(1),
+    ]);
     if (had.error) return fail(had.error.message + FIN2_HINT);
-    const seen = new Set((had.data || []).map((x: { fingerprint: string }) => x.fingerprint));
+    const seen = new Set((had.data || []).map((x: { fingerprint: string }) => x.fingerprint)), idx = PPFin.catIndex(cats.error ? [] : cats.data || []);
+    const cov = PPFin.coverage(dates, prev.error || !prev.data || !prev.data[0] ? null : prev.data[0].period_to);
+    const imp = await finImport({ source: "push_finance", kind: "transactions", bank: row.bank, account_id: row.id, period_from: cov.from, period_to: cov.to });
     // deno-lint-ignore no-explicit-any
-    const fresh = list.map((t: any, i: number) => ({ user_id: OWNER, account_id: row.id, ...t, category: t.category || PPFin.categorize(t, rules.data || []), fingerprint: prints[i] })).filter((t: any) => !seen.has(t.fingerprint));
+    const fresh = list.map((t: any, i: number) => { const category = t.category || PPFin.categorize(t, rules.data || []); const kind = PPFin.kindOf({ ...t, category }, idx); return { user_id: OWNER, account_id: row.id, ...t, category, kind, internal: kind === "internal", fingerprint: prints[i], import_id: imp }; }).filter((t: any) => !seen.has(t.fingerprint));
+    if (!imp) fresh.forEach((t: Record<string, unknown>) => delete t.import_id);
     if (fresh.length) { const ins = await db.from("fin_transactions").insert(fresh); if (ins.error) return fail(ins.error.message + FIN2_HINT); }
     // deno-lint-ignore no-explicit-any
-    return ok({ ok: true, account: row.name, added: fresh.length, alreadyThere: list.length - fresh.length, toCheck: fresh.filter((t: any) => !t.category).length });
+    const toCheck = fresh.filter((t: any) => !t.category).length;
+    await finImportDone(imp, { rows_added: fresh.length, rows_skipped: list.length - fresh.length, rows_to_check: toCheck, accounts_covered: [row.bank + "/" + row.key], missing: cov.missing });
+    return ok({ ok: true, account: row.name, added: fresh.length, alreadyThere: list.length - fresh.length, toCheck, covered: { from: cov.from, to: cov.to, months: cov.months }, missingMonths: cov.missing.length ? cov.missing : undefined, note: cov.missing.length ? "No transactions for " + cov.missing.join(", ") + ". If there were some, read those months too." : undefined });
   },
 });
 tool("get_finance_accounts", {
@@ -1099,6 +1154,14 @@ tool("import_finance_snapshot", {
       ? await db.from("finance_snapshots").update(row).eq("id", existing.id).eq("user_id", OWNER)
       : await db.from("finance_snapshots").insert({ user_id: OWNER, as_of, ...row });
     if (w.error) return fail(w.error.message + FIN_HINT);
+    // log it as an import (once per snapshot; a replaced snapshot keeps its one row)
+    const sid = await db.from("finance_snapshots").select("id").eq("user_id", OWNER).eq("as_of", as_of).limit(1);
+    if (!sid.error && sid.data && sid.data[0]) {
+      const logged = await db.from("fin_imports").select("id").eq("user_id", OWNER).eq("snapshot_id", sid.data[0].id).limit(1);
+      const meta = { as_of, period_from: snap.period && snap.period.from ? String(snap.period.from).slice(0, 10) : null, period_to: snap.period && snap.period.to ? String(snap.period.to).slice(0, 10) : null, note: "Monthly snapshot (history up to this date)" };
+      if (!logged.error && !(logged.data && logged.data[0])) await finImport({ source: "snapshot", kind: "snapshot", snapshot_id: sid.data[0].id, ...meta });
+      else if (!logged.error) await finImportDone(logged.data[0].id, meta);
+    }
     const count = await db.from("finance_snapshots").select("id", { count: "exact", head: true }).eq("user_id", OWNER);
     await refreshGoalScores().catch(() => null);
     return ok({ ok: true, as_of, result: existing ? "replaced" : "created", snapshotsStored: count.count ?? null });
