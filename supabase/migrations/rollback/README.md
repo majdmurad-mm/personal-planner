@@ -45,3 +45,14 @@ Run newest first:
 Nothing is lost: the pillar links are copied into rollback_20261204 before the columns go, the pillars table moves
 there, and the old area text was never changed. The full pre-migration copy of the five tables stays in
 backup_20261204.
+
+## Work (Planner V2 step 4)
+
+Run newest first:
+
+    004600 project_stats → 004500 milestone_project → 004400 invoices → 004300 links → 004200 project_fields
+    → 004100 work_pillar → 004000 work_backup (does nothing; the copies are kept)
+
+Nothing is lost: new tables move into rollback_20261205 with their rows, added columns' values are copied there before
+the columns go, rows moved to Work go back to Time (their area text never changed), and the full pre-migration copy of
+the touched tables stays in backup_20261205.
