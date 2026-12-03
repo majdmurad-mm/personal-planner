@@ -23,11 +23,32 @@
   var ITEM_KINDS = { appointment: "Appointment", document: "Document", period: "Sick or injured period" };
   function mix(a, b, t) { var p = function (h, i) { return parseInt(h.slice(1 + i * 2, 3 + i * 2), 16); }; return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16)).slice(-2); }).join(""); }
   /* the 2D region a 3D part belongs to, when there is a clear one (muscles, through the muscle table) */
-  function regionFor(p) {
-    var MP = window.PPMuscleParts; if (!p || p.layer !== "muscles" || !MP) return null;
-    var g = MP.groupOf(p.name); if (!g) return null;
-    var id = "muscle." + g + (p.side ? "." + (p.side === "left" ? "l" : "r") : "");
-    return R.byId[id] ? id : R.byId["muscle." + g] ? "muscle." + g : null;
+  /* the 2D region for a 3D part, so a note added on the 3D body also shows on the 2D figure (the fallback):
+     1. muscles through the muscle table, 2. the part named in shared/region_parts.js for a region (clear fits),
+     3. with near: the closest region on the same layer to the clicked point (the outer body is one mesh), within 15 cm */
+  var REV = null, ANCHORS = null;
+  function regionIndex() {
+    var RP = window.PPRegionParts, v = S.v3d; if (!RP || !v || !v.parts) return false; if (REV) return true;
+    var find = function (n) { return v.byName[n] || v.byName[String(n).replace(/, (left|right)$/, "")] || null; };
+    REV = {}; ANCHORS = [];
+    R.list.forEach(function (r) {
+      var f = RP.forRegion(r.id); if (f.fit === "none") return;
+      var p = find(f.part), at = f.at ? find(f.at) : p; if (!p) return;
+      if (f.fit === "clear" && p.node !== "Body" && !REV[p.node]) REV[p.node] = r.id;
+      if (at && at.center) ANCHORS.push({ region: r.id, layer: r.layer, c: at.center });
+    });
+    return true;
+  }
+  function regionFor(p, point, near) {
+    if (!p) return null;
+    var MP = window.PPMuscleParts;
+    if (p.layer === "muscles" && MP) { var g = MP.groupOf(p.name); if (g) { var id = "muscle." + g + (p.side ? "." + (p.side === "left" ? "l" : "r") : ""); if (R.byId[id]) return id; if (R.byId["muscle." + g]) return "muscle." + g; } }
+    if (!regionIndex()) return null;
+    if (REV[p.node]) return REV[p.node];
+    if (!near) return null;
+    var at = point || p.center, l2 = L3TO2[p.layer]; if (!at) return null;
+    var best = null, bd = 0.15; ANCHORS.forEach(function (a) { if (a.layer !== l2) return; var d = Math.hypot(a.c[0] - at[0], a.c[1] - at[1], a.c[2] - at[2]); if (d < bd) { bd = d; best = a.region; } });
+    return best;
   }
   function paint3d(md) {
     var th = themeOf(), v = S.v3d, MP = window.PPMuscleParts, p = { muscles: {}, skeleton: {}, organs: {}, outer: {} }, ex = S.extra || {};
@@ -425,7 +446,7 @@
     }
     if (kind === "note3d" && S.part3d) {
       var p3 = S.part3d, t3 = String(fd.get("title") || "").trim(); if (!t3) return;
-      var reg3 = regionFor(p3), row3 = { user_id: c.userId, layer: reg3 ? R.byId[reg3].layer : L3TO2[p3.layer], region: reg3, part: p3.node, part_name: p3.name, point: S.point3d || null,
+      var reg3 = regionFor(p3, S.point3d, true), row3 = { user_id: c.userId, layer: reg3 ? R.byId[reg3].layer : L3TO2[p3.layer], region: reg3, part: p3.node, part_name: p3.name, point: S.point3d || null,
         kind: fd.get("kind"), state: fd.get("state"), title: t3, note: String(fd.get("note") || "").trim() || null, since: fd.get("since") || null, highlight: !!fd.get("highlight"), added_by: "me" };
       S.adding = false; return write(function (s) { return s.from("body_notes").insert(row3); }, "Note saved.");
     }

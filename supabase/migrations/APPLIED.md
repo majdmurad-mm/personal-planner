@@ -87,3 +87,10 @@ transaction. Note count was the same before and after; 5100 copied the touched t
 | 20261206005100_body3d_backup | 2026-12-03 | Supabase SQL editor, all three run twice in one transaction |
 | 20261206005200_body_notes_3d | 2026-12-03 | same transaction |
 | 20261206005300_body_marks | 2026-12-03 | same transaction |
+
+3D body step 5 (owner OK'd the proposal). Before the run: a dry run (twice) and the rollback (twice) in a rolled-back
+transaction; the rollback brought back every note's 2D-only state.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261206005400_body_note_parts | 2026-12-03 | Supabase SQL editor, run twice in one transaction (counts: 4 notes moved, 1 kept on its 2D place) |
