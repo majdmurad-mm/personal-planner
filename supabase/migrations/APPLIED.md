@@ -32,3 +32,18 @@ health tables to the owner's computer (gitignored, never committed).
 Before the run: a dry run of all finance migrations and rollbacks in a rolled-back transaction; the finance tables
 were copied into the private backup schema by 1000 in the same transaction. Existing finance rows were unchanged.
 In the same transaction, one owner-approved data change (an alias on one account) was made; it is not in the repo.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261203002000_time_backup | 2026-12-03 | Supabase SQL editor, one transaction together with 2100–2600 |
+| 20261203002100_actions_done_at | 2026-12-03 | same transaction |
+| 20261203002200_durations | 2026-12-03 | same transaction |
+| 20261203002300_life_chapters | 2026-12-03 | same transaction |
+| 20261203002400_milestones | 2026-12-03 | same transaction |
+| 20261203002500_planner_settings_time | 2026-12-03 | same transaction |
+| 20261203002600_time_hours | 2026-12-03 | same transaction |
+
+Before the run: a dry run of all Time migrations (twice), the trigger behaviour and all rollbacks (twice) in a
+rolled-back transaction; the planning tables were copied into the private backup schema by 2000 in the same
+transaction. Row counts of the planning tables were the same before and after. Settings, chapters and
+milestones are data, entered separately; they are not in the repo.
