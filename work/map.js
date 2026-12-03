@@ -51,7 +51,7 @@
   M.mount = function (el, o) {
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var S = { model: null, urls: {}, colours: {}, theme: o.theme || "light", tx: 40, ty: 40, k: 1, expanded: {}, doneOpen: {}, hover: null, focus: null, drag: null, pointers: {}, panel: null, picker: null, phone: false, fitted: false, doneGoal: null };
-    el.innerHTML = '<div class="wm"><div class="wm-area"><div class="wm-view" tabindex="0" role="application" aria-label="Work map. Arrow keys move between goals, projects and tasks; Enter opens; plus and minus zoom; 0 fits."><div class="wm-world"></div></div>' +
+    el.innerHTML = '<div class="wm"><div class="wm-area"><div class="wm-view" tabindex="0" role="application" aria-label="Work map. Arrow keys move between goals, projects and tasks; Enter opens; S changes a task’s status; I changes a goal’s badge; plus and minus zoom; 0 fits."><div class="wm-world"></div></div>' +
       '<div class="wm-tools" role="group" aria-label="Map"><button type="button" class="pp-btn icon" data-wm="in" aria-label="Zoom in">+</button><button type="button" class="pp-btn icon" data-wm="out" aria-label="Zoom out">−</button><button type="button" class="pp-btn br sm" data-wm="fit">Fit</button><button type="button" class="pp-btn br sm" data-wm="tidy" title="Back to the automatic layout">Tidy</button></div>' +
       '<div class="wm-panel" hidden></div></div><aside class="wm-tray" aria-label="Loose tasks" data-drop-tray="1"></aside><div class="wm-outline" hidden></div><div class="wm-tip" role="tooltip" hidden></div><div class="wm-ghost" hidden></div></div>';
     var root = el.querySelector(".wm"), view = el.querySelector(".wm-view"), world = el.querySelector(".wm-world"), tray = el.querySelector(".wm-tray"), panel = el.querySelector(".wm-panel"), outline = el.querySelector(".wm-outline"), ghost = el.querySelector(".wm-ghost"), tip = el.querySelector(".wm-tip");
@@ -60,18 +60,18 @@
     function badge(g) { return '<span class="wm-badge">' + I.badge(g, S.urls) + "</span>"; }
 
     /* ---------- drawing ---------- */
-    function cardHTML(t, g, extra) {
+    function cardHTML(t, g, extra, inTray) {
       var col = colour(g), when = t.date ? dm(t.date) + (t.time ? " " + t.time : "") : "";
       var lab = t.code + ": " + t.title + ". " + TS[t.status] + (t.overdue ? ", overdue" : "") + (when ? ", due " + when : "") + (t.minutes ? ", " + dur(t.minutes) + (t.default_duration ? " (default)" : "") : "");
       return '<div class="wm-card ' + t.status + (t.overdue ? " late" : "") + '" style="--g:' + col + (extra || "") + '" data-card="' + esc(t.id) + '" data-goal="' + esc(g.id) + '">' +
         '<button type="button" class="wm-cmain" data-nav="1" data-open-task="' + esc(t.id) + '" aria-label="' + esc(lab) + '"><span class="wm-code">' + esc(t.code) + '</span><b class="wm-ct">' + esc(t.title) + "</b>" +
         '<span class="wm-cm">' + (when ? '<time>' + esc(when) + "</time>" : "") + (t.minutes ? "<span>" + esc(dur(t.minutes)) + (t.default_duration ? " · default" : "") + "</span>" : "") + "</span></button>" +
-        '<button type="button" class="wm-st st-' + t.status + '" data-status-of="' + esc(t.id) + '" data-status="' + t.status + '" title="' + esc(TS[t.status] + " · click: " + TS[NEXT[t.status]]) + '" aria-label="' + esc("Status " + TS[t.status] + ". Change to " + TS[NEXT[t.status]]) + '"><i></i></button>' +
+        '<button type="button"' + (inTray ? "" : ' tabindex="-1"') + ' class="wm-st st-' + t.status + '" data-status-of="' + esc(t.id) + '" data-status="' + t.status + '" title="' + esc(TS[t.status] + " · click: " + TS[NEXT[t.status]]) + '" aria-label="' + esc("Status " + TS[t.status] + ". Change to " + TS[NEXT[t.status]]) + '"><i></i></button>' +
         (t.overdue ? '<span class="wm-late" aria-hidden="true"></span>' : "") + "</div>";
     }
     function nodeHTML(n) {
       var g = n.g, col = colour(g), pos = "left:" + n.x + "px;top:" + n.y + "px;width:" + n.w + "px;height:" + n.h + "px;--g:" + col;
-      if (n.kind === "goal") return '<div class="wm-node wm-goal" style="' + pos + '" data-node="' + esc(n.id) + '" data-goal-node="' + esc(g.id) + '" data-drop-goal="' + esc(g.id) + '"><button type="button" class="wm-nb" data-nav="1" data-open-goal="' + esc(g.id) + '" aria-label="' + esc("Goal: " + g.title + ", " + g.projects.length + " projects") + '">' + badge(g) + '<span class="wm-gt"><span class="lab">Goal</span><b>' + esc(g.title) + "</b><small>" + g.projects.length + (g.projects.length === 1 ? " project" : " projects") + (g.done.length ? " · " + g.done.length + " done" : "") + '</small></span></button><button type="button" class="wm-ico" data-picker="goal" data-id="' + esc(g.id) + '" aria-label="' + esc("Change the badge of " + g.title) + '" title="Change the badge">✎</button></div>';
+      if (n.kind === "goal") return '<div class="wm-node wm-goal" style="' + pos + '" data-node="' + esc(n.id) + '" data-goal-node="' + esc(g.id) + '" data-drop-goal="' + esc(g.id) + '"><button type="button" class="wm-nb" data-nav="1" data-open-goal="' + esc(g.id) + '" aria-label="' + esc("Goal: " + g.title + ", " + g.projects.length + " projects") + '">' + badge(g) + '<span class="wm-gt"><span class="lab">Goal</span><b>' + esc(g.title) + "</b><small>" + g.projects.length + (g.projects.length === 1 ? " project" : " projects") + (g.done.length ? " · " + g.done.length + " done" : "") + '</small></span></button><button type="button" tabindex="-1" class="wm-ico" data-picker="goal" data-id="' + esc(g.id) + '" aria-label="' + esc("Change the badge of " + g.title) + '" title="Change the badge">✎</button></div>';
       if (n.kind === "done") return '<div class="wm-node wm-done" style="' + pos + '" data-node="' + esc(n.id) + '"><button type="button" class="wm-nb" data-nav="1" data-done-goal="' + esc(g.id) + '" aria-expanded="' + (S.doneGoal === g.id) + '" aria-label="' + esc(g.done.length + " done projects of " + g.title + ". Open the list") + '"><span>done (' + g.done.length + ")</span></button></div>";
       if (n.kind === "goaltasks") return '<div class="wm-node wm-gtasks" style="' + pos + ";height:28px" + '" data-node="' + esc(n.id) + '" data-drop-goal="' + esc(g.id) + '"><span class="lab">Under the goal, no project</span></div>';
       var p = n.p, quiet = p.status === "waiting" || p.status === "paused";
@@ -108,7 +108,7 @@
     function drawTray() {
       var lo = S.model.loose, dummy = { id: "", title: "", index: 0, colour: null };
       tray.innerHTML = '<header class="wm-th"><span class="lab">Loose tasks · ' + lo.length + '</span><p class="wm-tn">Work tasks with no project. Drag one onto a project or a goal, or open it and use “Move to project…”.</p></header>' +
-        (lo.length ? '<div class="wm-tcards">' + lo.map(function (t) { return cardHTML(t, dummy, ";--g:var(--ui-faint)"); }).join("") + "</div>" : '<p class="none">None: every Work task belongs somewhere.</p>');
+        (lo.length ? '<div class="wm-tcards">' + lo.map(function (t) { return cardHTML(t, dummy, ";--g:var(--ui-faint)", true); }).join("") + "</div>" : '<p class="none">None: every Work task belongs somewhere.</p>');
     }
     function drawOutline() {
       var h = S.model.goals.map(function (g) {
@@ -209,7 +209,7 @@
     });
     el.addEventListener("change", function (e) { var f = e.target; if (f.dataset && f.dataset.pickUpload && f.files && f.files[0] && o.onUploadIcon) Promise.resolve(o.onUploadIcon(f.dataset.pickUpload, f.dataset.pickId, f.files[0])).then(closePicker, function (x) { if (o.onMsg) o.onMsg((x && x.message) || "The image could not be uploaded.", true); }); });
     var pick = null;
-    function showPicker(anchor) { closePicker(); pick = document.createElement("div"); pick.className = "wm-pickwrap"; var cur = S.model.goals.filter(function (g) { return g.id === S.picker.id; })[0]; pick.innerHTML = I.picker(S.picker.kind, S.picker.id, cur && cur.map_icon); root.appendChild(pick); var r = anchor.getBoundingClientRect(), rr = root.getBoundingClientRect(); pick.style.left = Math.max(8, Math.min(rr.width - 340, r.left - rr.left - 150)) + "px"; pick.style.top = (r.bottom - rr.top + 6) + "px"; var b = pick.querySelector("button"); if (b) b.focus(); }
+    function showPicker(anchor) { var want = S.picker; closePicker(); S.picker = want; pick = document.createElement("div"); pick.className = "wm-pickwrap"; var cur = S.model.goals.filter(function (g) { return g.id === S.picker.id; })[0]; pick.innerHTML = I.picker(S.picker.kind, S.picker.id, cur && cur.map_icon); root.appendChild(pick); var r = anchor.getBoundingClientRect(), rr = root.getBoundingClientRect(); pick.style.left = Math.max(8, Math.min(rr.width - 340, r.left - rr.left - 150)) + "px"; pick.style.top = (r.bottom - rr.top + 6) + "px"; var b = pick.querySelector("button"); if (b) b.focus(); }
     function closePicker() { if (pick) { pick.remove(); pick = null; } S.picker = null; }
 
     /* ---------- the task panel: edit without leaving the map ---------- */
@@ -242,6 +242,8 @@
     /* ---------- keyboard on the map: arrows move to the nearest node or card in that direction ---------- */
     view.addEventListener("keydown", function (e) {
       var k = e.key, cur = e.target.closest ? e.target.closest("[data-nav]") : null;
+      if ((k === "s" || k === "S") && cur && cur.dataset.openTask) { var stb = cur.parentNode.querySelector("[data-status-of]"); if (stb) { e.preventDefault(); stb.click(); } return; }
+      if ((k === "i" || k === "I") && cur && cur.dataset.openGoal) { var ib = cur.parentNode.querySelector("[data-picker]"); if (ib) { e.preventDefault(); S.picker = { kind: "goal", id: cur.dataset.openGoal }; showPicker(ib); } return; }
       if (k === "+" || k === "=") { zoomAt(1.25); e.preventDefault(); return; } if (k === "-") { zoomAt(0.8); e.preventDefault(); return; } if (k === "0") { fit(); e.preventDefault(); return; }
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(k) < 0) return;
       e.preventDefault();

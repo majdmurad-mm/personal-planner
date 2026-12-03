@@ -287,3 +287,6 @@ h1[tabindex="-1"]:focus{outline:none}
 .wm:not(.phone){grid-template-rows:minmax(0,1fr)}
 .wk-ph{grid-template-columns:minmax(0,1fr)}
 .wk-ph .back{justify-self:start;width:auto}
+.wm.phone{display:flex;flex-direction:column;gap:12px}
+.wm.phone .wm-outline{order:1}
+.wm.phone .wm-tray{order:2;margin-top:0}
