@@ -5492,12 +5492,12 @@
   // #section addresses (old bookmarks included): open that page, or the one that replaced it, once signed in
   var bootHash = (location.hash || "").replace(/^#\/?/, "").split(/[?&]/)[0];
   var dayWant = null;   // { date, tab } asked for by the address or by a link
-  var bootTimeTab = null;   // #time/past|present|future asked for by the address
+  var bootTimeTab = null;   // #time/past|present|future (and past/life|year|week, myweek) asked for by the address
   var workWant = null;   // { project } asked for by the address (#project/<id>) or a link
   function dayParseHash(h){ var m = /^day(?:\/(\d{4}-\d{2}-\d{2}|trends|today))?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? { date:/^\d{4}/.test(m[1] || "") ? m[1] : null, tab:m[1] === "trends" ? "trends" : "day" } : null; }
   if(dayParseHash(bootHash)){ dayWant = dayParseHash(bootHash); bootHash = "day"; }
   if(/^project\/[0-9a-f-]{36}$/.test(bootHash)){ workWant = { project:bootHash.slice(8) }; bootHash = "work"; }
-  if(/^time\//.test(bootHash)){ var bootTime = /^time\/(past|present|future)$/.exec(bootHash); bootTimeTab = bootTime ? bootTime[1] : null; bootHash = "time"; }
+  if(/^time\//.test(bootHash)){ bootTimeTab = bootHash.slice(5); bootHash = "time"; }
   // Health pages have their own routes (#/health/training …); the Health page reads the rest of the address itself
   if(/^health\//.test(bootHash)) bootHash = "health";
   // Money pages too (#/money/accounts …): the Money page reads the rest of the address itself
@@ -21492,13 +21492,15 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "4", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
-  function timeParseHash(h){ var m = /^time(?:\/(past|present|future))?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? { tab:m[1] || null } : null; }
+  var TIME_VER = "5", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
+  // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
+  function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
   function timeLoadScripts(){
-    if(window.PPTimePage && window.PPTime && window.PPTimeline) return Promise.resolve();
+    if(window.PPTimePage && window.PPTime && window.PPMetro && window.PPMatrix && window.PPWeek) return Promise.resolve();
     if(timeLoading) return timeLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    timeLoading = one("supabase/functions/_shared/time.js?v=" + TIME_VER).then(function(){ return one("time/timeline.js?v=" + TIME_VER); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
+    timeLoading = one("supabase/functions/_shared/time.js?v=" + TIME_VER).then(function(){ return Promise.all(["metro", "matrix", "week"].map(function(f){ return one("time/" + f + ".js?v=" + TIME_VER); })); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
     timeLoading.catch(function(){ timeLoading = null; });
     return timeLoading;
   }
@@ -21517,26 +21519,32 @@
       rows(sb.from("life_chapters").select("*").is("archived_at", null)),
       rows(sb.from("milestones").select("*").is("archived_at", null)),
       one(sb.from("planner_settings").select("*").maybeSingle()),
-      rows(sb.from("health_daily").select("date,bed_time,wake_time,bed_time_corrected,wake_time_corrected,sleep_minutes,sleep_minutes_corrected,sleep_score,body_battery_now,body_battery_high,training_readiness").is("archived_at", null).gte("date", since)),
+      rows(sb.from("health_daily").select("date,bed_time,wake_time,bed_time_corrected,wake_time_corrected,sleep_minutes,sleep_minutes_corrected,sleep_score,body_battery_now,body_battery_high,training_readiness,stress_avg").is("archived_at", null).gte("date", "2015-01-01").order("date")),
       rows(sb.from("fin_transactions").select("date,amount,kind,internal").is("archived_at", null).eq("date", today)),
       one(sb.from("health_settings").select("*").maybeSingle()),
-      rows(sb.from("health_status").select("status,start_date,end_date").is("archived_at", null))
+      rows(sb.from("health_status").select("status,start_date,end_date").is("archived_at", null)),
+      rows(sb.from("fin_transactions").select("date,amount,kind,internal").is("archived_at", null).gte("date", "2015-01-01").limit(20000)),
+      rows(sb.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("table_name", "people").eq("op", "update").order("created_at", { ascending:false }).limit(5000)),
+      rows(sb.from("health_checkins").select("date,mood,energy,source").is("archived_at", null)),
+      rows(sb.from("day_summaries").select("date").is("archived_at", null))
     ]);
+    // contacts: each time a person's "last contact" changed (the Day page reads them the same way)
+    var seenC = {}, contacts = []; got[15].forEach(function(r){ if(r.undone_at || !r.after || !r.after.last_contact_at) return; if(r.before && r.before.last_contact_at === r.after.last_contact_at) return; var d = String(r.after.last_contact_at).slice(0, 10), k = r.row_id + "@" + d; if(seenC[k]) return; seenC[k] = 1; contacts.push({ date:d }); });
     var links = [], titles = {};
     got[7].concat(got[8]).forEach(function(c){ (Array.isArray(c.links) ? c.links : []).forEach(function(l){ if(l && l.id) links.push(l); }); });
     (state.journal || []).forEach(function(n){ if(links.some(function(l){ return l.kind === "note" && l.id === n.id; })) titles[n.id] = n.title || "Note"; });
     var docIds = links.filter(function(l){ return l.kind === "doc"; }).map(function(l){ return l.id; });
     if(docIds.length) (await rows(sb.from("knowledge_items").select("id,title").in("id", docIds.slice(0, 200)))).forEach(function(k){ titles[k.id] = k.title || "Document"; });
-    var hToday = got[10].filter(function(n){ return String(n.date).slice(0, 10) === today; })[0] || null;
+    var hToday = got[10].filter(function(n){ return String(n.date).slice(0, 10) === today; })[0] || null, sleep60 = got[10].filter(function(n){ return String(n.date).slice(0, 10) >= since; });
     if(hToday && hToday.sleep_minutes_corrected != null) hToday = Object.assign({}, hToday, { sleep_minutes:hToday.sleep_minutes_corrected });
     var spend = got[11].filter(function(t){ return !t.internal && t.kind !== "internal" && t.kind !== "investment" && +t.amount < 0; });
     timeFetchedAt = Date.now();
     return {
       today:today, nowMin:now.getHours() * 60 + now.getMinutes(), settings:got[9], actions:got[0], events:got[1], habits:got[2], ticks:got[3], workouts:got[4], goals:got[5], projects:got[6],
-      chapters:got[7], milestones:got[8], sleep:got[10], healthToday:hToday, spendToday:got[11].length ? spend.reduce(function(a, t){ return a - (+t.amount); }, 0) : null,
+      chapters:got[7], milestones:got[8], sleep:sleep60, health:got[10], status:got[13], tx:got[14], contacts:contacts, checkins:got[16], summaries:got[17], healthToday:hToday, spendToday:got[11].length ? spend.reduce(function(a, t){ return a - (+t.amount); }, 0) : null,
       sessionsMin:got[12] && +got[12].sessions_min ? +got[12].sessions_min : 2, paused:got[13].filter(function(p){ return p.status && p.status !== "normal"; }),
       people:(state.people || []).map(function(p){ return { id:p.id, name:p.name, year_met:p.yearMet || null }; }),
-      notes:(state.journal || []).map(function(n){ return { id:n.id, date:n.date, title:n.title || "" }; }), linkTitles:titles
+      notes:(state.journal || []).map(function(n){ return { id:n.id, date:n.date, title:n.title || "", sentiment:n.sentiment || [] }; }), linkTitles:titles
     };
   }
   // Chapters and milestones: every save can be undone; archive, never delete.
@@ -21569,10 +21577,10 @@
   }
   async function timeSaveSettings(p){
     var was = await sb.from("planner_settings").select("*").maybeSingle();
-    var row = { user_id:currentUser.id, work_days:p.work_days, work_start:p.work_start, work_end:p.work_end, sleep_start:p.sleep_start, sleep_end:p.sleep_end, work_source:"set", sleep_source:"set", updated_at:new Date().toISOString() };
+    var row = { user_id:currentUser.id, work_days:p.work_days, work_start:p.work_start, work_end:p.work_end, sleep_start:p.sleep_start, sleep_end:p.sleep_end, work_since:p.work_since || null, work_source:"set", sleep_source:"set", updated_at:new Date().toISOString() };
     var r = await sb.from("planner_settings").upsert(row, { onConflict:"user_id" });
     if(r.error){ dbErrorToast(r.error, "Couldn't save"); throw new Error("Your hours could not be saved."); }
-    if(was.data) pushUndo("change your hours", async function(){ var b = was.data; await sb.from("planner_settings").update({ work_days:b.work_days, work_start:b.work_start, work_end:b.work_end, sleep_start:b.sleep_start, sleep_end:b.sleep_end, work_source:b.work_source, sleep_source:b.sleep_source }).eq("user_id", b.user_id); if(timeHandle) timeHandle.update({ refresh:true }); });
+    if(was.data) pushUndo("change your hours", async function(){ var b = was.data; await sb.from("planner_settings").update({ work_days:b.work_days, work_start:b.work_start, work_end:b.work_end, sleep_start:b.sleep_start, sleep_end:b.sleep_end, work_since:b.work_since || null, work_source:b.work_source, sleep_source:b.sleep_source }).eq("user_id", b.user_id); if(timeHandle) timeHandle.update({ refresh:true }); });
   }
   // Present reuses the Command Center's Today page as it is: the same module, mounted with only its Today view.
   function timeMountToday(el){
@@ -21583,28 +21591,28 @@
   }
   function renderTime(){
     if(activeSection !== "time") return;
-    var host = document.getElementById("timeSection"), want = timeWant || (bootTimeTab ? { tab:bootTimeTab } : {}); timeWant = null; bootTimeTab = null;
-    var setHash = function(tab){ var h = "#time/" + tab; if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); };
+    var host = document.getElementById("timeSection"), want = timeWant || (bootTimeTab ? (timeParseHash("time/" + bootTimeTab) || {}) : {}); timeWant = null; bootTimeTab = null;
+    var setHash = function(tab, zoom){ var h = "#time/" + tab + (tab === "past" && zoom && zoom !== "life" ? "/" + zoom : ""); if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); };
     timeLoadScripts().then(function(){
       if(activeSection !== "time") return;
       if(timeHandle){
-        timeHandle.update({ theme:currentTheme(), tab:want.tab || undefined, refresh:Date.now() - timeFetchedAt > 20000, todayData:window.PPCommand ? commandData() : null });
-        setHash(timeHandle.state().tab); return;
+        timeHandle.update({ theme:currentTheme(), tab:want.tab || undefined, zoom:want.zoom || undefined, myweek:!!want.myweek, refresh:Date.now() - timeFetchedAt > 20000, todayData:window.PPCommand ? commandData() : null });
+        setHash(timeHandle.state().tab, timeHandle.state().zoom); return;
       }
       timeHandle = window.PPTimePage.mount(host, {
-        css:"time/time.css?v=" + TIME_VER, areasCss:"shared/areas.css?v=3", theme:currentTheme(), tab:want.tab || "past", load:timeFetch, mountToday:timeMountToday,
+        css:"time/time.css?v=" + TIME_VER, uiBase:"shared/ui/", ver:TIME_VER, theme:currentTheme(), tab:want.tab || "past", zoom:want.zoom || "life", myweek:!!want.myweek, load:timeFetch, mountToday:timeMountToday,
         onTab:setHash,
         onOpenDay:function(date){ openDay(date); },
         onOpenGoal:function(id){ openGoalDetailPage(id); },
         onOpenNote:function(id){ showSection("self"); renderAll(); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
         onOpenPerson:function(){ showSection("people"); renderAll(); },
         onOpenDoc:function(){ showSection("knowledge"); renderAll(); },
-        onGo:function(where){ var map = { health:"health", finance:"finance", command:"command", people:"people" }; if(map[where]){ showSection(map[where]); renderAll(); } },
+        onGo:function(where){ var map = { health:"health", finance:"finance", command:"command", people:"people", work:"work" }; if(map[where]){ showSection(map[where]); renderAll(); } },
         onSaveChapter:function(c){ return timeSaveRow("life_chapters", c, "chapter"); },
         onSaveMilestone:function(m){ return timeSaveRow("milestones", m, "milestone"); },
         onArchive:timeArchive, onConfirm:timeConfirm, onSaveSettings:timeSaveSettings
       });
-      setHash(want.tab || "past");
+      setHash(want.tab || "past", want.zoom);
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Time page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
@@ -21685,7 +21693,7 @@
   }
   // What a plain page's rows can do.
   function pillarPageAct(act, arg){
-    if(act === "go"){ var p = String(arg || "").split("/"); if(p[0] === "time" && p[1]) timeWant = { tab:p[1] }; showSection(p[0]); if(p[0] === "health" && p[1]) setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go(p[1]); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0); }
+    if(act === "go"){ var p = String(arg || "").split("/"); if(p[0] === "time" && p[1]){ timeWant = timeWantOf(p[1], p[2]); if(timeHandle && activeSection === "time") timeHandle.update(timeWant); } showSection(p[0]); if(p[0] === "health" && p[1]) setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go(p[1]); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0); }
     else if(act === "note"){ showSection("self"); var n1 = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:arg }); return; } if(++n1 < 40) setTimeout(go, 150); })(); }
     else if(act === "moodmap"){ showSection("self"); var n2 = 0; (function go(){ if(selfHandle){ selfHandle.update({ view:"map" }); return; } if(++n2 < 40) setTimeout(go, 150); })(); }
     else if(act === "goal") openGoalDetailPage(arg);

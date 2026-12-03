@@ -411,6 +411,90 @@
     return { dated: dated, undated: undated };
   };
 
+  /* ---------- day scores: the Year Time Matrix (Time › Past › Year) ----------
+     Every pillar has one score per day, 0–1 (how strong the day was), or bad (red), or null (no data: hatched, never
+     "bad"). The formulas are all here, so they can be tuned in one place; DECISIONS.md explains them.
+     raw keys used: health (health_daily rows), status (health_status periods), tx (fin_transactions), contacts
+     ([{ date }]), checkins (health_checkins), notes ([{ date, sentiment: [] }]), plus what T.entries reads. */
+  var VAL = { joyful: 95, grateful: 90, motivated: 85, proud: 85, hopeful: 80, calm: 75, reflective: 60, neutral: 50, tired: 35, anxious: 25, stressed: 22, frustrated: 20, sad: 15, angry: 10 };
+  var five = function (n) { return (Math.max(1, Math.min(5, n)) - 1) / 4 * 100; };
+  var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; };
+  var cap1 = function (v) { return Math.max(0, Math.min(1, v)); };
+  T.SCORE = {
+    // Health: training and sleep push it up; a sick or injured period, or a very poor night (sleep score under 40), is red.
+    health: function (x) {
+      if (x.ill) return { v: 0, bad: true, why: x.ill };
+      if (x.sleep == null && !x.trainMin) return null;
+      if (x.sleep != null && x.sleep < 40) return { v: 0, bad: true, why: "very poor sleep (score " + x.sleep + ")" };
+      var parts = []; if (x.sleep != null) parts.push(x.sleep / 100); parts.push(x.trainMin ? Math.min(1, 0.6 + x.trainMin / 150) : 0.2);
+      return { v: cap1(avg(parts)), why: (x.trainMin ? "trained " + Math.round(x.trainMin) + " min" : "no training") + (x.sleep != null ? ", sleep score " + x.sleep : "") };
+    },
+    // Money: received (yellow) against spent (red); the strength is how much moved against a big day (90th percentile).
+    money: function (x) {
+      if (x.noData) return null;
+      var moved = x.in + x.out; if (!moved) return { v: 0, why: "nothing moved" };
+      return { v: cap1(0.15 + 0.85 * moved / x.big), dir: x.out / moved, why: (x.in ? "received " + Math.round(x.in) + " €" : "") + (x.in && x.out ? ", " : "") + (x.out ? "spent " + Math.round(x.out) + " €" : "") };
+    },
+    // People: contacts and social events (and hours with people); a day without any is quiet, not bad.
+    people: function (x) { if (x.noData) return null; var n = x.contacts + x.events; return { v: cap1(n / 3 + x.min / 240), why: n ? n + (n === 1 ? " contact or meeting" : " contacts and meetings") : "quiet" }; },
+    // Work: work hours (the work block plus logged work beyond it) and work tasks done; 8 hours is a full day.
+    work: function (x) { if (x.noData) return null; return { v: cap1(x.min / 480 * 0.85 + x.done * 0.05), why: T.hours(x.min) + " h" + (x.done ? ", " + x.done + " tasks done" : "") }; },
+    // Time (admin): hours on running life (admin, home, errands); 1.5 hours is a full admin day.
+    time: function (x) { if (x.noData) return null; return { v: cap1(x.min / 90), why: x.min ? T.hours(x.min) + " h of admin" : "quiet" }; },
+    // Skills: learning hours; 2 hours is a strong day.
+    skills: function (x) { if (x.noData) return null; return { v: cap1(x.min / 120), why: x.min ? T.hours(x.min) + " h learning" : "quiet" }; },
+    // Spirit: mood from check-ins and notes (never typed in); under 35 of 100 is a low mood (red).
+    spirit: function (x) { if (x.feel == null) return null; return x.feel < 35 ? { v: 0, bad: true, why: "low mood (" + Math.round(x.feel) + "/100)" } : { v: cap1(x.feel / 100), why: "mood " + Math.round(x.feel) + "/100" }; },
+    // Mood view: check-ins and notes, plus sleep and stress (the Day page's mood).
+    mood: function (x) { if (x.mood == null) return null; return x.mood < 35 ? { v: 0, bad: true, why: "mood " + Math.round(x.mood) + "/100" } : { v: cap1(x.mood / 100), why: "mood " + Math.round(x.mood) + "/100" }; },
+    // Energy view: sleep score and Body Battery high, averaged; under 35 is red.
+    energy: function (x) { var a = avg([x.sleep, x.battery].filter(function (v) { return v != null; })); if (a == null) return null; return a < 35 ? { v: 0, bad: true, why: "energy " + Math.round(a) + "/100" } : { v: cap1(a / 100), why: (x.sleep != null ? "sleep score " + x.sleep : "") + (x.sleep != null && x.battery != null ? ", " : "") + (x.battery != null ? "Body Battery high " + x.battery : "") }; }
+  };
+  T.LAYERS = ["health", "money", "time", "work", "people", "spirit", "skills", "mood", "energy"];
+  /* { days: { date: { hours: { pillar: min }, total, scores: { layer: score|null }, assumed } }, since: { pillar: date } } */
+  T.dayScores = function (raw, from, to) {
+    var today = raw.today, es = T.entries(raw, from, to < today ? to : today), bd = T.byDay(es), out = {}, since = {};
+    var H = {}; (raw.health || []).forEach(function (h) { H[day10(h.date)] = h; });
+    var ill = function (d) { var p = (raw.status || []).filter(function (s) { return s.status && s.status !== "normal" && day10(s.start_date) <= d && (!s.end_date || day10(s.end_date) >= d); })[0]; return p ? (p.status === "injured" ? "injured" : p.status === "sick" ? "sick" : p.status) : null; };
+    var tx = {}, firstTx = null;
+    (raw.tx || []).forEach(function (t) { if (t.internal || t.kind === "internal" || t.kind === "investment" || t.archived_at) return; var d = day10(t.date), a = +t.amount, o = tx[d] = tx[d] || { in: 0, out: 0 }; if (a > 0) o.in += a; else o.out -= a; if (!firstTx || d < firstTx) firstTx = d; });
+    var bigs = Object.keys(tx).map(function (d) { return tx[d].in + tx[d].out; }).sort(function (a, b) { return a - b; }), big = Math.max(50, bigs.length ? bigs[Math.floor(bigs.length * 0.9)] : 50);
+    var con = {}; (raw.contacts || []).forEach(function (c) { con[c.date] = (con[c.date] || 0) + 1; });
+    var ev = {}, done = {}, first = {};
+    es.forEach(function (e) {
+      if (e.planned) return; var p = e.pillar || "none";
+      if (!first[p] || e.date < first[p]) first[p] = e.date;
+      if (e.kind === "event" && p === "people") ev[e.date] = (ev[e.date] || 0) + 1;
+      if (e.kind === "task" && p === "work") done[e.date] = (done[e.date] || 0) + 1;
+    });
+    var ck = {}; (raw.checkins || []).forEach(function (c) { (ck[day10(c.date)] = ck[day10(c.date)] || []).push(c); });
+    var nt = {}; (raw.notes || []).forEach(function (n) { (n.sentiment || []).forEach(function (t) { if (VAL[t] != null) (nt[day10(n.date)] = nt[day10(n.date)] || []).push(VAL[t]); }); });
+    var firstC = Object.keys(con).sort()[0] || null, firstHealth = [Object.keys(H).sort()[0], first.health].filter(Boolean).sort()[0] || null;
+    since = { health: firstHealth, money: firstTx, people: [firstC, first.people].filter(Boolean).sort()[0] || null, work: first.work || null, time: first.time || null, skills: first.skills || null, spirit: null };
+    for (var d = from, n = 0; d <= to && n < 800; d = T.add(d, 1), n++) {
+      var b = bd[d] || { pil: {}, total: 0, assumedDate: 0 }, h = H[d] || {}, pil = b.pil || {}, sleep = h.sleep_score != null ? +h.sleep_score : null;
+      var feelParts = [], cks = ck[d] || [];
+      if (nt[d]) feelParts.push(avg(nt[d]));
+      var cm = cks.map(function (c) { return c.mood != null ? five(+c.mood) : c.energy != null ? five(+c.energy) : null; }).filter(function (v) { return v != null; }); if (cm.length) feelParts.push(avg(cm));
+      var feel = feelParts.length ? avg(feelParts) : null, moodParts = feelParts.slice();
+      if (sleep != null) moodParts.push(sleep); if (h.stress_avg != null) moodParts.push(100 - +h.stress_avg);
+      var future = d > today, X = function (k) { return !since[k] || d < since[k]; };
+      var trainMin = es.filter(function (e) { return e.date === d && e.kind === "workout"; }).reduce(function (a, e) { return a + e.min; }, 0);
+      out[d] = { hours: pil, total: b.total || 0, assumed: b.assumedDate || 0, future: future, scores: future ? {} : {
+        health: T.SCORE.health({ ill: ill(d), sleep: sleep, trainMin: trainMin }),
+        money: T.SCORE.money({ noData: X("money"), in: (tx[d] || {}).in || 0, out: (tx[d] || {}).out || 0, big: big }),
+        people: T.SCORE.people({ noData: X("people"), contacts: con[d] || 0, events: ev[d] || 0, min: pil.people || 0 }),
+        work: T.SCORE.work({ noData: X("work"), min: pil.work || 0, done: done[d] || 0 }),
+        time: T.SCORE.time({ noData: X("time"), min: pil.time || 0 }),
+        skills: T.SCORE.skills({ noData: X("skills"), min: pil.skills || 0 }),
+        spirit: T.SCORE.spirit({ feel: feel }),
+        mood: T.SCORE.mood({ mood: moodParts.length ? avg(moodParts) : null }),
+        energy: T.SCORE.energy({ sleep: sleep, battery: h.body_battery_high != null ? +h.body_battery_high : null })
+      } };
+    }
+    return { days: out, since: since, big: big };
+  };
+
   /* ---------- spoken ---------- */
   var DAYN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   var sayH = function (min) { var h = Math.round(min / 60 * 2) / 2; return h === 1 ? "1 hour" : String(h).replace(".5", " and a half") + " hours"; };
