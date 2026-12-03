@@ -307,7 +307,7 @@
     if (mm.length) h += '<h3>Medical</h3><ul class="bp-med">' + mm.map(markHTML).join("") + "</ul>";
     if (S.adding) h += addForm3d(p);
     else if (S.marking) h += markForm(p);
-    else h += '<div class="bp-row"><button type="button" class="primary bp-addbtn" data-bp="add3d">' + (S.point3d ? "Add a note at this point" : "Add a note on this part") + '</button><button type="button" class="ghost" data-bp="mark3d">Mark a medical item</button></div>' +
+    else h += '<div class="bp-acts3"><button type="button" class="primary bp-addbtn" data-bp="add3d">' + (S.point3d ? "Add a note at this point" : "Add a note on this part") + '</button><button type="button" class="ghost" data-bp="mark3d">Mark a medical item</button></div>' +
       (S.point3d ? "" : '<p class="muted small">Tip: click the exact spot on the body first to pin the note there.</p>');
     if (S.msg) h += '<p class="bp-msg" role="status">' + esc(S.msg) + "</p>";
     return h;

@@ -42,7 +42,7 @@
 .bp-ph{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .bp-panel button{font:inherit;cursor:pointer}
 .bp-panel .primary,.bp-meas .primary{background:var(--text);color:var(--bg);border:0;border-radius:8px;padding:8px 14px;font-weight:600}
-.bp-panel .ghost{background:none;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:5px 10px;font-size:13px}
+.bp-panel .ghost{width:auto;height:auto;min-height:32px;background:none;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:5px 10px;font-size:13px}
 .bp-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .bp-jump{display:grid;grid-template-columns:12px 1fr;column-gap:8px;width:100%;text-align:start;background:none;border:1px solid transparent;border-radius:10px;padding:8px;color:var(--text)}
 .bp-jump:hover,.bp-jump:focus-visible{border-color:var(--line);outline:none}
@@ -104,3 +104,6 @@
 .sw.med{background:#6C7BD9} .pill.k-med{background:rgba(108,123,217,.16)} .bp-note.open{outline:2px solid var(--health,#00793D);outline-offset:3px;border-radius:10px}
 .bp-med{list-style:none;margin:0;padding:0;display:grid;gap:8px} .bp-mk{border:1px solid var(--line,rgba(60,50,15,.16));border-radius:10px;padding:8px 10px} .bp-mk summary{cursor:pointer;display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:32px} .bp-mk p{margin:6px 0}
 .bp-legendrow .bp-check{display:inline-flex;gap:6px;align-items:center;min-height:32px}
+
+/* 3D part panel: the header button never squeezes, the two actions wrap as whole buttons */
+.bp-ph>button{flex:none;white-space:nowrap;width:auto;min-width:0;padding:4px 12px} .bp-ph h2{min-width:0;overflow-wrap:anywhere} .bp-acts3{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center} .bp-acts3 button{white-space:nowrap} .bp-acts3 .bp-addbtn{margin-top:0}
