@@ -73,3 +73,48 @@ layers, pin). *Other options:* the stacked-rings drawing for Training (kept the 
 
 **Text sizes:** body text 14 px (door-card summary 13.5 px mono, which is visually larger than 14 px sans);
 labels 12 px; nothing smaller anywhere in the components.
+
+## Step 3: the Body page layout
+
+**One screen, sized from the window.** The Health page measures the height left under the planner's own top bar and
+lays out header, stat strip and the main area inside it; the main area takes the rest. Below 700 px of height the
+type, tiles and cards tighten; below 600 px the status line (sick or normal, Garmin, last workout) is hidden, since
+the same facts are on the stat tiles and door cards. *Other options:* fixed pixel sizes per breakpoint (breaks at
+in-between heights); letting the right column scroll as a whole (the brief asks for no page scrolling).
+
+**Columns 3 : 2** (`minmax(0,3fr) minmax(340px,2fr)`), which is 60 / 40 on wide windows; the side column never gets
+narrower than 340 px so the cards stay readable at 1,280 px.
+
+**Door cards on short windows.** Below 700 px of height each card puts its icon beside the summary, under the title
+strip; on taller windows the icon sits large in the middle, as in the brief's sketch. *Why:* at 585 px the stacked
+layout left the icon about 10 px tall. *Other option:* hiding the icons on short windows (rejected: they are the cards'
+identity).
+
+**Door-card summaries.** Training: sessions this week against the weekly target, or "Paused while you're sick" during
+a sick, injured or break period (the training page shows the same). Rest: the latest sleep score with "last night" or
+its date. Food: calories and protein today, or "Nothing logged yet". Medical: an open sick or injured period, else the
+next planned appointment, else "Nothing open". Food and Medical load the same extra data the sub-pages use, once.
+
+**Stat strip.** Each tile shows today's value, or the latest earlier value with its date ("51 · 2 Dec"); older than
+7 days it says "old" in the watch colour. The 30-day average sits under each value; with fewer than 3 readings it
+says "No 30-day average yet". The up/down arrows of the old tiles were dropped (the average next to the value says
+the same, and the brief's tile has no arrow). Weight opens Measurements. Refresh is the small icon at the end.
+
+**Notes panel.** "Body notes" under the cards: active notes with their status shape and part, "Cleared (n)" folded.
+"Add a note" now explains where to click (a note in 3D needs a spot on the body); clicking a part works as before.
+When a part is selected, its panel (load, notes, medical items, add note, mark) replaces the list in the same box,
+which scrolls inside itself if a muscle has many recent sets.
+
+**Canvas controls.** Search across the top left, the five view buttons top right, zoom bottom right, layer chips
+bottom left, the legend line inside the bottom edge. A layer's opacity slider opens from the small arrow next to its
+chip, or a long press (0.55 s) on the chip. The legend has the load ramp, a "Load colours on/off" switch (it was a
+checkbox under the figure), the three status shapes, "Show the 2D figure" and the credit.
+
+**Pins behind the body.** Each pin is drawn twice: a solid dot that the body hides when it is in front of it, and a
+22 % faint dot on top. From the front, a pin on the spine shows only as a faint dot; turn the body and it becomes
+solid. A faint pin cannot be clicked (a click goes to the part in front). A pin without its own point sits on its
+part's surface, facing front, or back for parts behind the body's midline. *Other option:* hiding back pins
+completely (rejected: a faint dot tells you a note is there).
+
+**The 2D figure** (no WebGL, or chosen) keeps its own layer buttons above it and its legend below it, inside the same
+left column, and its notes list stays on the right.

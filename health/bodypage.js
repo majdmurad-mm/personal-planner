@@ -1,16 +1,17 @@
-/* Health → Body: the main Health page. A status bar, the body figure with four layers (muscles, skeleton,
-   organs, outer body) and a measurements chart. Reads body_notes and measurements itself; everything else comes
-   from the Health page's own load (ctx.raw, ctx.M). Writes go straight to the owner's rows (RLS) and are
-   archived, never deleted. Missing values show "—", never 0.
+/* Health → Body: the main Health page, on one screen. The stat strip on top (health/strip.js); the 3D body large on
+   the left (or the 2D figure where 3D can't run); the four door cards (Training, Rest, Food, Medical) and the body
+   notes on the right. The measurements chart is its own view (ctx.view "measurements"), opened from the weight tile.
+   Reads body_notes, body_marks and measurements itself; everything else comes from the Health page's own load
+   (ctx.raw, ctx.M). Writes go straight to the owner's rows (RLS) and are archived, never deleted.
 
    PPBodyPage.render(host, ctx)
-     ctx = { M, raw, sb, userId, sample, now }   (sb/userId null in sample mode: nothing is written) */
+     ctx = { M, raw, sb, userId, sample, now, view }   (sb/userId null in sample mode: nothing is written) */
 (function () {
   var H = window.PPH, R = window.PPBodyRegions, F = window.PPBodyFigure;
   var esc = H.esc, num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
   var DAY = 864e5;
   var S = { host: null, ctx: null, layer: "muscle", mode: "load", sel: null, metric: "weight", range: 180, extra: null, extraFor: null, loading: false, msg: "", fig: null, adding: false,
-    v3d: null, part3d: null, point3d: null, load3d: true, marking: false, openNote: null, openItem: null, use2d: (function () { try { return localStorage.getItem("pp_body_2d") === "1"; } catch (e) { return false; } })() };
+    v3d: null, part3d: null, point3d: null, load3d: true, view: "body", sums: null, marking: false, openNote: null, openItem: null, use2d: (function () { try { return localStorage.getItem("pp_body_2d") === "1"; } catch (e) { return false; } })() };
   var LAYER3D_NAMES = { outer: "Outer body", muscles: "Muscle", skeleton: "Bone or joint", organs: "Organ" };
   /* the 3D models live in the public "anatomy" storage bucket (see LICENSES.md); sample mode passes ctx.anatomyBase */
   function anatomyBase() { var c = S.ctx; if (c.anatomyBase) return c.anatomyBase; try { return c.sb ? c.sb.storage.from("anatomy").getPublicUrl("v1/").data.publicUrl : null; } catch (e) { return null; } }
@@ -18,7 +19,10 @@
   function use3d() { return !S.use2d && window.PPBody3D && window.PPBody3D.supported() && !!anatomyBase(); }
   /* ---------- the 3D body: colours, markers, places ---------- */
   var L3TO2 = { muscles: "muscle", organs: "organ", skeleton: "skeleton", outer: "outer" }, L2TO3 = { muscle: "muscles", organ: "organs", skeleton: "skeleton", outer: "outer", any: "outer" };
-  var TONE_HEX = { pain: "#E4614F", watch: "#E2B04A", cleared: "#9A9384", medical: "#6C7BD9" };
+  /* status colours on the model (surfaces need a lighter amber than text); the page shows each with its shape too */
+  var TONES = { light: { pain: "#B23A26", watch: "#C48A12", cleared: "#8A877E", medical: "#3F4FB3" }, dark: { pain: "#EE7A63", watch: "#E6B54E", cleared: "#9C988D", medical: "#93A0F0" } };
+  function tone(t) { return TONES[themeOf()][t]; }
+  var SHAPE = { pain: "pain", watch: "watch", cleared: "cleared" };
   var MUSCLE_NEUTRAL = { light: "#C9BDB0", dark: "#7D736A" }, LOAD_GREEN = { light: "#1E9A55", dark: "#5CCB89" };
   var ITEM_KINDS = { appointment: "Appointment", document: "Document", period: "Sick or injured period" };
   function mix(a, b, t) { var p = function (h, i) { return parseInt(h.slice(1 + i * 2, 3 + i * 2), 16); }; return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16)).slice(-2); }).join(""); }
@@ -59,21 +63,21 @@
         MP.partsOf(g).forEach(function (x) { var node = v.nodeOf(x.name); if (node) p.muscles[node] = { color: mix(MUSCLE_NEUTRAL[th], LOAD_GREEN[th], 0.2 + 0.8 * Math.min(1, s / 16) * x.weight) }; });
       });
     }
-    (ex.marks || []).forEach(function (m) { var l = L2TO3[m.layer]; if (p[l]) p[l][m.part] = { color: TONE_HEX.medical }; });
+    (ex.marks || []).forEach(function (m) { var l = L2TO3[m.layer]; if (p[l]) p[l][m.part] = { color: tone("medical") }; });
     (ex.notes || []).forEach(function (n) {
       if (!n.part || n.state === "cleared") return; var l = L2TO3[n.layer], t = noteTone(n); if (!p[l]) return;
-      if (!(p[l][n.part] && p[l][n.part].tone === "pain")) p[l][n.part] = { color: TONE_HEX[t], tone: t };
+      if (!(p[l][n.part] && p[l][n.part].tone === "pain")) p[l][n.part] = { color: tone(t), tone: t };
     });
     return p;
   }
   function placeOf(node, point) { if (point && point.length === 3) return point.map(Number); var q = S.v3d && S.v3d.part(node); return q && q.center ? q.center : null; }
   function markers3d() {
     var ex = S.extra || {}, out = [];
-    (ex.notes || []).forEach(function (n) { if (!n.part) return; var at = placeOf(n.part, n.point); if (at) out.push({ id: n.id, kind: "note", node: n.part, point: at, color: TONE_HEX[noteTone(n)], label: n.title }); });
-    (ex.marks || []).forEach(function (m) { if (!m.point) return; var it = itemOf(m); out.push({ id: m.id, kind: "mark", node: m.part, point: m.point.map(Number), color: TONE_HEX.medical, label: it ? it.label : ITEM_KINDS[m.item_kind] }); });
+    (ex.notes || []).forEach(function (n) { if (!n.part) return; var own = n.point && n.point.length === 3, at = placeOf(n.part, n.point); if (at) out.push({ id: n.id, kind: "note", node: n.part, point: at, onCenter: !own, color: tone(noteTone(n)), label: n.title }); });
+    (ex.marks || []).forEach(function (m) { if (!m.point) return; var it = itemOf(m); out.push({ id: m.id, kind: "mark", node: m.part, point: m.point.map(Number), color: tone("medical"), label: it ? it.label : ITEM_KINDS[m.item_kind] }); });
     return out;
   }
-  function refresh3d(md) { if (!S.v3d) return; S.v3d.setPaint(paint3d(md || muscleData())); S.v3d.setMarkers(markers3d()); }
+  function refresh3d(md) { if (!S.v3d) return; S.v3d.setPaint(paint3d(md || muscleData())); S.v3d.setMarkers(markers3d()); S.v3d.setLegend(legend3d()); }
   function itemOf(m) {
     var it = S.extra && S.extra.items && S.extra.items[m.item_kind] && S.extra.items[m.item_kind][m.item_id]; if (!it) return null;
     var label = m.item_kind === "period" ? (({ sick: "Sick", injured: "Injured", "break": "Break" })[it.status] || "Period") + " from " + dlong(it.start_date) : it.title || ITEM_KINDS[m.item_kind];
@@ -130,8 +134,8 @@
     });
   }
 
-  /* ---------- status bar ---------- */
-  function statusBar() {
+  /* ---------- status bar: replaced by the shared stat strip (health/strip.js); kept for reference ---------- */
+  function statusBarOld() {
     var c = S.ctx, M = c.M, now = c.now || new Date(), today = iso(now);
     var daily = (c.raw.daily || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
     var todayRow = daily.filter(function (d) { return d.date === today; })[0] || {};
@@ -238,11 +242,13 @@
     if (S.part3d && !S.sel) return part3dHTML(S.part3d, md);
     if (!S.sel) {
       var active = notes.filter(function (n) { return n.state !== "cleared"; }), cleared = notes.filter(function (n) { return n.state === "cleared"; });
-      var row = function (n) { var r = n.region ? R.byId[n.region] : null; return '<li><button type="button" class="bp-jump" data-bp="jump" data-region="' + esc(n.region || "") + '" data-part="' + esc(n.part || "") + '" data-note="' + esc(n.id) + '"><span class="dot t-' + noteTone(n) + '"></span><b>' + esc(n.title) + "</b><span>" + esc(n.part_name || (r ? r.en : n.region)) + (n.layer === "any" ? "" : " · " + LAYER_NAMES[n.layer].toLowerCase()) + "</span></button></li>"; };
-      return '<h2>Body notes</h2>' + (S.loading ? '<p class="muted">Loading notes…</p>' : !notes.length ? '<p class="muted">No notes yet. Tap a part of the body to add one, or tell Claude.</p>' :
-        (active.length ? '<h3>Active</h3><ul class="bp-list">' + active.map(row).join("") + "</ul>" : '<p class="muted">Nothing active.</p>') +
+      var TONE_WORD = { pain: "Pain", watch: "Watch or recovering", cleared: "Cleared" };
+      var row = function (n) { var r = n.region ? R.byId[n.region] : null, t = noteTone(n); return '<li><button type="button" class="bp-jump" data-bp="jump" data-region="' + esc(n.region || "") + '" data-part="' + esc(n.part || "") + '" data-note="' + esc(n.id) + '">' + window.PPUI.status(SHAPE[t], TONE_WORD[t]) + '<b>' + esc(n.title) + "</b><span>" + esc(n.part_name || (r ? r.en : n.region)) + "</span></button></li>"; };
+      return '<div class="hx-nh"><h2 class="pp-rule"><span>Body notes</span></h2><button type="button" class="pp-btn sm br" data-bp="addhint">Add a note</button></div>' +
+        (S.loading ? '<p class="muted">Loading notes…</p>' : !notes.length ? '<p class="muted">No notes yet. Click a part of the body to add one, or tell Claude.</p>' :
+        (active.length ? '<ul class="bp-list">' + active.map(row).join("") + "</ul>" : '<p class="muted">Nothing active.</p>') +
         (cleared.length ? '<details class="bp-cleared"><summary>Cleared (' + cleared.length + ")</summary><ul class=\"bp-list\">" + cleared.map(row).join("") + "</ul></details>" : "")) +
-        '<p class="muted small">Tap a part of the body to see it, add a note or change one.</p>';
+        (S.msg ? '<p class="bp-msg" role="status">' + esc(S.msg) + "</p>" : "");
     }
     var r = R.byId[S.sel], h = '<div class="bp-ph"><h2>' + esc(r.en) + '</h2><button type="button" class="ghost" data-bp="close" aria-label="Back to all notes">All notes</button></div>';
     if (r.layer === "muscle") h += muscleBlock(r.part, md);
@@ -297,7 +303,7 @@
   }
   function part3dHTML(p, md) {
     var ex = S.extra || {}, notes = ex.notes || [], MP = window.PPMuscleParts, g = p.layer === "muscles" && MP ? MP.groupOf(p.name) : null, reg = regionFor(p);
-    var h = '<div class="bp-ph"><h2>' + esc(p.name) + '</h2><button type="button" class="ghost" style="white-space:nowrap" data-bp="close3d" aria-label="Back to all notes">All notes</button></div>' +
+    var h = '<div class="bp-ph"><h2>' + esc(p.name) + '</h2><button type="button" class="pp-btn sm br" data-bp="close3d" aria-label="Back to all notes">All notes</button></div>' +
       '<p class="muted">' + esc(LAYER3D_NAMES[p.layer] || p.layer) + (g ? " · part of " + esc(H.MUSCLES[g] || g) : "") + "</p>";
     if (g) h += muscleBlock(g, md);
     var mine = notes.filter(function (n) { return n.part ? n.part === p.node : !!reg && n.region === reg; })
@@ -307,7 +313,7 @@
     if (mm.length) h += '<h3>Medical</h3><ul class="bp-med">' + mm.map(markHTML).join("") + "</ul>";
     if (S.adding) h += addForm3d(p);
     else if (S.marking) h += markForm(p);
-    else h += '<div class="bp-acts3"><button type="button" class="primary bp-addbtn" data-bp="add3d">' + (S.point3d ? "Add a note at this point" : "Add a note on this part") + '</button><button type="button" class="ghost" data-bp="mark3d">Mark a medical item</button></div>' +
+    else h += '<div class="bp-acts3"><button type="button" class="pp-btn primary" data-bp="add3d">' + (S.point3d ? "Add a note at this point" : "Add a note on this part") + '</button><button type="button" class="pp-btn" data-bp="mark3d">Mark a medical item</button></div>' +
       (S.point3d ? "" : '<p class="muted small">Tip: click the exact spot on the body first to pin the note there.</p>');
     if (S.msg) h += '<p class="bp-msg" role="status">' + esc(S.msg) + "</p>";
     return h;
@@ -366,19 +372,38 @@
   }
 
   /* ---------- page ---------- */
+  /* ---------- the four door cards: Training, Rest, Food, Medical ---------- */
+  function doorsHTML() {
+    var c = S.ctx, M = c.M, U = window.PPUI, now = c.now || new Date(), sums = S.sums || {};
+    var train = M.paused ? "Paused while " + (M.current && M.current.status === "break" ? "on a break" : "you're " + (M.current ? M.current.status : "away")) : (M.weekDone || 0) + " of " + (M.cfg ? M.cfg.perWeek : 3) + " sessions this week";
+    var sl = null; for (var i = (M.days || []).length - 1; i >= 0 && !sl; i--) { var r = M.days[i].r; if (r && num(r.sleep_score) != null) sl = { v: num(r.sleep_score), d: M.days[i].d }; }
+    var rest = sl ? "Sleep " + Math.round(sl.v) + " · " + (H.dayDiff(now, sl.d) === 0 ? "last night" : sl.d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : "No sleep data yet";
+    var d = [["training", "01", "Training", "training", train], ["rest", "02", "Rest", "rest", rest], ["food", "03", "Food", "food", sums.food || (window.PPHealthSub ? "…" : "")], ["medical", "04", "Medical", "medical", sums.medical || (window.PPHealthSub ? "…" : "")]];
+    return '<nav class="pp-doors hx-doors" aria-label="Health pages">' + d.map(function (x) { return U.door({ num: x[1], name: x[2], icon: x[3], summary: x[4], attrs: ' data-tab="' + x[0] + '" data-door="' + x[0] + '" aria-label="' + x[2] + ": " + esc(x[4]) + '"' }); }).join("") + "</nav>";
+  }
+  function fillDoors() {
+    var h = S.host; if (!h || !S.sums) return;
+    [["food", S.sums.food], ["medical", S.sums.medical]].forEach(function (x) { var b = h.querySelector('[data-door="' + x[0] + '"]'); if (!b) return; var s = b.querySelector(".pp-door-s"); if (s) s.textContent = x[1]; b.setAttribute("aria-label", b.querySelector(".pp-door-h span").textContent + ": " + x[1]); });
+  }
+  function footHTML() {
+    var miss = S.extra && S.extra.missing.length ? " Some body tables are not set up yet (" + esc(S.extra.missing.join(", ")) + "); the page shows what it can." : "";
+    return '<footer class="hx-foot"><span>Wellness signals from your watch and training log, not medical advice.' + miss + "</span><span>Body: Z-Anatomy, after BodyParts3D, CC BY-SA 4.0.</span></footer>";
+  }
+  function paintMeasurements() {
+    S.host.innerHTML = '<section class="bp-meas hx-meas" aria-label="Measurements">' + chartHTML() + "</section>";
+    wireChart(S.host);
+  }
   function paint(keepFocus) {
     var c = S.ctx, host = S.host, md = muscleData();
     var focusSel = null, ae = host.getRootNode().activeElement;
     if (keepFocus && ae && host.contains(ae)) focusSel = ae.dataset.bp ? '[data-bp="' + ae.dataset.bp + '"]' + (ae.dataset.v ? '[data-v="' + ae.dataset.v + '"]' : "") : null;
-    var miss = S.extra && S.extra.missing.length ? '<p class="bp-warn" role="note">Some body tables are not set up yet (' + esc(S.extra.missing.join(", ")) + "). The page shows what it can.</p>" : "";
-    host.innerHTML = statusBar() + miss +
-      '<section class="bp-body" aria-label="Body"><div class="bp-figcol"><div class="bp-ctrl"' + (use3d() ? ' hidden' : '') + '><div class="seg" role="group" aria-label="Layer">' + R.LAYERS.map(function (l) { return '<button type="button" data-bp="layer" data-v="' + l + '" aria-pressed="' + (S.layer === l) + '">' + LAYER_NAMES[l] + "</button>"; }).join("") + "</div>" +
+    if (S.view === "measurements") { paintMeasurements(); if (focusSel) { var fm = host.querySelector(focusSel); if (fm) fm.focus({ preventScroll: true }); } return; }
+    host.innerHTML = (window.PPHStrip ? window.PPHStrip.html(c) : "") +
+      '<section class="hx-main" aria-label="Body"><div class="hx-figcol' + (use3d() ? " is3d" : " is2d") + '"><div class="bp-ctrl"' + (use3d() ? ' hidden' : '') + '><div class="seg" role="group" aria-label="Layer">' + R.LAYERS.map(function (l) { return '<button type="button" data-bp="layer" data-v="' + l + '" aria-pressed="' + (S.layer === l) + '">' + LAYER_NAMES[l] + "</button>"; }).join("") + "</div>" +
       (S.layer === "muscle" ? '<div class="seg small" role="group" aria-label="Muscle view"><button type="button" data-bp="mode" data-v="load" aria-pressed="' + (S.mode === "load") + '">Load</button><button type="button" data-bp="mode" data-v="strength" aria-pressed="' + (S.mode === "strength") + '">Strength</button></div>' : "") +
-      '</div><div id="bpFig"></div><div class="bp-legendrow">' + legend() + '</div></div><aside class="bp-panel" aria-live="polite">' + panelHTML(md) + "</aside></section>" +
-      '<section class="bp-meas" aria-label="Measurements"><h2>Measurements</h2>' + chartHTML() + "</section>";
-    if (use3d()) { mount3d(host.querySelector("#bpFig")); wireChart(host); if (focusSel) { var el3 = host.querySelector(focusSel); if (el3) el3.focus({ preventScroll: true }); } return; }
+      '</div><div id="bpFig" class="hx-fig"></div>' + (use3d() ? "" : '<div class="bp-legendrow pp-legend">' + legend() + "</div>") + '</div><aside class="hx-side">' + doorsHTML() + '<div class="bp-panel hx-panel" aria-live="polite">' + panelHTML(md) + "</div></aside></section>" + footHTML();
+    if (use3d()) { mount3d(host.querySelector("#bpFig")); if (focusSel) { var el3 = host.querySelector(focusSel); if (el3) el3.focus({ preventScroll: true }); } return; }
     S.fig = F.render(host.querySelector("#bpFig"), { layer: S.layer, lang: "en", paint: paintMap(md), onSelect: function (id) { S.sel = id; S.adding = false; S.msg = ""; paint(); var p = host.querySelector(".bp-panel h2"); if (p) { p.setAttribute("tabindex", "-1"); if (window.innerWidth < 760) p.scrollIntoView({ behavior: "smooth", block: "start" }); } } });
-    wireChart(host);
     if (focusSel) { var el = host.querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
   }
   function mount3d(slot) {
@@ -391,16 +416,21 @@
     refresh3d();
   }
   function legend() { var l = legend2d(); return use3d() ? l : l + back3dBtn(); }
-  function back3dBtn() { return !S.use2d || !window.PPBody3D || !window.PPBody3D.supported() || !anatomyBase() ? "" : ' <button type="button" class="ghost small" style="white-space:nowrap" data-bp="fig3d">Show the 3D body</button>'; }
+  function back3dBtn() { return !S.use2d || !window.PPBody3D || !window.PPBody3D.supported() || !anatomyBase() ? "" : '<span><button type="button" class="pp-link" data-bp="fig3d">Show the 3D body</button></span>'; }
+  /* the one legend line inside the bottom of the 3D canvas (the credit sits next to it) */
+  function legend3d() {
+    var U = window.PPUI;
+    return (S.load3d ? '<span>' + U.ramp() + "Sets in 7 days: none → 16+</span>" : "") +
+      '<span><button type="button" class="pp-link" data-bp="load3d" aria-pressed="' + S.load3d + '">Load colours ' + (S.load3d ? "on" : "off") + "</button></span>" +
+      "<span>" + U.status("pain") + "Pain</span><span>" + U.status("watch") + "Watch</span><span>" + U.status("medical") + "Medical</span>" +
+      '<span><button type="button" class="pp-link" data-bp="fig2d">Show the 2D figure</button></span>';
+  }
   function legend2d() {
-    if (use3d()) return '<span class="muted small">Drag to turn, pinch or scroll to zoom. Tap a part to open it, or a dot to open its note.</span>' +
-      '<label class="bp-check small"><input type="checkbox" data-bp="load3d"' + (S.load3d ? " checked" : "") + '> Colour muscles by training load</label>' +
-      (S.load3d ? '<span><i class="sw load"></i>Sets in the last 7 days: none → 16 or more</span>' : "") +
-      '<span><i class="sw pain"></i>Pain or injury</span><span><i class="sw watch"></i>Watch or recovering</span><span><i class="sw med"></i>Medical item</span>' +
-      ' <button type="button" class="ghost small" style="white-space:nowrap" data-bp="fig2d">Show the 2D figure</button>';
-    if (S.layer === "muscle" && S.mode === "load") return '<span><i class="sw load"></i>Sets in the last 7 days: none → 16 or more</span>';
-    if (S.layer === "muscle") return '<span><i class="sw good"></i>Stronger than the month before</span><span><i class="sw watch"></i>Weaker</span><span class="muted">Estimated 1RM of the main exercise</span>';
-    return '<span><i class="sw watch"></i>Watch or recovering</span><span><i class="sw pain"></i>Pain or injury</span><span><i class="sw cleared"></i>Cleared</span><span><i class="sw glow"></i>Highlighted</span>';
+    var U = window.PPUI;
+    if (use3d()) return legend3d();
+    if (S.layer === "muscle" && S.mode === "load") return '<span>' + U.ramp() + "Sets in the last 7 days: none → 16 or more</span>";
+    if (S.layer === "muscle") return '<span><i class="sw good"></i>Stronger than the month before</span><span><i class="sw watch"></i>Weaker</span><span>Estimated 1RM of the main exercise</span>';
+    return "<span>" + U.status("watch") + "Watch or recovering</span><span>" + U.status("pain") + "Pain or injury</span><span>" + U.status("cleared") + 'Cleared</span><span><i class="sw glow"></i>Highlighted</span>';
   }
 
   /* ---------- actions ---------- */
@@ -421,7 +451,8 @@
     if (a === "range") { S.range = +t.dataset.v; return paint(true); }
     if (a === "close") { S.sel = null; S.adding = false; S.msg = ""; return paint(); }
     if (a === "close3d") { S.part3d = null; S.point3d = null; S.adding = false; S.marking = false; if (S.v3d) S.v3d.select(null); return paint(true); }
-    if (a === "load3d") { S.load3d = !!t.checked; refresh3d(); var lr = S.host.querySelector(".bp-legendrow"); if (lr) { lr.innerHTML = legend(); var cb = lr.querySelector('[data-bp="load3d"]'); if (cb) cb.focus(); } return; }
+    if (a === "load3d") { S.load3d = !S.load3d; refresh3d(); var cb = S.host.querySelector('[data-bp="load3d"]'); if (cb) cb.focus(); return; }
+    if (a === "addhint") { S.msg = use3d() ? "Click the spot on the body where the note belongs, then choose “Add a note at this point”." : "Tap the part of the body where the note belongs, then choose “Add a note”."; repaintPanel(); var m = S.host.querySelector(".hx-panel .bp-msg"); if (m) m.setAttribute("tabindex", "-1"); return; }
     if (a === "add3d") { S.adding = true; S.marking = false; S.msg = ""; var pn = repaintPanel(); var ti = pn && pn.querySelector('.bp-add input[name="title"]'); if (ti) ti.focus(); return; }
     if (a === "mark3d") { S.marking = true; S.adding = false; S.msg = ""; var pn2 = repaintPanel(); var se = pn2 && pn2.querySelector('.bp-add select'); if (se) se.focus(); return; }
     if (a === "unmark") { var mid = t.dataset.mark; return write(function (s) { return s.from("body_marks").update({ archived_at: now }).eq("id", mid); }, "Mark removed. It is kept, just no longer shown."); }
@@ -467,7 +498,9 @@
 
   function render(host, ctx) {
     var fresh = S.host !== host;
-    S.host = host; S.ctx = ctx;
+    S.host = host; S.ctx = ctx; S.view = ctx.view === "measurements" ? "measurements" : "body";
+    if (window.PPHStrip) window.PPHStrip.loadWeights(ctx, function () { var st = S.host && S.host.querySelector(".hx-strip"); if (st) st.outerHTML = window.PPHStrip.html(S.ctx); });
+    if (S.view === "body" && window.PPHealthSub && window.PPHealthSub.summaries) window.PPHealthSub.summaries(ctx, function (s) { S.sums = s; fillDoors(); });
     if (fresh) {
       host.addEventListener("click", onClick); host.addEventListener("submit", onSubmit);
       var lastW = 0, tm = null; window.addEventListener("resize", function () { clearTimeout(tm); tm = setTimeout(function () { if (!S.host || !S.host.isConnected) return; var w = S.host.clientWidth; if (Math.abs(w - lastW) > 40) { lastW = w; paint(true); } }, 200); });

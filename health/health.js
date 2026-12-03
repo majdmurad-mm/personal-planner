@@ -16,11 +16,16 @@
     if (!S.hp) return; var p = themePref(), t = p === "auto" ? (document.documentElement.dataset.theme === "dark" ? "dark" : "light") : p;
     S.hp.dataset.theme = t; $$(".chip-t").forEach(function (c) { c.setAttribute("aria-pressed", c.dataset.t === p); });
   }
+  /* the planner UI fonts, hosted in the repo (shared/ui/fonts.css): font faces only work from the document head */
   function fonts() {
-    if (document.getElementById("pphFonts") || !window.fetch) return;
-    var el = document.createElement("style"); el.id = "pphFonts"; document.head.appendChild(el);
-    fetch("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..700&family=Instrument+Sans:wght@400;500;600&display=swap")
-      .then(function (r) { return r.ok ? r.text() : ""; }).then(function (css) { el.textContent = css.split("'Archivo'").join("'Archivo Health'"); }).catch(function () { /* system fonts are fine */ });
+    if (document.getElementById("ppuiFonts")) return;
+    var l = document.createElement("link"); l.id = "ppuiFonts"; l.rel = "stylesheet"; l.href = BASE + "../shared/ui/fonts.css?v=" + VER; document.head.appendChild(l);
+  }
+  /* the Body page fits one screen: the height left under the planner's own top bar (phones have one) */
+  function fit() {
+    if (!S.hp || !S.host) return;
+    var top = Math.max(0, S.host.getBoundingClientRect().top + window.scrollY);
+    S.hp.style.setProperty("--hx-vh", Math.max(320, (document.documentElement.clientHeight || window.innerHeight) - top) + "px");
   }
 
   /* ---------- body figure ---------- */
@@ -147,14 +152,15 @@
   function paintPage(focusSel) {
     if (!focusSel) focusSel = focusKey();
     var M = S.M; H.charts.length = 0;
-    var tab = S.ui.detail ? "detail" : (S.ui.tab || "body"), SUB = { training: 1, rest: 1, food: 1, medical: 1 };
+    var tab = S.ui.detail ? "detail" : (S.ui.tab || "body"), SUB = { training: 1, rest: 1, food: 1, medical: 1, measurements: 1 };
     if (tab === "body" && window.PPBodyPage) S.hp.innerHTML = H.bodyShellHTML(M);
     else if (SUB[tab] && window.PPHealthSub) S.hp.innerHTML = H.subShellHTML(M, tab, S.ui);
-    else S.hp.innerHTML = H.pageHTML(M, Object.assign({}, S.ui, { navHTML: H.navHTML(null) }));
-    $$(".chip-t").forEach(function (c) { c.onclick = function () { try { localStorage.setItem(THEME_KEY, c.dataset.t); } catch (e) { } applyTheme(); }; });
-    $("#refresh").onclick = function () { load(true); };
+    else S.hp.innerHTML = H.pageHTML(M, Object.assign({}, S.ui, { navHTML: H.navHTML(S.ui.detail) }));
+    S.hp.dataset.page = tab === "detail" ? S.ui.detail : tab; fit(); requestAnimationFrame(fit);
     applyTheme(); if ($("#stage")) wireBody(); wireCharts(); wirePillars(); countUp(); paintFigures();
-    var ctx = { M: M, raw: S.raw, sb: S.opts.sb, userId: S.opts.userId, sample: !!M.sample, now: S.opts.now || new Date(), ui: S.ui, reload: function () { load(true); } };
+    var ctx = { M: M, raw: S.raw, sb: S.opts.sb, userId: S.opts.userId, sample: !!M.sample, now: S.opts.now || new Date(), ui: S.ui, reload: function () { load(true); }, view: S.ui.tab === "measurements" ? "measurements" : "body", anatomyBase: S.opts.anatomyBase };
+    var hs = $("#hxStrip");
+    if (hs && window.PPHStrip) { hs.outerHTML = window.PPHStrip.html(ctx, { compact: true }); window.PPHStrip.loadWeights(ctx, function () { var st = $(".hx-sub .hx-strip"); if (st) st.outerHTML = window.PPHStrip.html(ctx, { compact: true }); }); }
     if ($("#bodyPage")) window.PPBodyPage.render($("#bodyPage"), ctx);
     if ($("#subPage")) window.PPHealthSub.render($("#subPage").dataset.sub, $("#subPage"), ctx);
     if (S.ui.tab === "training" && !S.ui.detail && H.libState === "idle") H.loadLibrary(function () { if (S.ui.tab === "training" && !S.ui.detail) paintPage(); });
@@ -235,6 +241,8 @@
     if (t.dataset.day) { var k = t.dataset.day; S.ui = Object.assign({}, ui, { day: k, histAll: true }); paintPage(); var w = $("#w-" + k); if (w) { w.open = true; w.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" }); w.querySelector("summary").focus({ preventScroll: true }); } return; }
     if (t.dataset.ex) { S.ui = Object.assign({}, ui, { ex: t.dataset.ex }); paintPage('[data-ex="' + t.dataset.ex.replace(/"/g, '\\"') + '"]'); var x = $(".exd"); if (x && x.getBoundingClientRect().top > window.innerHeight) x.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" }); return; }
     if (a === "back") return go(null);
+    if (a === "refresh") return load(true);
+    if (a === "go-measurements") { S.ui = { tab: "measurements" }; return paintPage(".hx-crumb .pp-tab"); }
     if (a === "logday") { var nd = new Date((ui.logDay || isoToday()) + "T12:00:00"); nd.setDate(nd.getDate() + (+t.dataset.d)); var ns = nd.toISOString().slice(0, 10); S.ui = Object.assign({}, ui, { logDay: ns > isoToday() ? isoToday() : ns }); paintPage(); return; }
     if (a === "logset") return logWrite(t.dataset.id, (ui.logDay || isoToday()), t.getAttribute("aria-pressed") === "true" ? "false" : "true");
     if (a === "checkin") { S.ui = Object.assign({}, ui, { checkin: !ui.checkin }); paintPage(ui.checkin ? '[data-act="checkin"]' : "#fCheckin input"); return; }
@@ -288,10 +296,11 @@
     if (S.host !== el) {
       S.host = el; S.root = el.shadowRoot || el.attachShadow({ mode: "open" }); S.root.innerHTML = "";
       var link = document.createElement("link"); link.rel = "stylesheet"; link.href = BASE + "health.css?v=" + VER;
-      var hp = S.hp = document.createElement("div"); hp.className = "hp"; hp.style.visibility = "hidden";
+      var hp = S.hp = document.createElement("div"); hp.className = "hp ppui"; hp.style.visibility = "hidden";
       var show = function () { hp.style.visibility = ""; }; link.onload = show; link.onerror = show; setTimeout(show, 2500);
       S.root.appendChild(link);
-      ["figure.css", "bodypage.css", "subpages.css"].forEach(function (f) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = BASE + f + "?v=" + VER; S.root.appendChild(l); });
+      /* the earlier Health styles first, then the planner's shared UI (tokens, components) and the redesign on top */
+      ["figure.css", "bodypage.css", "subpages.css", "../shared/ui/tokens.css", "../shared/ui/components.css", "hx.css"].forEach(function (f) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = BASE + f + "?v=" + VER; S.root.appendChild(l); });
       S.root.appendChild(hp); S.M = null; S.loadedAt = 0;
       hp.addEventListener("click", onClick); hp.addEventListener("submit", onSubmit);
       /* Escape leaves a detail view, from anywhere on the page except a form field */
@@ -301,6 +310,7 @@
         go(null);
       });
       fonts(); applyTheme();
+      var ft = null; window.addEventListener("resize", function () { clearTimeout(ft); ft = setTimeout(fit, 120); });
       if (window.MutationObserver) new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     }
     var changed = !S.opts || S.opts.userId !== opts.userId || S.opts.raw !== opts.raw; S.opts = opts;

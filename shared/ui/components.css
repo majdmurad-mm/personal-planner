@@ -93,10 +93,11 @@ button.pp-stat:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
   transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
 .pp-door-h{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--ui-line);font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track)}
 .pp-door-h b{font-weight:600;padding:0 4px;border:1px solid currentColor;border-radius:2px;line-height:1.35}
-.pp-door-i{display:grid;place-items:center;min-height:0;padding:12px}
-.pp-door-f{position:relative;display:grid;place-items:center;width:var(--door-icon,64px);height:var(--door-icon,64px)}
+/* the icon frame takes the space the card has (never more than --door-icon), so its crop marks never touch the text */
+.pp-door-i{display:grid;place-items:center;min-height:0;overflow:hidden;container-type:size}
+.pp-door-f{position:relative;display:grid;place-items:center;width:min(var(--door-icon,64px),calc(100cqh - 20px),calc(100cqw - 20px));height:min(var(--door-icon,64px),calc(100cqh - 20px),calc(100cqw - 20px))}
 .pp-door-f svg{width:78%;height:78%}
-.pp-door-s{padding:6px 10px 8px;border-top:1px dotted var(--ui-line-strong);font:400 13.5px/1.35 var(--ui-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-door-s{padding:6px 10px 8px;border-top:1px dotted var(--ui-line-strong);font:400 14px/1.35 var(--ui-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp-door:hover,.pp-door:focus-visible{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
 .pp-door:hover{box-shadow:var(--ui-hover)}
 .pp-door:hover .pp-cm,.pp-door:focus-visible .pp-cm{border-color:var(--ui-accent-ink)}

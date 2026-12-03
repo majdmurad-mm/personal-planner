@@ -402,5 +402,19 @@
     if (!S.ex || S.exFor !== key) { S.ex = null; paint(); fetchExtra(function () { paint(true); }); }
     else paint();
   }
-  window.PPHealthSub = { render: render, state: S, _weeks: function () { return trainingWeeks(); }, _streak: streakOf };
+  /* one live line each for the Food and Medical door cards on the Body page (loads the same extra data, once) */
+  function summaries(ctx, done) {
+    var key = ctx.sample || !ctx.userId ? "sample" : ctx.userId;
+    var out = function () {
+      var td = today(), t = dayTotals(td), food = t.n ? fx(t.kcal) + " kcal · " + fx(t.p) + " g protein" : "Nothing logged yet";
+      var open = (S.ex.status || []).filter(function (p) { return !p.end_date || String(p.end_date) >= td; }).sort(function (a, b) { return String(b.start_date).localeCompare(String(a.start_date)); })[0];
+      var next = (S.ex.appts || []).filter(function (a) { return (a.status || "planned") === "planned" && String(a.date) >= td; }).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); })[0];
+      var medical = open ? (STATUS_LABEL[open.status] || "Sick") + " since " + dlong(String(open.start_date).slice(0, 10)) : next ? (APPT_KIND[next.kind] || "Appointment") + " · " + dlong(String(next.date).slice(0, 10)) : "Nothing open";
+      done({ food: food, medical: medical });
+    };
+    if (S.ex && S.exFor === key) return out();
+    if (!S.ctx || S.exFor !== key) S.ctx = ctx;
+    fetchExtra(out);
+  }
+  window.PPHealthSub = { render: render, state: S, summaries: summaries, _weeks: function () { return trainingWeeks(); }, _streak: streakOf };
 })();

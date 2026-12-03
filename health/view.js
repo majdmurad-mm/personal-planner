@@ -11,13 +11,16 @@
   var hours = function (d) { return d.getHours() + d.getMinutes() / 60; };
   var tag = function (M) { return M.sample ? ' <span class="tag">SAMPLE</span>' : ""; };
 
+  /* the page header in the new look: HEALTH · the date, and one line of status (sick or normal, Garmin, last workout).
+     The Auto / Light / Dark switch moved to Settings and refresh to the end of the stat strip. */
   function header(M) {
-    var c = M.current, status = c ? '<b class="ic watch">◐</b> ' + ({ sick: "Sick", injured: "Injured", "break": "On a break" }[c.status]) + " since " + dstr(c.from) : '<b class="ic good">●</b> Normal';
+    var c = M.current, U = window.PPUI;
+    var status = c ? (U ? U.status("watch") : "") + " " + ({ sick: "Sick", injured: "Injured", "break": "On a break" }[c.status]) + " since " + dstr(c.from) : "Normal";
     var g = M.synced ? "Garmin synced " + (H.dayDiff(M.now, M.synced) === 0 ? H.pad2(M.synced.getHours()) + ":" + H.pad2(M.synced.getMinutes()) : dstr(M.synced)) : M.hasToday ? "Garmin data in for today" : "No Garmin data for today yet";
     var w = M.last ? "Last workout " + (M.last.ago === 0 ? "today" : M.last.ago === 1 ? "yesterday" : wd(M.last.d)) : "No workouts logged yet";
-    return '<header class="top"><div class="title"><p class="eyebrow">Health</p><h1>' + M.now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + '</h1></div><div class="meta"><span class="status">' + status + '</span><span class="fresh">' + g + " · " + w + '</span></div>' +
-      '<div class="tools"><div class="seg small" role="group" aria-label="Appearance">' + [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(function (t) { return '<button class="chip-t" data-t="' + t[0] + '" aria-pressed="false">' + t[1] + "</button>"; }).join("") + '</div><button id="refresh" class="ghost" aria-label="Reload health data" title="Reload">↻</button></div></header>';
+    return '<header class="hx-head"><h1 class="pp-title">Health <span class="hx-date">· ' + M.now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + '</span></h1><p class="hx-meta"><span class="status">' + status + "</span><span>" + g + "</span><span>" + w + "</span></p></header>";
   }
+  H.headerHTML = header;
 
   function halo(M) {
     var W = 184, Hh = 444, r = W / 2, d = "M" + r + " 0A" + r + " " + r + " 0 0 1 " + W + " " + r + "V" + (Hh - r) + "A" + r + " " + r + " 0 0 1 0 " + (Hh - r) + "V" + r + "A" + r + " " + r + " 0 0 1 " + r + " 0", at = 0, out = "";
@@ -185,21 +188,29 @@
   H.pillarsHTML = pillars; H.contribHTML = contrib; H.planHTML = plan; H.trainingHTML = training; H.nutritionHTML = nutrition; H.extrasHTML = extras;
   /* Health tabs (Planner V2): Body is the main page; the overview below stays until Training, Rest, Food and
      Medical replace it. */
+  /* Health pages (redesign): Body is the main page; Training, Rest, Food, Medical and Measurements open as full pages
+     from its door cards and the weight tile. Every other page shows a breadcrumb, "[ Health ] / <page>". */
+  var PAGES = { training: ["Training", "training"], rest: ["Rest", "rest"], food: ["Food", "food"], medical: ["Medical", "medical"], measurements: ["Measurements", "measure"],
+    dailylog: ["Daily log", "body"], records: ["Records", "medical"], workouts: ["Workouts", "training"], sleep: ["Sleep", "rest"], readiness: ["Readiness", "rest"] };
+  H.PAGES = PAGES;
   H.navHTML = function (tab) {
-    return '<nav class="hnav" aria-label="Health pages">' + [["body", "Body"], ["training", "Training"], ["rest", "Rest"], ["food", "Food"], ["medical", "Medical"]].map(function (t) {
-      return '<button type="button" data-tab="' + t[0] + '"' + (t[0] === tab ? ' aria-current="page"' : "") + ">" + t[1] + "</button>"; }).join("") + "</nav>";
+    var U = window.PPUI, p = PAGES[tab] || [tab ? String(tab).charAt(0).toUpperCase() + String(tab).slice(1) : "Health", "body"];
+    if (!tab || tab === "body") return "";
+    return '<nav class="hx-crumb" aria-label="Breadcrumb"><a class="pp-tab" href="#/health" data-tab="body">Health</a><span class="hx-sep" aria-hidden="true">/</span><span class="hx-here" aria-current="page">' + (U ? U.icon(p[1]) : "") + "<span>" + p[0] + "</span></span></nav>";
   };
+  var FOOT = '<footer class="hx-foot"><span>Wellness signals from your watch and training log, not medical advice.</span>';
+  function ribbonHTML(M) { return M.sample ? '<p class="hx-sample" role="note"><b>Sample data</b> · no health data has been synced yet · nothing here is yours</p>' : ""; }
+  H.ribbonHTML = ribbonHTML;
   H.bodyShellHTML = function (M) {
-    var ribbon = M.sample ? '<div class="sample" role="note"><b>SAMPLE DATA</b> · no health data has been synced yet · nothing below is yours</div>' : "";
-    return ribbon + '<div class="wrap">' + header(M) + H.navHTML("body") + '<div id="bodyPage"></div>' +
-      '<footer class="foot"><p>These are wellness signals from your watch and training log, not medical advice.</p><p>Body figure: original artwork for this planner.</p></footer></div><div id="tip" class="tip" hidden></div>';
+    return '<div class="hx hx-bodypage">' + header(M) + ribbonHTML(M) + '<div id="bodyPage" class="hx-bp"></div></div><div id="tip" class="tip" hidden></div>';
   };
-  /* Training, Rest, Food, Medical: new parts in #subPage, sections reused from the earlier page below them */
+  /* Training, Rest, Food, Medical, Measurements: a full page each with the breadcrumb and the compact stat strip; new parts
+     in #subPage, sections reused from the earlier page below them (Measurements is the Body page's chart, #bodyPage) */
   H.subShellHTML = function (M, tab, ui) {
-    var ribbon = M.sample ? '<div class="sample" role="note"><b>SAMPLE DATA</b> · no health data has been synced yet · nothing below is yours</div>' : "";
     var legacy = tab === "training" ? H.sectionHTML("workouts", M, ui) : tab === "rest" ? H.sectionHTML("sleep", M, ui) + H.sectionHTML("readiness", M, ui) : "";
-    return ribbon + '<div class="wrap">' + header(M) + H.navHTML(tab) + '<div id="subPage" data-sub="' + tab + '"></div>' + (legacy ? '<div id="subLegacy" class="detail" data-d="' + (tab === "training" ? "workouts" : "sleep") + '">' + legacy + "</div>" : "") +
-      '<footer class="foot"><p>These are wellness signals from your watch and training log, not medical advice.</p>' + (tab === "training" ? '<p>Exercise pictures from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a>, public domain.</p>' : "") + '</footer></div><div id="tip" class="tip" hidden></div>';
+    var body = tab === "measurements" ? '<div id="bodyPage" class="hx-measpage"></div>' : '<div id="subPage" data-sub="' + tab + '"></div>' + (legacy ? '<div id="subLegacy" class="detail" data-d="' + (tab === "training" ? "workouts" : "sleep") + '">' + legacy + "</div>" : "");
+    return '<div class="hx hx-sub" data-page="' + tab + '">' + H.navHTML(tab) + header(M) + ribbonHTML(M) + '<div id="hxStrip"></div>' + body +
+      FOOT + (tab === "training" ? '<span>Exercise pictures from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a>, public domain.</span>' : "") + '</footer></div><div id="tip" class="tip" hidden></div>';
   };
   H.layerControls = function () {
     return '<div class="controls"><div class="seg" role="group" aria-label="Body layer">' + [["recovery", "Recovery"], ["week", "Week"], ["vitals", "Vitals"], ["flags", "Pains"]].map(function (l) { return '<button class="chip-l" data-l="' + l[0] + '" aria-pressed="false">' + l[1] + "</button>"; }).join("") +

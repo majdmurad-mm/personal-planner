@@ -2,29 +2,43 @@
 
    PPBody3D.supported()                → false without WebGL, on a weak device, or with ?body2d in the address
    PPBody3D.mount(el, opts) → viewer   (or null when not supported: the page then shows the 2D figure)
-     opts.base      folder with outer.glb, skeleton.glb, muscles.glb, organs.glb, parts.json
+     opts.base      folder with the layer files (<layer>.glb) and parts.json
      opts.theme     'light' | 'dark'
+     opts.layers    the layers offered, in order (default: PPBody3D.LAYERS)
+     opts.start     the layers switched on at the start (default: the first one)
      opts.onSelect(part | null, point)  part = { node, name, layer, side, center }; point = [x,y,z] where it was clicked, or null
      opts.onMarker(marker)             a marker was clicked (the marker object passed to setMarkers)
      opts.onParts()                    the part list (parts.json) has loaded
+     opts.onLayers(state)              a layer was switched or its opacity changed
      opts.paint     { layer: { node: { color: '#rrggbb' }, '*': { color } } }   colours for parts; '*' = every other part of that layer
    viewer.el (move it into the page after each repaint; the WebGL canvas survives), viewer.select(node),
-   viewer.fly(nodes), viewer.goToNode(node), viewer.setPaint(paint), viewer.setMarkers([{ id, point, color, label }]),
-   viewer.part(node) / viewer.nodeOf(name) → part info, viewer.setTheme(t), viewer.search(text), viewer.destroy()
+   viewer.fly(nodes), viewer.goToNode(node), viewer.setPaint(paint), viewer.setMarkers([{ id, node, point, onCenter, color, label }]),
+   viewer.setLegend(html), viewer.part(node) / viewer.nodeOf(name) → part info, viewer.setTheme(t), viewer.search(text),
+   viewer.destroy()
 
-   Models: Z-Anatomy, after BodyParts3D (CC BY-SA 4.0); outer body from MakeHuman (CC0). See LICENSES.md.
-   The outer body loads first; the other layers only when they are switched on. Nothing is drawn while the page
-   is hidden or the viewer is off screen, and with reduced motion the camera jumps instead of flying. */
+   The controls sit on the canvas edges, in the planner's shared UI (shared/ui/components.css: bracket buttons,
+   chips, a pressed-in search field): search across the top, the views top right, zoom bottom right, the layer chips
+   bottom left (the small arrow, or a long press on the chip, opens that layer's opacity slider), and one legend line
+   inside the bottom edge with the credit.
+
+   Pins: each marker is drawn twice, a solid dot that the body hides when it is behind it, and a faint dot on top,
+   so a pin on the far side of the body shows only faintly and never through the front. A pin without its own point
+   sits on the part's surface, facing front (or back for parts behind the body's midline).
+
+   Models: Z-Anatomy, after BodyParts3D (CC BY-SA 4.0). See LICENSES.md. Layers load only when switched on. Nothing is
+   drawn while the page is hidden or the viewer is off screen, and with reduced motion the camera jumps instead of
+   flying. */
 (function () {
   var THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.160.0/";
-  var LAYERS = [["outer", "Outer body"], ["muscles", "Muscles"], ["skeleton", "Skeleton"], ["organs", "Organs"]];
+  var NAMES = { outer: "Outer body", muscles: "Muscles", skeleton: "Skeleton", organs: "Organs" };
   var BASE_COLOR = { light: { outer: 0xC9A68C, muscles: 0xB5534B, skeleton: 0xE6DFCC, organs: 0x7C9CC2 }, dark: { outer: 0xB89580, muscles: 0xC0625A, skeleton: 0xD9D1BC, organs: 0x86A5CB } };
+  var ROUGH = { outer: 0.7, muscles: 0.7, skeleton: 0.55, organs: 0.7 };
   var HIGHLIGHT = { light: 0x00793D, dark: 0x5CCB89 };          // Health green (the glow of a selected part)
   var SELECTED = { light: 0xF3F7F1, dark: 0xE9F5EC };            // a selected part turns pale and glows green, apart from the load colours
   var DEFAULT_OPACITY = { outer: 1, muscles: 1, skeleton: 1, organs: 1 };
-  // what people type → parts (matched against clear names); "left"/"right" in the text narrows to one side
   /* GLTFLoader cleans node names the way three.js PropertyBinding does: spaces → _, and . : / [ ] dropped */
   function key(n) { return String(n).replace(/\s/g, "_").replace(/[\[\]\.:\/]/g, ""); }
+  // what people type → parts (matched against clear names); "left"/"right" in the text narrows to one side
   var WORDS = [
     [/lower back|low back|lumbar/, /vertebra l[1-5]\b|intervertebral disc l|lumborum|lumbar|multifidus/],
     [/upper back/, /vertebra t\d|trapezius|rhomboid/], [/\bneck\b/, /vertebra c\d|sternocleidomastoid|scalene/],
@@ -39,6 +53,7 @@
   ];
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var reduced = function () { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+  var icon = function (n) { return window.PPUI ? window.PPUI.icon(n) : ({ plus: "+", minus: "−", caret: "▾", search: "" }[n] || ""); };
   var lib = null;
   function loadLib() {
     if (lib) return lib;
@@ -51,6 +66,7 @@
     return lib;
   }
   var P = window.PPBody3D = {};
+  P.LAYERS = ["outer", "muscles", "skeleton", "organs"];
   P.supported = function () {
     try {
       if (/[?&#]body2d\b/.test(location.search + location.hash)) return false;
@@ -60,56 +76,60 @@
       return !(cores <= 2 && mem <= 2);                  // a very weak device gets the 2D figure
     } catch (e) { return false; }
   };
-  var CSS = ".b3{position:relative;display:grid;gap:8px}" +
-    ".b3-stage{position:relative;height:min(72vh,680px);min-height:380px;border-radius:14px;overflow:hidden;background:var(--b3-bg,#ece8de);touch-action:none}" +
-    ".b3-stage canvas{display:block;width:100%;height:100%;outline:none}.b3-stage canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--b3-hl)}" +
-    ".b3-wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--b3-muted);font-size:13.5px;pointer-events:none}" +
-    ".b3-views{position:absolute;right:8px;top:8px;display:grid;grid-template-columns:repeat(3,auto);gap:4px}" +
-    ".b3 button{font:inherit;cursor:pointer}" +
-    ".b3-views button,.b3-zoom button{min-width:40px;min-height:36px;border-radius:9px;border:1px solid var(--b3-line);background:var(--b3-card);color:var(--b3-text);font-size:12.5px;padding:4px 8px}" +
-    ".b3-views button:hover,.b3-zoom button:hover{border-color:var(--b3-text)}" +
-    ".b3-zoom{position:absolute;right:8px;bottom:8px;display:grid;gap:4px}" +
-    ".b3-tip{position:absolute;pointer-events:none;background:var(--b3-text);color:var(--b3-card);font-size:12.5px;padding:4px 8px;border-radius:7px;white-space:nowrap;transform:translate(-50%,-130%)}" +
-    ".b3-layers{display:grid;gap:6px}" +
-    ".b3-layer{display:grid;grid-template-columns:auto 1fr minmax(80px,140px);gap:10px;align-items:center;font-size:13.5px}" +
-    ".b3-layer label{display:flex;gap:8px;align-items:center;min-height:32px;cursor:pointer}" +
-    ".b3-layer input[type=checkbox]{width:18px;height:18px;accent-color:var(--b3-hl)}" +
-    ".b3-layer input[type=range]{width:100%;accent-color:var(--b3-hl)}.b3-layer .b3-st{color:var(--b3-muted);font-size:12px}" +
-    ".b3-find{position:relative}.b3-find input{width:100%;box-sizing:border-box;border:1px solid var(--b3-line);border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;background:var(--b3-card);color:var(--b3-text);min-height:40px}" +
-    ".b3-res{position:absolute;left:0;right:0;top:100%;z-index:5;list-style:none;margin:4px 0 0;padding:4px;background:var(--b3-card);border:1px solid var(--b3-line);border-radius:10px;max-height:260px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.15)}" +
-    ".b3-res button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;border:0;background:none;color:var(--b3-text);padding:8px 10px;border-radius:7px;min-height:38px;font-size:13.5px}" +
-    ".b3-res button:hover,.b3-res button[aria-selected=true]{background:var(--b3-soft)}.b3-res small{color:var(--b3-muted)}" +
-    ".b3-credit{font-size:11.5px;color:var(--b3-muted)}.b3-credit a{color:inherit}" +
-    "@media (max-width:640px){.b3-stage{height:62vh;min-height:340px}.b3-layer{grid-template-columns:auto 1fr 90px}}";
+  /* Layout over the canvas. Colours come from the shared tokens (--ui-*), with plain fallbacks. */
+  var CSS = ".b3{position:relative;height:100%;min-height:0}" +
+    ".b3-stage{position:relative;height:100%;min-height:240px;overflow:hidden;border:1px solid var(--ui-line,rgba(0,0,0,.18));border-radius:var(--ui-radius,4px);background:var(--ui-card,#F7F5F0);touch-action:none}" +
+    ".b3-stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;outline:none}" +
+    ".b3-stage canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--ui-accent,#00793D)}" +
+    ".b3-wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--ui-muted,#58564F);font:400 13px/1.4 var(--ui-mono,monospace);pointer-events:none}" +
+    ".b3-top{position:absolute;left:8px;right:8px;top:8px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px;pointer-events:none}" +
+    ".b3-top>*{pointer-events:auto}" +
+    ".b3-find{position:relative;flex:0 1 300px;min-width:170px}" +
+    ".b3-find .pp-icon{position:absolute;left:9px;top:9px;width:16px;height:16px;color:var(--ui-muted,#58564F);pointer-events:none}" +
+    ".b3-find input{padding-left:31px;min-height:34px;font-size:13.5px;background:var(--ui-sunk,#E7E3DA)}" +
+    ".b3-res{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:6;list-style:none;margin:0;padding:4px;background:var(--ui-card,#fff);border:1px solid var(--ui-line-strong,rgba(0,0,0,.4));border-radius:var(--ui-radius,4px);max-height:260px;overflow:auto;box-shadow:var(--ui-lift)}" +
+    ".b3-res button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;border:0;background:none;color:var(--ui-ink,#1B1B19);padding:7px 8px;border-radius:2px;min-height:34px;font:400 13.5px/1.3 var(--ui-mono,monospace);cursor:pointer}" +
+    ".b3-res button:hover,.b3-res button[aria-selected=true]{background:var(--ui-accent-soft,#D3E5D7)}.b3-res small{color:var(--ui-muted,#58564F);font-size:12px;text-transform:uppercase;letter-spacing:.05em}" +
+    ".b3-views{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}" +
+    ".b3-zoom{position:absolute;right:8px;bottom:calc(var(--b3-lh,30px) + 8px);display:grid;gap:4px}" +
+    ".b3-layers{position:absolute;left:8px;bottom:calc(var(--b3-lh,30px) + 8px);display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 64px)}" +
+    ".b3-lc{position:relative;display:inline-flex}" +
+    ".b3-lc .pp-chip{border-radius:var(--ui-radius,4px) 0 0 var(--ui-radius,4px)}" +
+    ".b3-lc .b3-more{border-radius:0 var(--ui-radius,4px) var(--ui-radius,4px) 0;border-left:0;padding:2px 3px}" +
+    ".b3-lc .b3-more .pp-icon{width:14px;height:14px}" +
+    ".b3-st{font-size:12px;opacity:.85}" +
+    ".b3-pop{position:absolute;left:0;bottom:calc(100% + 6px);z-index:7;display:grid;gap:6px;min-width:190px;padding:8px 10px;background:var(--ui-card,#fff);border:1px solid var(--ui-line-strong,rgba(0,0,0,.4));border-radius:var(--ui-radius,4px);box-shadow:var(--ui-lift);font:500 12px/1.3 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:.06em;color:var(--ui-muted,#58564F)}" +
+    ".b3-pop label{display:grid;gap:6px}.b3-pop input{width:100%;accent-color:var(--ui-accent,#00793D)}.b3-pop b{color:var(--ui-ink,#1B1B19);font-weight:500}" +
+    ".b3-legend{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 14px;min-height:30px;padding:5px 10px;border-top:1px dotted var(--ui-line-strong,rgba(0,0,0,.4));background:var(--ui-card,#F7F5F0);font:400 12px/1.35 var(--ui-mono,monospace);color:var(--ui-muted,#58564F)}" +
+    ".b3-legend-main{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;min-width:0}.b3-legend-main>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}" +
+    ".b3-credit{white-space:nowrap}.b3-credit a{color:inherit}" +
+    ".b3-tip{position:absolute;z-index:8;pointer-events:none;background:var(--ui-ink,#1B1B19);color:var(--ui-paper,#F1EEE7);font:400 12.5px/1.3 var(--ui-mono,monospace);padding:4px 8px;border-radius:2px;white-space:nowrap;transform:translate(-50%,-130%)}" +
+    "@media (max-width:640px){.b3-views .pp-btn{padding:2px 6px}.b3-find{flex-basis:100%}.b3-credit{white-space:normal}}";
 
   P.mount = function (el, opts) {
     if (!P.supported()) return null;
     opts = opts || {};
     var base = String(opts.base || "").replace(/\/?$/, "/"), theme = opts.theme === "dark" ? "dark" : "light";
+    var LAYERS = (opts.layers || P.LAYERS).slice(), START = (opts.start || [LAYERS[0]]).slice();
     var root = document.createElement("div"); root.className = "b3";
     root.innerHTML = "<style>" + CSS + "</style>" +
       '<div class="b3-stage"><canvas tabindex="0" aria-label="3D body. Drag to turn, scroll or pinch to zoom. Arrow keys turn, plus and minus zoom. Click a part to open it."></canvas><div class="b3-wait" role="status">Loading the 3D body…</div>' +
-      '<div class="b3-views" role="group" aria-label="View"><button type="button" data-v="front">Front</button><button type="button" data-v="back">Back</button><button type="button" data-v="reset" title="Reset the view">Reset</button><button type="button" data-v="left">Left</button><button type="button" data-v="right">Right</button></div>' +
-      '<div class="b3-zoom" role="group" aria-label="Zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button></div><div class="b3-tip" hidden></div></div>' +
-      '<div class="b3-find"><input type="search" placeholder="Find a part: lower back, left knee, biceps…" aria-label="Find a part of the body" autocomplete="off"><ul class="b3-res" role="listbox" hidden></ul></div>' +
+      '<div class="b3-top"><div class="b3-find">' + icon("search") + '<input class="pp-input" type="search" placeholder="Find a part: lower back, left knee…" aria-label="Find a part of the body" autocomplete="off"><ul class="b3-res" role="listbox" hidden></ul></div>' +
+      '<div class="b3-views" role="group" aria-label="View">' + [["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"], ["reset", "Reset"]].map(function (v) { return '<button type="button" class="pp-btn br sm" data-v="' + v[0] + '"' + (v[0] === "reset" ? ' title="Reset the view"' : "") + ">" + v[1] + "</button>"; }).join("") + "</div></div>" +
       '<div class="b3-layers" role="group" aria-label="Layers">' + LAYERS.map(function (l) {
-        return '<div class="b3-layer" data-l="' + l[0] + '"><label><input type="checkbox" data-layer="' + l[0] + '"' + (l[0] === "outer" ? " checked" : "") + '> <span>' + l[1] + '</span></label><span class="b3-st"></span><input type="range" min="0" max="100" value="100" data-op="' + l[0] + '" aria-label="' + l[1] + ' opacity"></div>';
+        return '<span class="b3-lc" data-l="' + l + '"><button type="button" class="pp-chip" data-layer="' + l + '" aria-pressed="' + (START.indexOf(l) >= 0) + '">' + NAMES[l] + '<span class="b3-st"></span></button>' +
+          '<button type="button" class="pp-chip b3-more" data-more="' + l + '" aria-expanded="false" aria-label="' + NAMES[l] + ' opacity" title="' + NAMES[l] + ' opacity">' + icon("caret") + "</button>" +
+          '<div class="b3-pop" hidden><label>' + NAMES[l] + ' opacity <b class="b3-opv">100 %</b><input type="range" min="0" max="100" value="100" data-op="' + l + '" aria-label="' + NAMES[l] + ' opacity"></label></div></span>';
       }).join("") + "</div>" +
-      '<p class="b3-credit">3D anatomy: Z-Anatomy, after BodyParts3D, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. Outer body: MakeHuman (CC0).</p>';
+      '<div class="b3-zoom" role="group" aria-label="Zoom"><button type="button" class="pp-btn icon sm" data-z="in" aria-label="Zoom in" title="Zoom in">' + icon("plus") + '</button><button type="button" class="pp-btn icon sm" data-z="out" aria-label="Zoom out" title="Zoom out">' + icon("minus") + "</button></div>" +
+      '<div class="b3-tip" hidden></div>' +
+      '<div class="b3-legend"><span class="b3-legend-main"></span><span class="b3-credit">Z-Anatomy, after BodyParts3D · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></span></div></div>';
     el.appendChild(root);
     var $ = function (q) { return root.querySelector(q); }, canvas = $("canvas"), stage = $(".b3-stage"), wait = $(".b3-wait"), tip = $(".b3-tip");
     var V = { el: root, ready: false, layers: {}, parts: null, byName: {}, byNode: {}, sel: null, paint: opts.paint || {}, markers: [], dead: false };
     var T, renderer, scene, cam, controls, mats = {}, hl, markers = null, needs = true, visible = true, raf = 0, fly = null, home = null;
 
-    function colours() {
-      var cs = getComputedStyle(el), v = function (n, d) { return (cs.getPropertyValue(n) || "").trim() || d; };
-      root.style.setProperty("--b3-bg", theme === "dark" ? "#1B1914" : "#ECE8DE");
-      root.style.setProperty("--b3-card", v("--card", theme === "dark" ? "#1E1B14" : "#FFFDF8")); root.style.setProperty("--b3-text", v("--text", theme === "dark" ? "#F2EDE0" : "#25211A"));
-      root.style.setProperty("--b3-muted", v("--muted", theme === "dark" ? "#ADA690" : "#6A6352")); root.style.setProperty("--b3-line", v("--line", "rgba(60,50,15,.16)"));
-      root.style.setProperty("--b3-soft", theme === "dark" ? "#2E4233" : "#D3E5D7"); root.style.setProperty("--b3-hl", theme === "dark" ? "#5CCB89" : "#00793D");
-    }
-    colours();
-    function status(l, text) { var s = root.querySelector('.b3-layer[data-l="' + l + '"] .b3-st'); if (s) s.textContent = text || ""; }
+    function status(l, text) { var s = root.querySelector('.b3-lc[data-l="' + l + '"] .b3-st'); if (s) s.textContent = text ? " " + text : ""; }
     function draw() { needs = true; if (!raf && visible && !V.dead) raf = requestAnimationFrame(frame); }
     function frame() {
       raf = 0; if (!renderer || V.dead) return;
@@ -120,11 +140,12 @@
     }
     function size() { var w = stage.clientWidth, h = stage.clientHeight; if (!renderer || !w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
     function material(l) {
-      var m = new T.MeshStandardMaterial({ color: BASE_COLOR[theme][l], roughness: l === "skeleton" ? 0.55 : 0.7, metalness: 0, side: T.DoubleSide });
+      var m = new T.MeshStandardMaterial({ color: BASE_COLOR[theme][l], roughness: ROUGH[l] || 0.8, metalness: 0, side: T.DoubleSide });
       m.userData.layer = l; return m;
     }
+    function layersState() { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, opacity: V.layers[l].opacity }; }); return o; }
     function applyOpacity(l) {
-      var L = V.layers[l]; if (!L) return; var o = L.opacity;
+      var L = V.layers[l]; if (!L || !L.mat) return; var o = L.opacity;
       [L.mat].concat(L.extra || []).forEach(function (m) { m.transparent = o < 0.999; m.opacity = o; m.depthWrite = o > 0.6; m.needsUpdate = true; });
       L.group.renderOrder = l === "outer" ? 3 : l === "muscles" ? 2 : 1;
       draw();
@@ -133,17 +154,18 @@
       var L = V.layers[l]; if (L && L.group) return Promise.resolve(L);
       if (L && L.loading) return L.loading;
       L = V.layers[l] = V.layers[l] || { opacity: DEFAULT_OPACITY[l], on: false };
-      status(l, "loading…");
+      status(l, "…");
       L.loading = V.loader.loadAsync(base + l + ".glb").then(function (g) {
         L.group = g.scene; L.mat = mats[l] = material(l); L.meshes = [];
         g.scene.traverse(function (o) { if (o.isMesh) { o.material = L.mat; o.userData.layer = l; o.userData.base = L.mat; L.meshes.push(o); V.byNode[o.name] = o; } });
-        scene.add(g.scene); L.group.visible = L.on; applyOpacity(l); applyPaint(l); status(l, ""); return L;
-      }, function (e) { status(l, "could not load"); L.loading = null; throw e; });
+        scene.add(g.scene); L.group.visible = L.on; applyOpacity(l); applyPaint(l); status(l, ""); setMarkers(V.markers); return L;
+      }, function (e) { status(l, "(could not load)"); L.loading = null; throw e; });
       return L.loading;
     }
     function setLayer(l, on) {
       var L = V.layers[l] = V.layers[l] || { opacity: DEFAULT_OPACITY[l], on: false }; L.on = on;
-      var box = root.querySelector('input[data-layer="' + l + '"]'); if (box) box.checked = on;
+      var chip = root.querySelector('.pp-chip[data-layer="' + l + '"]'); if (chip) chip.setAttribute("aria-pressed", String(!!on));
+      if (opts.onLayers) opts.onLayers(layersState());
       if (on) return loadLayer(l).then(function (x) { x.group.visible = x.on; draw(); return x; });
       if (L.group) L.group.visible = false;
       if (V.sel && V.sel.userData.layer === l) select(null);
@@ -185,23 +207,43 @@
       fly = { t0: performance.now(), ms: 500, p0: cam.position.clone(), p1: p1, c0: controls.target.clone(), c1: c }; draw();
     }
 
-    /* ---------- markers: pinned notes and medical items, drawn on top so they show through the layers ---------- */
+    /* ---------- markers: a solid dot the body can hide, and a faint dot always on top ---------- */
+    var surfRay = null;
+    function surfaceOf(m) {
+      // a pin without its own point: put it on the part's surface, facing front (or back for parts behind the midline)
+      var o = m.node ? V.byNode[key(m.node)] : null; if (!o || !m.point) return m.point;
+      var c = new T.Vector3(m.point[0], m.point[1], m.point[2]), dir = new T.Vector3(0, 0, c.z < -0.02 ? -1 : 1);
+      surfRay = surfRay || new T.Raycaster(); o.updateMatrixWorld(true);
+      surfRay.set(c.clone().add(dir.clone().multiplyScalar(0.6)), dir.clone().negate());
+      var h = surfRay.intersectObject(o, false)[0];
+      return h ? h.point.add(dir.multiplyScalar(0.002)).toArray() : m.point;
+    }
     function setMarkers(list) {
       V.markers = list || []; if (!markers) return;
       while (markers.children.length) { var c = markers.children.pop(); c.material.dispose(); }
-      if (!V.markerGeo) V.markerGeo = new T.SphereGeometry(0.011, 16, 12);
+      if (!V.markerGeo) V.markerGeo = new T.SphereGeometry(0.012, 16, 12);
       V.markers.forEach(function (m) {
         if (!m.point || m.point.length !== 3) return;
-        var s = new T.Mesh(V.markerGeo, new T.MeshBasicMaterial({ color: m.color || "#E4614F", depthTest: false, transparent: true, opacity: 0.95 }));
-        s.position.set(m.point[0], m.point[1], m.point[2]); s.renderOrder = 10; s.userData.marker = m; markers.add(s);
+        var at = m.onCenter ? surfaceOf(m) : m.point;
+        var solid = new T.Mesh(V.markerGeo, new T.MeshBasicMaterial({ color: m.color || "#B23A26", depthTest: true, depthWrite: false }));
+        var ghost = new T.Mesh(V.markerGeo, new T.MeshBasicMaterial({ color: m.color || "#B23A26", depthTest: false, depthWrite: false, transparent: true, opacity: 0.22 }));
+        [ghost, solid].forEach(function (s, i) { s.position.set(at[0], at[1], at[2]); s.renderOrder = 10 + i; s.userData.marker = m; s.userData.solid = i === 1; markers.add(s); });
       });
       draw();
+    }
+    /* is something of the body between the camera and this point? (used for clicks and the hover tip) */
+    var occRay = null;
+    function hiddenBehind(p) {
+      occRay = occRay || new T.Raycaster(); var from = cam.position.clone(), to = p.clone().sub(from), dist = to.length();
+      occRay.set(from, to.normalize()); occRay.far = dist - 0.015;
+      var objs = []; Object.keys(V.layers).forEach(function (l) { var L = V.layers[l]; if (L.on && L.group && L.opacity > 0.6) objs.push(L.group); });
+      return occRay.intersectObjects(objs, true).some(function (h) { return h.object.isMesh; });
     }
     function pickMarker(e) {
       if (!markers || !markers.children.length) return null; ray = ray || new T.Raycaster(); ptr = ptr || new T.Vector2();
       var r = canvas.getBoundingClientRect(); ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ptr, cam);
-      // a marker is small: also count a click just beside it (about 10 px)
-      var best = null, bd = 1e9; markers.children.forEach(function (s) { var p = s.position.clone().project(cam), dx = (p.x - ptr.x) * r.width / 2, dy = (p.y - ptr.y) * r.height / 2, d = Math.hypot(dx, dy); if (p.z < 1 && d < 12 && d < bd) { bd = d; best = s; } });
+      // a marker is small: also count a click just beside it (about 12 px); a marker behind the body does not count
+      var best = null, bd = 1e9; markers.children.forEach(function (s) { if (!s.userData.solid) return; var p = s.position.clone().project(cam), dx = (p.x - ptr.x) * r.width / 2, dy = (p.y - ptr.y) * r.height / 2, d = Math.hypot(dx, dy); if (p.z < 1 && d < 12 && d < bd && !hiddenBehind(s.position)) { bd = d; best = s; } });
       return best ? best.userData.marker : null;
     }
 
@@ -211,6 +253,7 @@
       var side = /\bleft\b/.test(q) ? "left" : /\bright\b/.test(q) ? "right" : null, bare = q.replace(/\b(left|right|my|the)\b/g, " ").replace(/\s+/g, " ").trim();
       var re = null; WORDS.forEach(function (w) { if (!re && w[0].test(bare)) re = w[1]; });
       var list = Object.keys(V.parts).map(function (k) { return V.parts[k]; }).filter(function (p) {
+        if (LAYERS.indexOf(p.layer) < 0) return false;
         if (side && p.side && p.side !== side) return false;
         var n = p.name.toLowerCase(); return re ? re.test(n) : bare.split(" ").every(function (w) { return n.indexOf(w) >= 0; });
       });
@@ -226,12 +269,13 @@
         select(objs[0]); flyTo(boxOf(objs), list.length > 1 ? 1.3 : 2.2); return true;
       });
     }
-    function syncSlider(l) { var s = root.querySelector('input[data-op="' + l + '"]'); if (s) s.value = Math.round(V.layers[l].opacity * 100); }
+    function syncSlider(l) { var s = root.querySelector('input[data-op="' + l + '"]'); if (s) { s.value = Math.round(V.layers[l].opacity * 100); var b = s.parentNode.querySelector(".b3-opv"); if (b) b.textContent = s.value + " %"; } }
     var res = $(".b3-res"), find = $(".b3-find input"), hits = [], hi = -1;
+    var LNAME = { outer: "outer body", muscles: "muscle", skeleton: "bone or joint", organs: "organ" };
     function showResults() {
       hits = search(find.value); hi = hits.length ? 0 : -1;
       if (!find.value.trim()) { res.hidden = true; return; }
-      res.innerHTML = hits.length ? hits.slice(0, 12).map(function (p, i) { return '<li><button type="button" role="option" data-i="' + i + '" aria-selected="' + (i === hi) + '"><span>' + esc(p.name) + "</span><small>" + esc({ outer: "outer body", muscles: "muscle", skeleton: "bone or joint", organs: "organ" }[p.layer] || p.layer) + "</small></button></li>"; }).join("") : '<li><button type="button" disabled><span>Nothing found</span></button></li>';
+      res.innerHTML = hits.length ? hits.slice(0, 12).map(function (p, i) { return '<li><button type="button" role="option" data-i="' + i + '" aria-selected="' + (i === hi) + '"><span>' + esc(p.name) + "</span><small>" + esc(LNAME[p.layer] || p.layer) + "</small></button></li>"; }).join("") : '<li><button type="button" disabled><span>Nothing found</span></button></li>';
       res.hidden = false;
     }
     find.addEventListener("input", showResults);
@@ -243,14 +287,26 @@
     res.addEventListener("click", function (e) { var b = e.target.closest("button[data-i]"); if (!b) return; goTo([hits[+b.dataset.i]]); res.hidden = true; });
     find.addEventListener("blur", function () { setTimeout(function () { res.hidden = true; }, 200); });
 
-    /* ---------- controls outside the canvas ---------- */
+    /* ---------- controls on the canvas ---------- */
+    function closePops(except) { [].forEach.call(root.querySelectorAll(".b3-pop"), function (p) { if (p !== except) { p.hidden = true; var m = p.parentNode.querySelector(".b3-more"); if (m) m.setAttribute("aria-expanded", "false"); } }); }
+    function openPop(l) { var lc = root.querySelector('.b3-lc[data-l="' + l + '"]'), p = lc && lc.querySelector(".b3-pop"); if (!p) return; var open = p.hidden; closePops(p); p.hidden = !open; lc.querySelector(".b3-more").setAttribute("aria-expanded", String(open)); if (open) { syncSlider(l); p.querySelector("input").focus(); } }
+    var longT = 0, longDone = false;
+    root.addEventListener("pointerdown", function (e) { var c = e.target.closest && e.target.closest(".pp-chip[data-layer]"); if (!c) return; longDone = false; clearTimeout(longT); longT = setTimeout(function () { longDone = true; openPop(c.dataset.layer); }, 550); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (t) { root.addEventListener(t, function () { clearTimeout(longT); }); });
     root.addEventListener("click", function (e) {
-      var b = e.target.closest("button"); if (!b || !renderer) return;
+      var b = e.target.closest("button"); if (!b) { if (!e.target.closest(".b3-pop")) closePops(); return; }
+      if (b.dataset.layer) { if (longDone) { longDone = false; return; } setLayer(b.dataset.layer, b.getAttribute("aria-pressed") !== "true"); return; }
+      if (b.dataset.more) { openPop(b.dataset.more); return; }
+      if (!renderer) return;
       if (b.dataset.v) view(b.dataset.v);
       if (b.dataset.z) { var d = cam.position.clone().sub(controls.target), k = b.dataset.z === "in" ? 0.8 : 1.25, n = d.length() * k; if (n > controls.minDistance && n < controls.maxDistance) { cam.position.copy(controls.target).add(d.multiplyScalar(k)); draw(); } }
     });
-    root.addEventListener("change", function (e) { var l = e.target.dataset.layer; if (l) setLayer(l, e.target.checked); });
-    root.addEventListener("input", function (e) { var l = e.target.dataset.op; if (!l) return; var L = V.layers[l] = V.layers[l] || { opacity: 1, on: false }; L.opacity = (+e.target.value) / 100; applyOpacity(l); if (V.sel && V.sel.userData.layer === l) select(V.sel, true); });
+    root.addEventListener("keydown", function (e) { if (e.key === "Escape" && e.target.closest && e.target.closest(".b3-pop")) { var l = e.target.closest(".b3-lc").dataset.l; closePops(); root.querySelector('.b3-more[data-more="' + l + '"]').focus(); } });
+    root.addEventListener("input", function (e) {
+      var l = e.target.dataset.op; if (!l) return; var L = V.layers[l] = V.layers[l] || { opacity: 1, on: false };
+      L.opacity = (+e.target.value) / 100; var b = e.target.parentNode.querySelector(".b3-opv"); if (b) b.textContent = e.target.value + " %";
+      applyOpacity(l); if (V.sel && V.sel.userData.layer === l) select(V.sel, true); if (opts.onLayers) opts.onLayers(layersState());
+    });
 
     /* ---------- start ---------- */
     loadLib().then(function (L) {
@@ -263,12 +319,12 @@
       controls = new L.OrbitControls(cam, canvas); controls.enableDamping = !reduced(); controls.dampingFactor = 0.12; controls.minDistance = 0.25; controls.maxDistance = 7; controls.enablePan = true; controls.screenSpacePanning = true; controls.keys = {};
       controls.addEventListener("change", draw);
       hl = new T.MeshStandardMaterial({ color: SELECTED[theme], emissive: HIGHLIGHT[theme], emissiveIntensity: 0.45, roughness: 0.5, side: T.DoubleSide });
-      markers = new T.Group(); markers.renderOrder = 10; scene.add(markers); setMarkers(V.markers);
+      markers = new T.Group(); scene.add(markers); setMarkers(V.markers);
       var draco = new L.DRACOLoader().setDecoderPath(THREE_URL + "examples/jsm/libs/draco/gltf/");
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);
       size();
-      return setLayer("outer", true).then(function (outer) {
-        var b = boxOf([outer.group]), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.62;
+      return Promise.all(START.map(function (l) { return setLayer(l, true); })).then(function (loaded) {
+        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.62;
         home = { c: c, d: d }; cam.position.set(c.x, c.y, c.z + d); controls.target.copy(c); controls.update();
         wait.hidden = true; V.ready = true; draw();
         fetch(base + "parts.json").then(function (r) { return r.json(); }).then(function (j) { var m = {}; (j.parts || []).forEach(function (p) { m[key(p.node)] = p; V.byName[p.name] = p; }); V.parts = m; if (find.value) showResults(); if (opts.onParts) opts.onParts(); });
@@ -276,9 +332,9 @@
       });
     }).catch(function (e) { wait.textContent = "The 3D body could not load. Check your connection; the 2D figure still works."; if (opts.onError) opts.onError(e); });
 
-    /* clicking a part: a press and release without dragging; the outer body is skipped when it is see-through */
+    /* clicking a part: a press and release without dragging; a see-through layer is skipped */
     var down = null, ray = null, ptr = null;
-    canvas.addEventListener("pointerdown", function (e) { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+    canvas.addEventListener("pointerdown", function (e) { down = { x: e.clientX, y: e.clientY, t: performance.now() }; closePops(); });
     function pick(e) {
       if (!renderer) return null;
       ray = ray || new T.Raycaster(); ptr = ptr || new T.Vector2();
@@ -313,7 +369,8 @@
     if (io) io.observe(stage);
     var onVis = function () { visible = !document.hidden; if (visible) draw(); };
     document.addEventListener("visibilitychange", onVis);
-    var ro = window.ResizeObserver ? new ResizeObserver(size) : null; if (ro) ro.observe(stage);
+    var legendEl = root.querySelector(".b3-legend"), legendH = function () { stage.style.setProperty("--b3-lh", legendEl.offsetHeight + "px"); };
+    var ro = window.ResizeObserver ? new ResizeObserver(function () { size(); legendH(); }) : null; if (ro) { ro.observe(stage); ro.observe(legendEl); }
 
     V.select = function (node) { var o = node ? V.byNode[key(node)] : null; if (o) { select(o, true); flyTo(boxOf([o]), 2.2); } else select(null, true); };
     V.fly = function (nodes) { var objs = (nodes || []).map(function (n) { return V.byNode[key(n)]; }).filter(Boolean); if (objs.length) flyTo(boxOf(objs), 1.4); };
@@ -322,17 +379,20 @@
     V.nodeOf = function (name) { var p = V.byName[name]; return p ? p.node : null; };
     V.goToNode = function (node) { var p = V.part(node); return p ? goTo([p]) : Promise.resolve(false); };
     V.setMarkers = setMarkers;
+    V.setLegend = function (h) { var m = root.querySelector(".b3-legend-main"); if (m) m.innerHTML = h || ""; legendH(); };
+    V.hiddenBehind = function (pt) { return !!(T && cam) && hiddenBehind(new T.Vector3(pt[0], pt[1], pt[2])); };
     V.screenOf = function (pt) { if (!cam) return null; var v = new T.Vector3(pt[0], pt[1], pt[2]).project(cam), r = canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; };   // page point of a 3D point (tests, labels)
+    V.markerAt = function (id) { var s = markers && markers.children.filter(function (x) { return x.userData.solid && x.userData.marker.id === id; })[0]; return s ? s.position.toArray() : null; };
     V.search = search;
     V.setLayer = setLayer;
     V.setPaint = function (p) { V.paint = p || {}; Object.keys(V.layers).forEach(applyPaint); draw(); };
     V.setTheme = function (t) {
-      theme = t === "dark" ? "dark" : "light"; colours();
+      theme = t === "dark" ? "dark" : "light";
       if (!T) return;
       Object.keys(V.layers).forEach(function (l) { var L = V.layers[l]; if (L.mat) { L.mat.color.set(BASE_COLOR[theme][l]); applyPaint(l); } });
       hl.color.set(SELECTED[theme]); hl.emissive.set(HIGHLIGHT[theme]); draw();
     };
-    V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, markers: markers ? markers.children.length : 0, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
+    V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, markers: markers ? markers.children.filter(function (x) { return x.userData.solid; }).length : 0, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
     V.destroy = function () { V.dead = true; cancelAnimationFrame(raf); if (io) io.disconnect(); if (ro) ro.disconnect(); document.removeEventListener("visibilitychange", onVis); if (renderer) renderer.dispose(); root.remove(); };
     return V;
   };

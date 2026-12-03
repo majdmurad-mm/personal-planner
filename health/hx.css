@@ -1,0 +1,191 @@
+/* Health redesign: the first page in the planner's new visual language (shared/ui: tokens.css, components.css).
+   Loaded last inside the Health shadow root. Three parts:
+   1. the earlier Health tokens re-pointed at the shared ones, so every Health page (Body, Training, Rest, Food,
+      Medical, Measurements and the older detail views) takes the paper-and-ink look, mono type and Health green;
+   2. the earlier Health pieces (cards, pills, segment tabs, buttons, inputs, tips) restyled to the components;
+   3. the one-screen Body page: stat strip, the 3D body large on the left, door cards and notes on the right.
+   Solid colours only: no gradients, no glass, no blur. */
+
+/* ---------- 1. tokens: the earlier Health names now point at the shared tokens (both themes follow) ---------- */
+.hp.ppui{--bg:var(--ui-paper);--surface:var(--ui-card);--text:var(--ui-ink);--muted:var(--ui-muted);--line:var(--ui-line);--card:var(--ui-card);--pop:var(--ui-card);
+  --good:var(--ui-accent);--watch:var(--ui-watch);--low:var(--ui-pain);--none:var(--ui-faint);--accent:var(--ui-ink);--band:var(--ui-line);
+  --body-a:var(--ui-sunk);--body-b:var(--ui-line);--s1:var(--ui-accent);--s2:color-mix(in srgb,var(--ui-accent) 60%,var(--ui-card));--s3:color-mix(in srgb,var(--ui-accent) 30%,var(--ui-card));
+  --chip-on:var(--ui-accent);--chip-on-t:var(--ui-accent-ink);--hg:var(--ui-accent);--horizon:none;
+  --font-d:var(--ui-mono);--font-t:var(--ui-sans);--r:var(--ui-radius);
+  --h3:500 12px/1.3 var(--ui-mono);--big:500 44px/1 var(--ui-mono);--mid:400 19px/1.25 var(--ui-mono);
+  background:var(--ui-paper);color:var(--ui-ink);font:400 var(--ui-fs-body)/1.5 var(--ui-sans);min-height:var(--hx-vh,100vh)}
+.hp.ppui :focus-visible{outline:none;box-shadow:var(--ui-focus);border-radius:var(--ui-radius)}
+.hp.ppui h2{font:600 13px/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track)}
+.hp.ppui h3{font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted)}
+.hp.ppui .lab,.hp.ppui .eyebrow,.hp.ppui .bp-tl,.hp.ppui .hs-mh span{font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted)}
+.hp.ppui .fine,.hp.ppui .sub,.hp.ppui .cap,.hp.ppui .hint,.hp.ppui .byline,.hp.ppui .sec-sub,.hp.ppui .delta,.hp.ppui .empty,.hp.ppui .muted,.hp.ppui .small{font-size:13px;color:var(--ui-muted)}
+.hp.ppui b,.hp.ppui strong{font-weight:600}
+
+/* ---------- 2. the earlier pieces in the new look ---------- */
+/* cards: paper, 1 px outline, 4 px corners, a slight raise */
+.hp .hs-card,.hp .card,.hp .tile,.hp .pcard,.hp .rec,.hp .pillar,.hp .comp,.hp .notes>div,.hp .tr-grid>div,.hp #day .panel,.hp #day .scroll-x,
+.hp .err,.hp .hero>.why,.hp .bp-panel,.hp .bp-tile,.hp .w,.hp .hs-rot li,.hp .hs-acts li,.hp .bp-meas{
+  background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-lift)}
+/* pills, tags, small chips: square corners, mono */
+.hp .pill,.hp .btn-s,.hp .tag,.hp .hs-conf,.hp .chip span,.hp .detail .chip,.hp .dl-t,.hp .back,.hp .expand,.hp .pnum,.hp .pnav button{
+  border-radius:2px;font-family:var(--ui-mono);letter-spacing:.02em}
+.hp .pill{font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+/* buttons */
+.hp .hs-btn,.hp .btn,.hp .bp-panel .primary,.hp .bp-meas .primary,.hp .hs-link,.hp .back,.hp .expand,.hp .dl-t{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);
+  background:var(--ui-card);color:var(--ui-ink);font:500 12.5px/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;box-shadow:var(--ui-lift);cursor:pointer;transition:box-shadow .15s ease}
+.hp .hs-btn:hover,.hp .btn:hover,.hp .bp-panel .primary:hover,.hp .bp-meas .primary:hover,.hp .hs-link:hover,.hp .back:hover,.hp .expand:hover,.hp .dl-t:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.hp .hs-btn:active,.hp .btn:active,.hp .bp-panel .primary:active,.hp .bp-meas .primary:active{box-shadow:var(--ui-press);transform:translateY(1px)}
+.hp .hs-btn:not(.ghost),.hp .bp-panel .primary,.hp .bp-meas .primary{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.hp .hs-btn.ghost,.hp .hs-link{background:var(--ui-card);color:var(--ui-ink)}
+.hp .hs-link{background:none;box-shadow:none;border-color:transparent;text-decoration:underline;text-underline-offset:3px;text-transform:none;letter-spacing:0;padding:2px 4px}
+.hp .ghost:not(.hs-btn){border-radius:var(--ui-radius);border-color:var(--ui-line-strong);background:var(--ui-card)}
+/* segment groups become bracket tabs: [ 30 days ] [ 90 days ] */
+.hp .seg,.hp .hs-seg,.hp .range{display:inline-flex;flex-wrap:wrap;gap:4px;padding:0;border:0;background:none;border-radius:0;overflow:visible}
+.hp .seg button,.hp .hs-seg button,.hp .range button,.hp .bp-ctrl .seg button{display:inline-flex;align-items:center;min-height:30px;padding:3px 8px;border:1px solid transparent;border-radius:var(--ui-radius);background:none;
+  color:var(--ui-ink);font:500 12.5px/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+.hp .seg button::before,.hp .hs-seg button::before,.hp .range button::before{content:"[";color:var(--ui-muted);margin-right:3px}
+.hp .seg button::after,.hp .hs-seg button::after,.hp .range button::after{content:"]";color:var(--ui-muted);margin-left:3px}
+.hp .seg button:hover,.hp .hs-seg button:hover,.hp .range button:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.hp .seg button[aria-pressed=true],.hp .hs-seg button[aria-pressed=true],.hp .hs-seg button.on,.hp .range button[aria-pressed=true],.hp .bp-ctrl .seg button[aria-pressed=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.hp .seg button[aria-pressed=true]::before,.hp .seg button[aria-pressed=true]::after,.hp .hs-seg button[aria-pressed=true]::before,.hp .hs-seg button[aria-pressed=true]::after,.hp .range button[aria-pressed=true]::before,.hp .range button[aria-pressed=true]::after{color:inherit}
+/* inputs: pressed in */
+.hp #subPage input:not([type=checkbox]):not([type=radio]):not([type=range]),.hp #subPage select,.hp .hform input:not([type=radio]):not([type=checkbox]),.hp .hform select,.hp .detail textarea,
+.hp .bp-add input:not([type=checkbox]),.hp .bp-add select,.hp .bp-add textarea,.hp .bp-log input,.hp textarea,.hp input[type=search]{
+  background:var(--ui-sunk);color:var(--ui-ink);border:1px solid var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-press);font-family:var(--ui-mono);font-size:14px}
+.hp input:focus,.hp select:focus,.hp textarea:focus{outline:none;border-color:var(--ui-accent);box-shadow:var(--ui-press),0 0 0 1px var(--ui-accent)}
+.hp input[type=checkbox],.hp input[type=radio],.hp input[type=range]{accent-color:var(--ui-accent)}
+/* tips and pop-overs: paper with an ink line, no blur */
+.hp .tip,.hp .pop,.hp .hs-tip,.hp .bp-ctip{background:var(--ui-card);color:var(--ui-ink);border:1px solid var(--ui-line-strong);border-radius:2px;box-shadow:var(--ui-lift);font-family:var(--ui-mono);font-size:12.5px}
+/* the two old hard-stop fills, now solid */
+.hp .bars i{position:relative;background:var(--ui-line)}
+.hp .bars i::after{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--w);background:var(--ui-accent);border-radius:inherit}
+.hp .tcd.paused:not(.gym){background:none;border:1px dashed var(--ui-line-strong)}
+/* numbers in the mono voice */
+.hp .big-s,.hp .num-m,.hp .bp-tv,.hp .hs-mh b,.hp .bp-mx b,.hp .lift b{font-family:var(--ui-mono);font-weight:500}
+.hp .num-m span,.hp .big{font-family:var(--ui-mono)}
+/* the earlier page header and pill tabs are gone; anything that still draws them is hidden */
+.hp .top,.hp .hnav{display:none}
+.hp .sample{border-bottom:1px dotted var(--ui-line-strong);font-family:var(--ui-mono)}
+.hp .foot{font:400 12px/1.5 var(--ui-mono);color:var(--ui-muted)}
+
+/* ---------- 3. the Health pages ---------- */
+.hx{display:grid;align-content:start;gap:10px;padding:12px 18px 14px;max-width:1880px;margin:0 auto}
+.hx-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 18px}
+.hx-head .pp-title{font-size:24px}
+.hx-date{color:var(--ui-muted)}
+.hx-meta{display:flex;flex-wrap:wrap;gap:2px 0;margin:0;font:400 12.5px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.hx-meta>span{display:inline-flex;align-items:center;gap:6px}
+.hx-meta>span+span::before{content:"·";margin:0 8px}
+.hx-meta .status{color:var(--ui-ink)}
+.hx-sample{margin:0;padding:4px 10px;border:1px dotted var(--ui-line-strong);border-radius:var(--ui-radius);font:400 12px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.hx-sample b{color:var(--ui-ink);text-transform:uppercase;letter-spacing:var(--ui-track)}
+.hx-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;margin:0;font:400 12px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.hx-foot a{color:inherit}
+
+/* stat strip (the refresh button sits at its end) */
+.hx-strip{display:flex;align-items:stretch;gap:8px;min-width:0}
+.hx-strip .pp-stats{flex:1;min-width:0}
+.hx-refresh{align-self:center}
+.hx-strip.compact .pp-stat{padding:4px 9px 5px}
+.hx-strip.compact .pp-stat-v{font-size:18px}
+
+/* the one-screen Body page: header, strip, then the body and the side column fill the rest */
+.hx-bodypage{height:var(--hx-vh,100vh);grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+.hx-bodypage>.hx-head{grid-row:1}.hx-bodypage>.hx-sample{grid-row:2}.hx-bodypage>.hx-bp{grid-row:3}
+.hx-bodypage .hx-sample{display:none}
+.hx-bodypage>.hx-head+.hx-sample{display:block}
+.hx-bp{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;min-height:0}
+#bodyPage.hx-bp{margin:0}
+.hx-main{display:grid;grid-template-columns:minmax(0,3fr) minmax(340px,2fr);gap:14px;min-height:0}
+.hx-figcol{position:relative;display:grid;grid-template-rows:minmax(0,1fr);gap:6px;min-height:0}
+.hx-figcol.is2d{grid-template-rows:auto minmax(0,1fr) auto}
+.hx-fig{position:relative;min-height:0;height:100%}
+.hx-figcol.is2d .hx-fig{border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-card);overflow:hidden;display:grid;place-items:center}
+.hx-figcol.is2d .hx-fig>*{max-height:100%}
+.hx-figcol .bp-legendrow{margin:0}
+.hx-side{display:grid;grid-template-rows:minmax(0,1.1fr) minmax(0,1fr);gap:12px;min-height:0}
+.hx-doors{grid-template-rows:repeat(2,minmax(0,1fr));min-height:0;--door-icon:clamp(26px,7.5vh,72px)}
+.hx-doors .pp-door-s{font-size:14px}
+.hx-panel{min-height:0;overflow:auto;padding:10px 12px;scrollbar-width:thin}
+.hx-panel>*+*{margin-top:8px}
+.hx-nh{display:flex;align-items:center;gap:10px}
+#bodyPage .hx-nh h2.pp-rule,.hp .hx-nh h2.pp-rule{flex:1;margin:0;font:500 var(--ui-fs-label)/1.3 var(--ui-mono);letter-spacing:var(--ui-track);color:var(--ui-muted)}
+
+/* the notes panel and the part panel in the new look */
+.hp .bp-list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.hp .bp-jump{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:5px 6px;border:1px solid transparent;border-radius:var(--ui-radius);background:none;color:var(--ui-ink);text-align:left;font:inherit;cursor:pointer}
+.hp .bp-jump b{font:500 14px/1.3 var(--ui-sans)}
+.hp .bp-jump span:not(.pp-st){margin-left:auto;font:400 12.5px/1.3 var(--ui-mono);color:var(--ui-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%}
+.hp .bp-jump:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.hp .bp-cleared summary{cursor:pointer;font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted);padding:4px 6px}
+.hp .bp-ph{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+#bodyPage .bp-ph h2,.hp .bp-ph h2{font:600 14px/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:.05em;min-width:0;overflow-wrap:anywhere}
+.hp .bp-ph>button{flex:none}
+.hp .bp-note{border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-paper);padding:8px 10px}
+.hp .bp-note.open{outline:none;border-color:var(--ui-accent);box-shadow:0 0 0 1px var(--ui-accent)}
+.hp .bp-nt{font:400 14px/1.45 var(--ui-sans)}
+.hp .bp-meta{font:400 12px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.hp .bp-acts{display:flex;flex-wrap:wrap;gap:4px}
+.hp .bp-acts button{min-height:28px;padding:2px 8px;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);background:var(--ui-card);color:var(--ui-ink);font:500 12px/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;cursor:pointer;width:auto;height:auto}
+.hp .bp-acts button:hover{border-color:var(--ui-accent);box-shadow:var(--ui-hover)}
+.hp .bp-acts button[aria-pressed=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-accent-ink)}
+.hp .bp-acts3{display:flex;flex-wrap:wrap;gap:8px}
+.hp .bp-mx{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hp .bp-mx>div{display:grid;gap:2px;padding:6px 8px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-paper)}
+.hp .bp-sets span{border-radius:2px;font-family:var(--ui-mono);font-size:12.5px}
+.hp .bp-msg{font:400 13px/1.4 var(--ui-mono);color:var(--ui-ink);border-left:2px solid var(--ui-accent);padding-left:8px}
+.hp .bp-mk{border-radius:var(--ui-radius);border-color:var(--ui-line);background:var(--ui-paper)}
+.hp .pill.k-med{background:none;border-color:var(--ui-medical);color:var(--ui-medical)}
+.hp .bp-add{display:grid;gap:8px;padding:8px 0}
+.hp .bp-add label{display:grid;gap:4px;font:500 var(--ui-fs-label)/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:.05em;color:var(--ui-muted)}
+.hp .bp-add label.bp-check{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:13px}
+.hp .bp-legendrow{font:400 12px/1.4 var(--ui-mono);color:var(--ui-muted)}
+
+/* the 2D layer buttons above the 2D figure */
+.hp .hx-figcol .bp-ctrl{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.hp .hx-figcol .bp-ctrl[hidden]{display:none}
+
+/* sub-pages: breadcrumb, header, compact strip, then the page */
+.hx-sub{max-width:1240px}
+.hx-crumb{display:flex;align-items:center;gap:8px;font:500 12.5px/1 var(--ui-mono);text-transform:uppercase;letter-spacing:.04em}
+.hx-sep{color:var(--ui-muted)}
+.hx-here{display:inline-flex;align-items:center;gap:8px}
+.hx-here .pp-icon{width:22px;height:22px}
+.hx-sub #subPage,.hx-sub #subLegacy{margin:0}
+.hx-measpage{margin:0}
+.hp .hx-meas{padding:12px 14px}
+
+/* ---------- small windows: shrink the body and the cards before anything scrolls ---------- */
+@media (max-height:700px){
+  .hx{gap:8px;padding-top:8px;padding-bottom:8px}
+  .hx-head .pp-title{font-size:20px}
+  .pp-stat{padding:4px 9px 5px}
+  .pp-stat-v{font-size:18px}
+  /* short windows: the icon sits beside the summary, under the title strip */
+  .hx-doors .pp-door{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .hx-doors .pp-door-h{grid-column:1/-1}
+  .hx-doors .pp-door-i{grid-row:2;grid-column:1;padding:0 4px 0 12px;container-type:normal}
+  .hx-doors .pp-door-f{width:clamp(30px,6.5vh,46px);height:clamp(30px,6.5vh,46px)}
+  .hx-doors .pp-door-s{grid-row:2;grid-column:2;align-self:center;border-top:0;padding:4px 10px 4px 12px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .hx-side{gap:8px}
+}
+@media (max-height:600px){
+  .hx-meta{display:none}
+  .hx-doors .pp-door-s{padding:4px 10px 5px}
+}
+
+/* ---------- phones: strip, then the body at about 55 % of the screen, the cards 2 × 2 and the notes; scrolling is fine ---------- */
+@media (max-width:760px){
+  .hx{padding:10px 12px 18px}
+  .hx-bodypage{height:auto;overflow:visible}
+  .hx-bp{grid-template-rows:none}
+  .pp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hx-main{grid-template-columns:minmax(0,1fr)}
+  .hx-figcol{height:55vh;min-height:320px}
+  .hx-figcol.is2d{height:auto;min-height:0}
+  .hx-side{grid-template-rows:none}
+  .hx-doors{grid-template-rows:none;grid-auto-rows:minmax(140px,auto);--door-icon:52px}
+  .hx-panel{overflow:visible}
+  .hx-head{align-items:flex-start}
+}
