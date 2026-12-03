@@ -4,10 +4,13 @@
    PPBody3D.mount(el, opts) → viewer   (or null when not supported: the page then shows the 2D figure)
      opts.base      folder with outer.glb, skeleton.glb, muscles.glb, organs.glb, parts.json
      opts.theme     'light' | 'dark'
-     opts.onSelect(part | null)        part = { node, name, layer, side, center, size }
-     opts.paint     { layer: { node: { color: '#rrggbb', label } } }   colours for parts (step 4: load, notes)
+     opts.onSelect(part | null, point)  part = { node, name, layer, side, center }; point = [x,y,z] where it was clicked, or null
+     opts.onMarker(marker)             a marker was clicked (the marker object passed to setMarkers)
+     opts.onParts()                    the part list (parts.json) has loaded
+     opts.paint     { layer: { node: { color: '#rrggbb' }, '*': { color } } }   colours for parts; '*' = every other part of that layer
    viewer.el (move it into the page after each repaint; the WebGL canvas survives), viewer.select(node),
-   viewer.fly(nodes), viewer.setPaint(paint), viewer.setTheme(t), viewer.search(text), viewer.destroy()
+   viewer.fly(nodes), viewer.goToNode(node), viewer.setPaint(paint), viewer.setMarkers([{ id, point, color, label }]),
+   viewer.part(node) / viewer.nodeOf(name) → part info, viewer.setTheme(t), viewer.search(text), viewer.destroy()
 
    Models: Z-Anatomy, after BodyParts3D (CC BY-SA 4.0); outer body from MakeHuman (CC0). See LICENSES.md.
    The outer body loads first; the other layers only when they are switched on. Nothing is drawn while the page
@@ -16,7 +19,8 @@
   var THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.160.0/";
   var LAYERS = [["outer", "Outer body"], ["muscles", "Muscles"], ["skeleton", "Skeleton"], ["organs", "Organs"]];
   var BASE_COLOR = { light: { outer: 0xC9A68C, muscles: 0xB5534B, skeleton: 0xE6DFCC, organs: 0x7C9CC2 }, dark: { outer: 0xB89580, muscles: 0xC0625A, skeleton: 0xD9D1BC, organs: 0x86A5CB } };
-  var HIGHLIGHT = { light: 0x00793D, dark: 0x5CCB89 };          // Health green
+  var HIGHLIGHT = { light: 0x00793D, dark: 0x5CCB89 };          // Health green (the glow of a selected part)
+  var SELECTED = { light: 0xF3F7F1, dark: 0xE9F5EC };            // a selected part turns pale and glows green, apart from the load colours
   var DEFAULT_OPACITY = { outer: 1, muscles: 1, skeleton: 1, organs: 1 };
   // what people type → parts (matched against clear names); "left"/"right" in the text narrows to one side
   /* GLTFLoader cleans node names the way three.js PropertyBinding does: spaces → _, and . : / [ ] dropped */
@@ -94,8 +98,8 @@
       '<p class="b3-credit">3D anatomy: Z-Anatomy, after BodyParts3D, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. Outer body: MakeHuman (CC0).</p>';
     el.appendChild(root);
     var $ = function (q) { return root.querySelector(q); }, canvas = $("canvas"), stage = $(".b3-stage"), wait = $(".b3-wait"), tip = $(".b3-tip");
-    var V = { el: root, ready: false, layers: {}, parts: null, byNode: {}, sel: null, paint: opts.paint || {}, dead: false };
-    var T, renderer, scene, cam, controls, mats = {}, hl, needs = true, visible = true, raf = 0, fly = null, home = null;
+    var V = { el: root, ready: false, layers: {}, parts: null, byName: {}, byNode: {}, sel: null, paint: opts.paint || {}, markers: [], dead: false };
+    var T, renderer, scene, cam, controls, mats = {}, hl, markers = null, needs = true, visible = true, raf = 0, fly = null, home = null;
 
     function colours() {
       var cs = getComputedStyle(el), v = function (n, d) { return (cs.getPropertyValue(n) || "").trim() || d; };
@@ -147,21 +151,22 @@
     }
     /* colours for single parts (training load, notes): one material per colour, shared by the parts that use it */
     function applyPaint(l) {
-      var L = V.layers[l]; if (!L || !L.meshes) return; var p = (V.paint && V.paint[l]) || {}, cache = {}; L.extra = [];
+      var L = V.layers[l]; if (!L || !L.meshes) return; var p = (V.paint && V.paint[l]) || {}, kp = {}, cache = {}; L.extra = [];
+      Object.keys(p).forEach(function (n) { if (n !== "*") kp[key(n)] = p[n]; });
       L.meshes.forEach(function (o) {
-        var c = p[o.name] && p[o.name].color;
+        var c = (kp[o.name] || p["*"] || {}).color;
         if (!c) { o.userData.base = L.mat; }
         else { if (!cache[c]) { cache[c] = L.mat.clone(); cache[c].color.set(c); L.extra.push(cache[c]); } o.userData.base = cache[c]; }
         if (o !== V.sel) o.material = o.userData.base;
       });
       applyOpacity(l);
     }
-    function partOf(o) { var p = V.parts && V.parts[o.name]; return { node: p ? p.node : o.name, name: p ? p.name : o.name.replace(/_/g, " "), layer: o.userData.layer, side: p ? p.side : null }; }
-    function select(o, quiet) {
+    function partOf(o) { var p = V.parts && V.parts[o.name]; return { node: p ? p.node : o.name, name: p ? p.name : o.name.replace(/_/g, " "), layer: o.userData.layer, side: p ? p.side : null, center: p ? p.center : null }; }
+    function select(o, quiet, point) {
       if (V.sel) V.sel.material = V.sel.userData.base;
       V.sel = o || null;
       if (o) { hl.opacity = Math.max(0.5, V.layers[o.userData.layer].opacity); hl.transparent = hl.opacity < 1; o.material = hl; }
-      draw(); if (!quiet && opts.onSelect) opts.onSelect(o ? partOf(o) : null);
+      draw(); if (!quiet && opts.onSelect) opts.onSelect(o ? partOf(o) : null, point || null);
     }
     function boxOf(objs) { var b = new T.Box3(); objs.forEach(function (o) { b.expandByObject(o); }); return b; }
     function flyTo(box, pad) {
@@ -178,6 +183,26 @@
       var p1 = c.clone().add(new T.Vector3(dir[0], dir[1], dir[2]).multiplyScalar(d));
       if (reduced()) { cam.position.copy(p1); controls.target.copy(c); controls.update(); draw(); return; }
       fly = { t0: performance.now(), ms: 500, p0: cam.position.clone(), p1: p1, c0: controls.target.clone(), c1: c }; draw();
+    }
+
+    /* ---------- markers: pinned notes and medical items, drawn on top so they show through the layers ---------- */
+    function setMarkers(list) {
+      V.markers = list || []; if (!markers) return;
+      while (markers.children.length) { var c = markers.children.pop(); c.material.dispose(); }
+      if (!V.markerGeo) V.markerGeo = new T.SphereGeometry(0.011, 16, 12);
+      V.markers.forEach(function (m) {
+        if (!m.point || m.point.length !== 3) return;
+        var s = new T.Mesh(V.markerGeo, new T.MeshBasicMaterial({ color: m.color || "#E4614F", depthTest: false, transparent: true, opacity: 0.95 }));
+        s.position.set(m.point[0], m.point[1], m.point[2]); s.renderOrder = 10; s.userData.marker = m; markers.add(s);
+      });
+      draw();
+    }
+    function pickMarker(e) {
+      if (!markers || !markers.children.length) return null; ray = ray || new T.Raycaster(); ptr = ptr || new T.Vector2();
+      var r = canvas.getBoundingClientRect(); ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ptr, cam);
+      // a marker is small: also count a click just beside it (about 10 px)
+      var best = null, bd = 1e9; markers.children.forEach(function (s) { var p = s.position.clone().project(cam), dx = (p.x - ptr.x) * r.width / 2, dy = (p.y - ptr.y) * r.height / 2, d = Math.hypot(dx, dy); if (p.z < 1 && d < 12 && d < bd) { bd = d; best = s; } });
+      return best ? best.userData.marker : null;
     }
 
     /* ---------- search ---------- */
@@ -237,7 +262,8 @@
       scene.add(new T.HemisphereLight(0xffffff, 0x444444, 2.1)); var keyLight = new T.DirectionalLight(0xffffff, 1.6); keyLight.position.set(1.5, 2.5, 3); scene.add(keyLight); var rim = new T.DirectionalLight(0xffffff, 0.7); rim.position.set(-2, 1, -2.5); scene.add(rim);
       controls = new L.OrbitControls(cam, canvas); controls.enableDamping = !reduced(); controls.dampingFactor = 0.12; controls.minDistance = 0.25; controls.maxDistance = 7; controls.enablePan = true; controls.screenSpacePanning = true; controls.keys = {};
       controls.addEventListener("change", draw);
-      hl = new T.MeshStandardMaterial({ color: HIGHLIGHT[theme], emissive: HIGHLIGHT[theme], emissiveIntensity: 0.35, roughness: 0.5, side: T.DoubleSide });
+      hl = new T.MeshStandardMaterial({ color: SELECTED[theme], emissive: HIGHLIGHT[theme], emissiveIntensity: 0.45, roughness: 0.5, side: T.DoubleSide });
+      markers = new T.Group(); markers.renderOrder = 10; scene.add(markers); setMarkers(V.markers);
       var draco = new L.DRACOLoader().setDecoderPath(THREE_URL + "examples/jsm/libs/draco/gltf/");
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);
       size();
@@ -245,7 +271,7 @@
         var b = boxOf([outer.group]), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.62;
         home = { c: c, d: d }; cam.position.set(c.x, c.y, c.z + d); controls.target.copy(c); controls.update();
         wait.hidden = true; V.ready = true; draw();
-        fetch(base + "parts.json").then(function (r) { return r.json(); }).then(function (j) { var m = {}; (j.parts || []).forEach(function (p) { m[key(p.node)] = p; }); V.parts = m; if (find.value) showResults(); });
+        fetch(base + "parts.json").then(function (r) { return r.json(); }).then(function (j) { var m = {}; (j.parts || []).forEach(function (p) { m[key(p.node)] = p; V.byName[p.name] = p; }); V.parts = m; if (find.value) showResults(); if (opts.onParts) opts.onParts(); });
         if (opts.onReady) opts.onReady(V);
       });
     }).catch(function (e) { wait.textContent = "The 3D body could not load. Check your connection; the 2D figure still works."; if (opts.onError) opts.onError(e); });
@@ -263,13 +289,13 @@
     }
     canvas.addEventListener("pointerup", function (e) {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || performance.now() - down.t > 600) { down = null; return; }
-      down = null; var h = pick(e); select(h ? h.object : null);
-      if (h && opts.onPoint) opts.onPoint(partOf(h.object), h.point.toArray());
+      down = null; var mk = pickMarker(e); if (mk) { if (opts.onMarker) opts.onMarker(mk); return; }
+      var h = pick(e); select(h ? h.object : null, false, h ? h.point.toArray().map(function (v) { return Math.round(v * 10000) / 10000; }) : null);
     });
     var tipT = 0;
     canvas.addEventListener("pointermove", function (e) {
       if (e.pointerType !== "mouse" || e.buttons) { tip.hidden = true; return; }
-      clearTimeout(tipT); tipT = setTimeout(function () { var h = pick(e); if (!h) { tip.hidden = true; return; } var p = partOf(h.object), r = stage.getBoundingClientRect(); tip.textContent = p.name; tip.style.left = (e.clientX - r.left) + "px"; tip.style.top = (e.clientY - r.top) + "px"; tip.hidden = false; }, 120);
+      clearTimeout(tipT); tipT = setTimeout(function () { var mk = pickMarker(e), h = mk ? null : pick(e); if (!mk && !h) { tip.hidden = true; return; } var r = stage.getBoundingClientRect(); tip.textContent = mk ? (mk.label || "Note") : partOf(h.object).name; tip.style.left = (e.clientX - r.left) + "px"; tip.style.top = (e.clientY - r.top) + "px"; tip.hidden = false; }, 120);
     });
     canvas.addEventListener("pointerleave", function () { tip.hidden = true; });
     canvas.addEventListener("keydown", function (e) {
@@ -292,6 +318,11 @@
     V.select = function (node) { var o = node ? V.byNode[key(node)] : null; if (o) { select(o, true); flyTo(boxOf([o]), 2.2); } else select(null, true); };
     V.fly = function (nodes) { var objs = (nodes || []).map(function (n) { return V.byNode[key(n)]; }).filter(Boolean); if (objs.length) flyTo(boxOf(objs), 1.4); };
     V.goTo = function (list) { return goTo(list); };
+    V.part = function (node) { return V.parts ? V.parts[key(node)] || null : null; };
+    V.nodeOf = function (name) { var p = V.byName[name]; return p ? p.node : null; };
+    V.goToNode = function (node) { var p = V.part(node); return p ? goTo([p]) : Promise.resolve(false); };
+    V.setMarkers = setMarkers;
+    V.screenOf = function (pt) { if (!cam) return null; var v = new T.Vector3(pt[0], pt[1], pt[2]).project(cam), r = canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; };   // page point of a 3D point (tests, labels)
     V.search = search;
     V.setLayer = setLayer;
     V.setPaint = function (p) { V.paint = p || {}; Object.keys(V.layers).forEach(applyPaint); draw(); };
@@ -299,9 +330,9 @@
       theme = t === "dark" ? "dark" : "light"; colours();
       if (!T) return;
       Object.keys(V.layers).forEach(function (l) { var L = V.layers[l]; if (L.mat) { L.mat.color.set(BASE_COLOR[theme][l]); applyPaint(l); } });
-      hl.color.set(HIGHLIGHT[theme]); hl.emissive.set(HIGHLIGHT[theme]); draw();
+      hl.color.set(SELECTED[theme]); hl.emissive.set(HIGHLIGHT[theme]); draw();
     };
-    V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
+    V.state = function () { var o = {}; Object.keys(V.layers).forEach(function (l) { o[l] = { on: !!V.layers[l].on, loaded: !!V.layers[l].group, opacity: V.layers[l].opacity }; }); return { ready: V.ready, layers: o, sel: V.sel ? partOf(V.sel).node : null, markers: markers ? markers.children.length : 0, parts: V.parts ? Object.keys(V.parts).length : 0, cam: cam ? cam.position.toArray().map(function (v) { return Math.round(v * 100) / 100; }) : null }; };
     V.destroy = function () { V.dead = true; cancelAnimationFrame(raf); if (io) io.disconnect(); if (ro) ro.disconnect(); document.removeEventListener("visibilitychange", onVis); if (renderer) renderer.dispose(); root.remove(); };
     return V;
   };
