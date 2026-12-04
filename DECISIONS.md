@@ -1896,3 +1896,34 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - Versions: TIME_VER 16, COMMAND_VER 21, WORK_VER 12, PLAN_VER 3, HOME_VER 14, areas.css v5.
 - Tests: `mcptest/fu1.mjs` (admin, the planner alias, an old area, a day summary card, habit add), plus the updated
   `planner7.mjs`, `pl6test` and `tm6test`.
+
+## Step 2: pillars for old-area items
+
+- **What the data needed.** Before the backfill, every live goal, project, event and habit already had a pillar. So
+  did every task with an area. The gaps:
+  - 4 notes with area Growth: the life "Milestone:" notes;
+  - 5 tasks with no area at all.
+  
+  The "Maintenance · no pillar" on Present was the page problem fixed in step 1.
+- **Backfill** (`20261215014200_pillar_backfill`):
+  - Rows with no pillar but an old area get one: Maintenance → Admin, Career → Work, Finance → Money, Health →
+    Health, Relationships → People, Sol → Spirit.
+  - Growth goes to Skills when the title is about learning, otherwise Spirit. This is the new `pillar_for_item()`,
+    a word list in English and German.
+  - Habits without a pillar take their goal's.
+  - The old area columns stay as the fallback.
+  - The rollback empties exactly the links that were empty in `backup_20261215`.
+- **Counts:**
+
+  | Pillar | Moved |
+  |---|---|
+  | Spirit | 4 (the milestone notes) |
+  | Admin, Work, Money, Health, People, Skills | 0 |
+
+  Still "No pillar": 5 tasks, which have no area. Goals, projects, events, notes and habits: 0.
+- **The Growth decisions** are listed by title in `_Memory/growth_decisions.md`. That file is outside version control
+  because task titles are personal and this repo is public. All four were life milestones, so Spirit.
+- **Going forward:** `pillar_from_area()` and `PPPillars.fromArea` read Growth as Spirit, and Learning and Skills as
+  Skills. This replaces the Planner brief's Growth → Work, as this brief asks.
+- **Where it shows:** Present, the Admin week, Time and Work show pillar names and colours. The Day page never showed
+  areas. The remaining area-labelled lists belong to legacy pages that are no longer in the navigation.

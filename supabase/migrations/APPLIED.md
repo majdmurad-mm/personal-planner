@@ -173,3 +173,4 @@ Follow-up (Admin rename, pillar backfill, habit purge). Dry runs with the rollba
 |---|---|---|
 | 20261215014000_followup_backup | 2026-12-04 | Supabase SQL editor (backup_20261215, 10 tables) |
 | 20261215014100_pillar_admin | 2026-12-04 | same run (key planner → admin; linked rows followed by cascade) |
+| 20261215014200_pillar_backfill | 2026-12-04 | same session (4 notes → spirit; 5 tasks without any area stay No pillar) |
