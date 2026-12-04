@@ -1644,3 +1644,33 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Work hours stay unset.** "Assumed" and the "Set your work hours" link are untouched (checked in the real app).
 - **Life and Future: the TODAY tag has its own room** above the axis. Before, the lowest label row could cover it.
 - TIME_VER is now 14.
+
+## Step 7: checks
+
+- **Suites, all passing:**
+  - `hx7test` (Health)
+  - `mx6test` and `moneyactions` (Money)
+  - `tm6test` (Time: every tab at 1280×720, 1570×585 and 390×844 in light and dark, no sideways scroll, no console
+    errors; keyboard; reduced motion)
+  - `lf4test` (Life and Year: one screen, lanes, the wave, labels not overlapping or cut, at 1440×900, 1570×585 and
+    1280×720)
+  - `daytest`
+  - `cctest` (Command Center, unchanged in its own view)
+  - Connector tests `mcptest/life4.mjs` and `goal6.mjs`. The old `time7.mjs` count checks (118/21) were already out
+    of date before this round.
+- **Real app, at this screen size:**
+  - Life does not scroll. In the real app it did at first: the Time page had a full-screen minimum height, and the
+    app's main area adds 70 px of padding. The minimum height is dropped for Life, and the map now counts the
+    padding around it. TIME_VER is now 15.
+  - Real labels stagger with no overlap.
+  - The Year → Day → Back route works.
+  - The undated goal chip opens the goal's form without changing anything.
+- **Reduced motion:** the 3D body doesn't sway, the Life map doesn't animate its zoom, and the Health views jump
+  instead of gliding.
+- **Contrast:**
+  - The Spirit low tone is about 8:1 on the light paper (`#3B4A5E`) and about 7:1 on the dark ground (`#9AA3B2`).
+  - Segment names sit on a paper backing in a darkened pillar colour.
+  - Text sizes stay at least 14 px for body and 12 px for labels.
+- **Screenshots:** before/after for every changed page, light and dark, at 1440×900 and 1570×585, all made-up data.
+  Present's "before" is the old Today view mounted from the same test rows (`?oldtoday=1`), because the old test page
+  only had a placeholder there.

@@ -281,7 +281,8 @@
       if ($("#metro")) {
         metro = window.PPMetro.mount($("#metro"), { mode: S.tab === "future" ? "future" : "past", scale: S.scale,
           // Life fills the screen (no page scroll): what sits under the map (legend, gaps, padding) is kept free; an open panel may scroll
-          fit: S.tab === "past" ? function () { var wr = root.querySelector(".tm-wrap"), mt = $("#metro"), pn = $("#panel"); if (!wr || !mt) return 24; return Math.ceil(wr.getBoundingClientRect().bottom - mt.getBoundingClientRect().bottom - (pn ? pn.offsetHeight : 0)) + 2; } : null,
+          fit: S.tab === "past" ? function () { var wr = root.querySelector(".tm-wrap"), mt = $("#metro"), pn = $("#panel"); if (!wr || !mt) return 24; var outer = 0; for (var e = host; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { var cs = getComputedStyle(e); outer += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.marginBottom) || 0); }   // the app around the page (its bottom padding)
+            return Math.ceil(wr.getBoundingClientRect().bottom - mt.getBoundingClientRect().bottom - (pn ? pn.offsetHeight : 0) + outer) + 2; } : null,
           onChapter: function (id) { S.panel = { type: "chapter", id: id }; showPanel(); },
           onStation: function (s) { S.panel = { type: "station", s: s }; showPanel(); },
           onDay: function (d) { call("onOpenDay", d); }, onProject: function () { call("onGo", "work"); } });

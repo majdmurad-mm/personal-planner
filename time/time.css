@@ -322,3 +322,4 @@ input,select{font:inherit;color:inherit}
 .mx-year .mx-d{height:var(--mx-h,clamp(20px,3.6vh,40px));border-radius:2px}
 .mx-d .st{height:100%}
 .tm-adddate{color:var(--ui-muted);margin-left:4px;font-size:12px}
+.tm:has(.tm-lifebar){min-height:0}   /* Life fits the screen: no forced full height under it */
