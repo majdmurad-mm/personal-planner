@@ -175,3 +175,18 @@ details>summary{cursor:pointer;font:500 12px var(--ui-mono);text-transform:upper
 .lwrap .months span{position:absolute;transform:translateX(-50%);font:500 12px var(--ui-mono);color:var(--ui-muted);text-transform:uppercase}
 .lline{height:auto}
 @media (max-width:760px){.dots{gap:2px;justify-content:space-between}.dd{padding:4px 1px}.dd .emo{width:34px;height:34px}}
+/* ---------- Data pass (Dec): the mood card as a two-week line graph ---------- */
+.mg{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:4px 8px;margin:6px 0 4px}
+.mg-y{grid-row:1;display:flex;flex-direction:column;justify-content:space-between;font:400 12px/1 var(--ui-mono);color:var(--ui-muted);padding:6px 0;text-align:right}
+.mg-plot{position:relative;height:130px;min-width:0}
+.mg-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.mg-svg line{stroke:var(--ui-line);stroke-width:1;vector-effect:non-scaling-stroke}.mg-svg line.mid{stroke:var(--ui-line-strong);stroke-dasharray:3 4}
+.mg-line{fill:none;stroke:var(--ui-ink);stroke-opacity:.55;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.mp{--c:var(--e-none);position:absolute;width:var(--s);height:var(--s);margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);border-radius:50%;background:var(--c);border:2px solid var(--ui-card);box-shadow:0 0 0 1px var(--c),0 1px 2px rgba(0,0,0,.25);padding:0;cursor:pointer}
+.mp.g{background:var(--ui-card);border:2px dashed var(--c);box-shadow:none}
+.mp:hover,.mp:focus-visible{outline:2px solid var(--ui-ink);outline-offset:2px}
+.mg-gap{position:absolute;bottom:0;width:6px;height:2px;margin-left:-3px;background:var(--ui-line-strong);opacity:.7}
+.mg-tip{position:absolute;z-index:3;max-width:30%;min-width:180px;background:var(--surface-2,var(--ui-card));color:var(--ui-ink);border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);box-shadow:var(--elev-2,0 2px 6px rgba(0,0,0,.2));padding:6px 8px;font-size:13px;line-height:1.35;pointer-events:none}
+.mg-x{grid-column:2;position:relative;height:16px;font:400 12px/1 var(--ui-mono);color:var(--ui-muted)}
+.mg-x span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.mp{transition:none}}

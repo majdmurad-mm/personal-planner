@@ -91,14 +91,34 @@
       var s = avg("sleep_score"), st = avg("stress_avg");
       return s == null && st == null ? "" : '<p class="ctx"><span class="pp-label">Context</span> ' + [s != null ? "sleep " + s : null, st != null ? "stress " + st : null].filter(Boolean).join(" · ") + ' <span class="soft">· from the watch, not part of mood</span></p>';
     }
+    /* Data pass: the mood card is a two-week line graph. One point per day with a mood: coloured by its emotion, sized by
+       how strong it was (|amplitude|), hollow and dashed when guessed. Days without one are gaps in the line, never zero.
+       Each point is a real button (hover or focus shows the day, mood, emotion and the note's first line; Enter opens it). */
+    function moodGraph(M) {
+      var N = 14, pts = [], W = 560, H = 120, PADY = 14, yOf = function (a) { return PADY + (2 - a) / 4 * (H - 2 * PADY); };
+      for (var i = N - 1; i >= 0; i--) { var d = SP.add(today, -i), m = M.moods[d] || null; pts.push({ date: d, m: m, x: (N - 1 - i + 0.5) / N * W, has: !!(m && m.amplitude != null) }); }
+      var path = "", seg = false;
+      pts.forEach(function (p) { if (!p.has) { seg = false; return; } path += (seg ? "L" : "M") + p.x.toFixed(1) + "," + yOf(p.m.amplitude).toFixed(1); seg = true; });
+      var note = function (d) { var b = M.by[d] || {}, t = (b.mood && b.mood.note) || (b.checkin && b.checkin.note) || ""; t = String(t).split(/\n/)[0].trim(); return t.length > 90 ? t.slice(0, 88) + "…" : t; };
+      var grid = [2, 0, -2].map(function (a) { return '<line x1="0" x2="' + W + '" y1="' + yOf(a) + '" y2="' + yOf(a) + '" class="' + (a === 0 ? "mid" : "edge") + '"/>'; }).join("");
+      var svgH = '<svg class="mg-svg" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true">' + grid + (path ? '<path class="mg-line" d="' + path + '"/>' : "") + "</svg>";
+      var btns = pts.map(function (p) {
+        var lab = fmt(p.date, { weekday: "long", day: "numeric", month: "long" }) + ": " + moodText(p.m), nt = p.has ? note(p.date) : "";
+        if (!p.has) return '<span class="mg-gap" style="left:' + (p.x / W * 100).toFixed(2) + '%" aria-hidden="true"></span>';
+        var amp = p.m.amplitude, sz = 10 + 5 * Math.abs(amp);
+        return '<button type="button" class="dd mp e-' + esc(p.m.emotion || "none") + (p.m.guessed ? " g" : "") + '" data-day="' + p.date + '" data-tip="' + esc(lab + (nt ? " — " + nt : "")) + '" aria-label="' + esc(lab + (nt ? ". Note: " + nt : "")) + '" style="left:' + (p.x / W * 100).toFixed(2) + "%;top:" + (yOf(amp) / H * 100).toFixed(2) + "%;--s:" + sz + 'px"></button>';
+      }).join("");
+      var axis = pts.map(function (p, i) { return i % 2 === (N - 1) % 2 || i === N - 1 ? '<span style="left:' + (p.x / W * 100).toFixed(2) + '%">' + (i === N - 1 ? "today" : fmt(p.date, { day: "numeric", month: "short" })) + "</span>" : ""; }).join("");
+      return '<div class="mg" role="group" aria-label="Mood, the last two weeks"><div class="mg-y" aria-hidden="true"><span>very good</span><span>even</span><span>very low</span></div><div class="mg-plot">' + svgH + btns + '<div class="mg-tip" role="tooltip" hidden></div></div><div class="mg-x" aria-hidden="true">' + axis + "</div></div>";
+    }
     function heroMood(M) {
       var w = M.week;
       var dots = w.days.map(function (x) {
         return '<button type="button" class="dd" data-day="' + x.date + '" aria-label="' + esc(fmt(x.date, { weekday: "long", day: "numeric", month: "long" }) + ": " + moodText(x.mood)) + '">' + dot(x.mood) + '<span class="wd">' + fmt(x.date, { weekday: "narrow" }) + "</span></button>";
       }).join("");
-      return '<section class="card hero" aria-labelledby="hm"><h2 class="pp-rule" id="hm">Mood <small>past week</small></h2>' +
+      return '<section class="card hero" aria-labelledby="hm"><h2 class="pp-rule" id="hm">Mood <small>two weeks</small></h2>' +
         (w.known ? '<p class="big">' + (w.word ? '<span class="w">' + esc(w.word) + "</span>" : "") + (w.emotion ? ' · <span class="w2">' + svg(SYM[w.emotion], "sym in") + esc(w.words || w.emotion) + "</span>" : "") + " " + arrow(w.trend) + "</p>" : '<p class="big soft">No mood this week yet</p>') +
-        '<div class="dots">' + dots + "</div>" + ctxLine() + "</section>";
+        moodGraph(M) + ctxLine() + "</section>";   // Data pass: a two-week line graph instead of the week of dots
     }
     function heroLife(M) {
       var lf = M.lf, v = lf ? lf.value : null, seg = "";
@@ -376,6 +396,12 @@
       if (d("xa")) return archiveExp(d("xa"));
       if (d("pillar") && o.onOpenPillar) return o.onOpenPillar(d("pillar"));
     });
+    /* the mood graph's tooltip: hover or focus a point */
+    var mgTip = function (b) { var plot = b && b.closest(".mg-plot"), tip = plot && plot.querySelector(".mg-tip"); if (!tip) return; tip.textContent = b.getAttribute("data-tip"); tip.hidden = false; var x = parseFloat(b.style.left), y = parseFloat(b.style.top); tip.style.left = Math.max(0, Math.min(70, x - 15)) + "%"; tip.style.top = (y > 50 ? "auto" : (y + 8) + "%"); tip.style.bottom = (y > 50 ? (100 - y + 8) + "%" : "auto"); };
+    var mgHide = function () { [].forEach.call(el.querySelectorAll(".mg-tip"), function (t) { t.hidden = true; }); };
+    el.addEventListener("pointerover", function (e) { var b = e.target.closest && e.target.closest(".mp"); if (b) mgTip(b); else if (!(e.target.closest && e.target.closest(".mg-plot"))) mgHide(); });
+    el.addEventListener("pointerout", function (e) { if (e.target.closest && e.target.closest(".mp")) mgHide(); });
+    el.addEventListener("focusin", function (e) { var b = e.target.closest && e.target.closest(".mp"); if (b) mgTip(b); else mgHide(); });
     el.addEventListener("change", function (e) { if (e.target.hasAttribute("data-xy")) { S.expYear = e.target.value; render(); } });
     el.addEventListener("submit", function (e) { var f = e.target, k = f.getAttribute("data-form"); if (!k) return; e.preventDefault(); if (k === "exp") saveExp(f); else saveTune(f); });
     el.addEventListener("keydown", function (e) {

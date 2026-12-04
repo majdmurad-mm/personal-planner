@@ -21846,7 +21846,7 @@
      What lifts you; the numbers come from PPSpirit (supabase/functions/_shared/spirit.js), the same code as the
      connector. The page reads and writes its own tables; the journal only changes when the owner clicks
      [ Add to journal ] on a suggestion. The old placeholder (spiritModel) is kept, unused. Bump SPIRIT_VER on changes. */
-  var SPIRIT_VER = "1", spiritLoading = null, spiritHandle = null;
+  var SPIRIT_VER = "2", spiritLoading = null, spiritHandle = null;
   function spiritLoadScripts(){
     if(window.PPSpiritPage && window.PPSpirit && window.PPMatrix) return Promise.resolve();
     if(spiritLoading) return spiritLoading;
