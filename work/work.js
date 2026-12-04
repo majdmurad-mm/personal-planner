@@ -34,7 +34,8 @@
       var chips = d14.length ? d14.map(function (d) { return '<button type="button" class="pp-chip wk-dchip" data-fly="' + esc(d.project_id) + '" title="' + esc(wdm(d.date) + ": " + (d.kind === "project due" ? d.project + " due" : d.title + " (" + d.project + ")")) + '"><time>' + esc(dm(d.date)) + "</time> " + esc(d.kind === "project due" ? d.project : d.title) + "</button>"; }).join("") : '<span class="none">none</span>';
       var money = m ? '<b class="' + (m.earned == null || S.unblur ? "" : "blur") + '"' + (m.earned == null ? "" : ' data-blur="1" tabindex="0" role="button" aria-label="Income hidden: show"') + ">" + esc(m.earned == null ? "—" : Math.round(m.earned).toLocaleString("de-DE") + " €") + "</b><small>" + (m.open_invoices.length ? m.open_invoices.length + (m.open_invoices.length === 1 ? " open invoice" : " open invoices") + (m.open_invoices[0].due_on ? ", next " + (m.open_invoices[0].due_about ? "~" : "") + esc(dm(m.open_invoices[0].due_on)) : "") : "no open invoice") + "</small>" : '<b>—</b>';
       return '<header class="wk-strip"><h1 class="wk-t" tabindex="-1">Work</h1><div class="wk-s"><span class="lab">Hours on work this week</span>' + hours + '</div><div class="wk-s wk-dl"><span class="lab">Deadlines, next 14 days</span><div class="wk-chips">' + chips + '</div></div><div class="wk-s"><span class="lab">' + esc((ov.sides[1] && ov.sides[1].name) || "Side work") + ' income · from Money</span>' + money + '</div><button type="button" class="pp-btn br sm" data-act="new-project" data-side="">+ Project</button></header>' +
-        (S.form ? formHTML() : "") + '<div id="wmap" class="wk-map"></div>';
+        (S.form ? formHTML() : "") + '<div class="pp-tabs wk-views" role="group" aria-label="View"><button type="button" class="pp-tab" data-wview="tree" aria-pressed="' + (S.wview !== "timeline") + '">Tree</button><button type="button" class="pp-tab" data-wview="timeline" aria-pressed="' + (S.wview === "timeline") + '">Timeline</button></div>' +
+        '<div id="wmap" class="wk-map' + (S.wview === "timeline" ? " is-gantt" : "") + '"></div>';
     }
     function overview() {
       var ov = W.overview(S.raw, S.raw.today, S.raw.hoursWeek), T = S.raw.today;
@@ -141,13 +142,21 @@
     function render(keepMap) {
       wk.dataset.theme = theme;
       if (!S.raw) { wk.innerHTML = '<div class="wrap">' + (S.err ? '<section class="card"><h2>Work could not be read</h2><p class="none">' + esc(S.err) + '</p><button class="btn" data-act="reload">Try again</button></section>' : '<p class="none" style="padding:40px 0">Reading your work…</p>') + "</div>"; return; }
+      if (S.view !== "project" && keepMap && S.wview === "timeline" && root.querySelector("#wmap")) { var st0 = root.querySelector(".wk-strip"); if (st0) st0.outerHTML = mapPage().split('<div class="pp-tabs wk-views"')[0]; drawGantt(); return; }
       if (S.view !== "project" && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); return; }
       if (map) { map.destroy(); map = null; }
       wk.classList.toggle("onmap", S.view !== "project");
       S.isPlanner = false;
       wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : mapPage()) + "</div>";
       wk.classList.toggle("is-planner", S.view === "project" && !!S.isPlanner);
-      if (S.view !== "project") mountMap();
+      if (S.view !== "project") { if (S.wview === "timeline") drawGantt(); else mountMap(); }
+    }
+    /* the Timeline (work/gantt.js): the same model, one window (a month or a quarter) at a time */
+    function drawGantt() {
+      var el = root.querySelector("#wmap"); if (!el || !window.PPWorkGantt) return;
+      if (!S.gwin) { var t = S.raw.today; S.gwin = { mode: "quarter", y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; }
+      var I = window.PPWorkIcons, col = function (g) { var c = I.colourOf(g, g.index); return theme === "dark" ? I.darkOf(c) : c; };
+      el.style.height = "auto"; el.innerHTML = window.PPWorkGantt.html(W.map(S.raw, S.raw.today), S.gwin, S.raw.today, col);
     }
     function fitMap() { var m = root.querySelector("#wmap"); if (!m) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY); m.style.height = Math.max(420, (document.documentElement.clientHeight || window.innerHeight) - top - 12) + "px"; }
     window.addEventListener("resize", fitMap);
@@ -179,7 +188,11 @@
       var b = e.target.closest("[data-blur]"); if (b && !S.unblur) { S.unblur = true; [].forEach.call(root.querySelectorAll(".blur"), function (x) { x.classList.remove("blur"); }); e.preventDefault(); e.stopPropagation(); return; }
       var t = e.target.closest("button"); if (!t) return; var d = t.dataset;
       if (d.project) return go("project", d.project);
-      if (d.fly) { if (map) map.fly(d.fly); return; }
+      if (d.fly) { if (map) map.fly(d.fly); else go("project", d.fly); return; }
+      if (d.wview) { if (S.wview === d.wview || (d.wview === "tree" && !S.wview)) return; S.wview = d.wview; render(); var vb = root.querySelector('[data-wview="' + d.wview + '"]'); if (vb) vb.focus(); return; }
+      if (d.gtProject) return go("project", d.gtProject);
+      if (d.gtTask) return void call("onOpenTask", d.gtTask);
+      if (d.gtMove || d.gtMode || d.gtToday) { var GT = window.PPWorkGantt; if (d.gtMove) S.gwin = GT.shift(S.gwin, +d.gtMove); else if (d.gtMode) S.gwin = { mode: d.gtMode, y: S.gwin.y, m: S.gwin.m }; else { var tt = S.raw.today; S.gwin = { mode: S.gwin.mode, y: +tt.slice(0, 4), m: +tt.slice(5, 7) - 1 }; } drawGantt(); var again = root.querySelector(d.gtMove ? '[data-gt-move="' + d.gtMove + '"]' : d.gtMode ? '[data-gt-mode="' + d.gtMode + '"]' : "[data-gt-today]"); if (again) again.focus(); return; }
       if (d.pickIcon != null && d.pickKind === "project") { S.picker = false; return void saved(call("onSetIcon", "project", d.pickId, d.pickIcon || null), "Icon changed."); }
       if (d.tab) { S.tab = d.tab; S.finder = null; render(); return; }
       if (d.task) return void call("onOpenTask", d.task);

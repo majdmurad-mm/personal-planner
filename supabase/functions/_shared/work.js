@@ -57,6 +57,8 @@
   };
   /* Waiting is a real status (actions.status = "waiting"); the old "title starts with Waiting" rule was migrated. */
   W.isWaiting = function (a) { return !a.done && a.status === "waiting"; };
+  /* priority in three steps for the cards' shades: P0/P1 high, P2 (or none) medium, P3 low */
+  W.prio = function (p) { var s = String(p || "").toUpperCase(); return s === "P0" || s === "P1" || s === "HIGH" ? "high" : s === "P3" || s === "P4" || s === "LOW" ? "low" : "mid"; };
   W.taskStatus = function (a) { return a.done ? "done" : a.status === "waiting" ? "waiting" : "open"; };
   var msDate = function (m) { return day10(m.date) || (m.year ? m.year + "-" + String(m.month || 1).padStart(2, "0") + "-01" : day10(m.sort_date)); };
 
@@ -71,8 +73,10 @@
   /* One project card: what the overview and get_work show. */
   W.card = function (raw, ix, p, today) {
     var tasks = W.tasksOf(raw, ix, p.id), open = tasks.filter(function (a) { return !a.done; }), st = ix.stats[p.id] || {};
-    var dl = W.deadlinesOf(raw, ix, p, today)[0] || null, side = W.sideOfProject(p, ix);
-    return { id: p.id, title: p.title, side: side, status: p.status || (p.done ? "done" : "active"), client: p.client || null,
+    /* "next" is the earliest dated thing ahead (its due date, an open deadline task, a milestone), and only for an active
+       project: a waiting or paused project says its status instead (Data pass: a Waiting project showed "next 31 Dec") */
+    var stt = p.status || (p.done ? "done" : "active"), dl = stt === "active" ? W.deadlinesOf(raw, ix, p, today)[0] || null : null, side = W.sideOfProject(p, ix);
+    return { id: p.id, title: p.title, side: side, status: stt, client: p.client || null,
       next_deadline: dl ? { date: dl.date, title: dl.title, kind: dl.kind } : null, open_tasks: open.length, waiting_tasks: open.filter(W.isWaiting).length,
       done_tasks: tasks.length - open.length, progress_pct: tasks.length ? Math.round(100 * (tasks.length - open.length) / tasks.length) : null,
       overdue_tasks: open.filter(function (a) { return day10(a.date) && day10(a.date) < today; }).length,
@@ -174,7 +178,7 @@
     var ix = W.index(raw), goals = (raw.goals || []).filter(W.isWorkGoal).slice().sort(function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.title).localeCompare(b.title); });
     var gById = {}, out = goals.map(function (gl, i) { var o = { id: gl.id, title: gl.title, colour: gl.colour || null, index: i, map_icon: gl.map_icon || null, map_pos: gl.map_pos || null, side: gl.side || null, projects: [], done: [], tasks: [], doneTasks: 0 }; gById[gl.id] = o; return o; });
     var bySide = {}; out.forEach(function (o) { if (o.side && !bySide[o.side]) bySide[o.side] = o; });
-    var card = function (a, code, colourOf) { var d = day10(a.date); return { id: a.id, title: a.title, code: code, date: d, time: a.time_of_day ? String(a.time_of_day).slice(0, 5) : null, minutes: num(a.duration_minutes), default_duration: a.duration_source === "default" || a.duration_minutes == null, status: W.taskStatus(a), overdue: !a.done && !!d && d < today, kind: a.kind || "task", project_id: a.parent_type === "project" ? a.parent_id : null, goal_id: a.parent_type === "goal" ? a.parent_id : null }; };
+    var card = function (a, code, colourOf) { var d = day10(a.date); return { id: a.id, title: a.title, code: code, date: d, priority: W.prio(a.priority), time: a.time_of_day ? String(a.time_of_day).slice(0, 5) : null, minutes: num(a.duration_minutes), default_duration: a.duration_source === "default" || a.duration_minutes == null, status: W.taskStatus(a), overdue: !a.done && !!d && d < today, kind: a.kind || "task", project_id: a.parent_type === "project" ? a.parent_id : null, goal_id: a.parent_type === "goal" ? a.parent_id : null }; };
     var byDue = function (x, y) { return (x.overdue === y.overdue ? 0 : x.overdue ? -1 : 1) || String(x.date || "9999").localeCompare(String(y.date || "9999")) || String(x.title).localeCompare(y.title); };
     var pById = {};
     (raw.projects || []).forEach(function (p) {
@@ -183,7 +187,11 @@
       var pre = W.initials(p.title), cards = tasks.map(function (a, k) { return card(a, pre + "-" + (k + 1)); });
       var dl = status === "active" ? W.deadlinesOf(raw, ix, p, today)[0] || null : null;
       var po = { id: p.id, title: p.title, goal_id: o.id, status: status, map_icon: p.map_icon || null, map_pos: p.map_pos || null, deadline: dl ? { date: dl.date, title: dl.title, kind: dl.kind } : null, initials: pre,
-        open: cards.filter(function (c) { return c.status !== "done"; }).sort(byDue), doneTasks: cards.filter(function (c) { return c.status === "done"; }) };
+        open: cards.filter(function (c) { return c.status !== "done"; }).sort(byDue), doneTasks: cards.filter(function (c) { return c.status === "done"; }),
+        /* for the Timeline: where the bar runs, and every dated mark on it (past ones too) */
+        start: day10(p.start_date) || day10(p.created_at), due: day10(p.due) || day10(p.end_date) || null,
+        marks: tasks.filter(function (a) { return a.kind === "deadline" && day10(a.date); }).map(function (a) { return { kind: "deadline", date: day10(a.date), title: a.title, id: a.id, done: !!a.done }; })
+          .concat((ix.milestones[p.id] || []).map(function (m) { return { kind: "milestone", date: msDate(m), title: m.title, id: m.id }; }).filter(function (m) { return m.date; })) };
       pById[p.id] = po; (status === "done" ? o.done : o.projects).push(po);
     });
     var SO = { active: 0, waiting: 1, paused: 2 };

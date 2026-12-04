@@ -21968,12 +21968,12 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "10", workLoading = null, workHandle = null;
+  var WORK_VER = "11", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap) return Promise.resolve();
     if(workLoading) return workLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("work/map.js?v=" + WORK_VER); }).then(function(){ return one("work/work.js?v=" + WORK_VER); });
+    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("work/map.js?v=" + WORK_VER); }).then(function(){ return one("work/gantt.js?v=" + WORK_VER); }).then(function(){ return one("work/work.js?v=" + WORK_VER); });
     workLoading.catch(function(){ workLoading = null; });
     return workLoading;
   }
@@ -21982,7 +21982,7 @@
     var got = await Promise.all([
       rows(sb.from("projects").select("*").is("archived_at", null)),
       rows(sb.from("goals").select("id,title,category,pillar,side,archived_at,colour,map_icon,map_pos,created_at")),
-      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at").is("archived_at", null)),
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority").is("archived_at", null)),
       rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
       rows(sb.from("project_stats").select("*")),
       rows(sb.from("links").select("id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),

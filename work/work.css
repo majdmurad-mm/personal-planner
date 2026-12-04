@@ -355,3 +355,61 @@ h1[tabindex="-1"]:focus{outline:none}
 /* an admin project (Planner pillar) in the standard template: Planner purple instead of Work orange */
 .wk.ppui.is-planner{--ui-accent:var(--area-planner,#6331A0);--ui-fill:var(--area-planner,#6331A0);--ui-fill-ink:#F4F1EB;--ui-glow:rgba(99,49,160,.30);--glow-c:var(--area-planner,#6331A0)}
 .wk.ppui.is-planner[data-theme=dark]{--ui-accent:#B691D4;--ui-fill:#7A4BB0;--ui-glow:rgba(182,145,212,.34);--glow-c:#B691D4}
+/* ---------- Data pass (Dec): a fixed tree that fits the screen; cards shaded by priority ---------- */
+.wm.fixed .wm-area{background-image:none}
+.wm.fixed .wm-view{cursor:default;touch-action:auto}
+.wm.fixed .wm-view.scrolls{overflow-y:auto;overflow-x:hidden}
+.wm.fixed .wm-world{position:absolute;left:0;top:0}
+/* orange in three steps; ink chosen per shade for 4.5:1 or better (checked: light theme 7.6, 9.3, 14.3 and done 6.2 to 1; dark theme 6.2, 7.3, 11.6 and done 5.8 to 1) */
+.wk{--pr-high:#8F3A00;--pr-high-ink:#FFFFFF;--pr-mid:#F2B07E;--pr-mid-ink:#1B1B19;--pr-low:#FBE6D3;--pr-low-ink:#1B1B19;--pr-done:#EFEBE4;--pr-done-ink:#58564F}
+.wk[data-theme=dark]{--pr-high:#E8823E;--pr-high-ink:#1A1D21;--pr-mid:#7A3E18;--pr-mid-ink:#F6EFE6;--pr-low:#3A2A1F;--pr-low-ink:#F1EBE2;--pr-done:#262A30;--pr-done-ink:#A9A49A}
+.wm .wm-card.pr-high{background:var(--pr-high);color:var(--pr-high-ink)}
+.wm .wm-card.pr-mid{background:var(--pr-mid);color:var(--pr-mid-ink)}
+.wm .wm-card.pr-low{background:var(--pr-low);color:var(--pr-low-ink)}
+.wm .wm-card.pr-high .wm-code,.wm .wm-card.pr-high .wm-cm,.wm .wm-card.pr-mid .wm-code,.wm .wm-card.pr-mid .wm-cm,.wm .wm-card.pr-low .wm-code,.wm .wm-card.pr-low .wm-cm{color:inherit;opacity:.88}
+.wm .wm-card.done,.wm .wm-card.pr-high.done,.wm .wm-card.pr-mid.done,.wm .wm-card.pr-low.done{background:var(--pr-done);color:var(--pr-done-ink);opacity:1}
+.wm .wm-card.waiting{background-image:repeating-linear-gradient(135deg,transparent 0 7px,rgba(255,255,255,.18) 7px 9px)}
+.wm .wm-card .wm-st{color:inherit}
+/* ---------- the Timeline (Gantt) ---------- */
+.wk-views{margin:2px 0 8px}
+.wk-map.is-gantt{min-height:0}
+.gt{--lab:230px;display:grid;gap:8px;font-size:14px}
+.gt-bar-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.gt-sw2{display:flex;align-items:center;gap:6px}.gt-win{font:500 15px/1 var(--ui-mono);min-width:12ch;text-align:center}
+.gt-head,.gt-row,.gt-undated{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:0 10px;align-items:center}
+.gt-scale{position:relative;height:30px;border-bottom:1px solid var(--ui-line-strong)}
+.gt-mon{position:absolute;top:0;padding:2px 6px;font:500 12px/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--ui-muted);border-left:1px solid var(--ui-line-strong);height:100%}
+.gt-scale i{position:absolute;bottom:2px;transform:translateX(-50%);font:400 12px/1 var(--ui-mono);font-style:normal;color:var(--ui-muted)}
+.gt-body{position:relative;display:grid;gap:10px}
+.gt-today{position:absolute;top:-6px;bottom:0;left:calc(var(--lab) + 10px + (100% - var(--lab) - 10px) * var(--x) / 100);width:0;border-left:2px solid var(--p-time,#C2620A);z-index:2;pointer-events:none}
+.gt-today b{position:absolute;top:-16px;left:-18px;font:600 12px/1 var(--ui-mono);color:var(--p-time,#C2620A);text-transform:uppercase;background:var(--ui-paper);padding:0 3px}
+.gt-goal{display:grid;gap:4px;border-top:1px solid var(--ui-line);padding-top:6px}
+.gt-gh{display:flex;align-items:center;gap:8px;font:500 13px/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:.05em}
+.gt-sw{width:12px;height:12px;border-radius:2px;background:var(--g)}
+.gt-lab{display:grid;gap:1px;min-width:0}.gt-lab small{font-size:12px;color:var(--ui-muted)}
+.gt-name{font-weight:500;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gt-track{position:relative;height:30px;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/3 - 1px),var(--ui-line) calc(100%/3 - 1px) calc(100%/3))}
+.gt-bar{position:absolute;top:5px;height:20px;border-radius:3px;background:color-mix(in srgb,var(--g) 85%,#000);color:#fff;font-size:12px;padding:0 6px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;box-shadow:var(--elev-1,none)}
+.wk[data-theme=dark] .gt-bar{color:#111}
+.gt-bar span{display:block;overflow:hidden;text-overflow:ellipsis}
+.gt-bar.st-waiting{background:repeating-linear-gradient(135deg,var(--g) 0 6px,color-mix(in srgb,var(--g) 55%,var(--ui-card)) 6px 10px);color:var(--ui-ink)}
+.gt-bar.st-paused,.gt-bar.st-done{background:color-mix(in srgb,var(--g) 30%,var(--ui-card));color:var(--ui-ink)}
+.gt-bar.cut-l{border-top-left-radius:0;border-bottom-left-radius:0;border-left:3px dotted var(--ui-paper)}
+.gt-bar.cut-r{border-top-right-radius:0;border-bottom-right-radius:0;border-right:3px dotted var(--ui-paper)}
+.gt-mk{position:absolute;top:2px;width:18px;height:26px;margin-left:-9px;padding:0;z-index:1}
+.gt-mk.dl i{position:absolute;left:8px;top:0;width:2px;height:26px;background:var(--ui-ink)}
+.gt-mk.dl i::after{content:"";position:absolute;left:2px;top:0;border-left:8px solid var(--ui-ink);border-top:5px solid transparent;border-bottom:5px solid transparent}
+.gt-mk.ms i{position:absolute;left:3px;top:7px;width:12px;height:12px;background:var(--ui-card);border:2px solid var(--ui-ink);transform:rotate(45deg)}
+.gt-mk.done{opacity:.5}
+.gt-mk:hover i,.gt-mk:focus-visible i{outline:2px solid var(--ui-accent);outline-offset:2px}
+.gt-undated{border-top:1px dashed var(--ui-line-strong);padding-top:8px}
+.gt-chips{display:flex;flex-wrap:wrap;gap:6px}.gt-chip i{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--g);margin-right:6px}
+.gt-none{color:var(--ui-muted);padding:10px 0}
+.gt-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font:400 12.5px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.gt-legend i{display:inline-block;vertical-align:-2px;margin-right:6px}
+.gt-legend .lg-bar{width:22px;height:10px;border-radius:2px;background:var(--ui-ink);opacity:.7}
+.gt-legend .lg-dl{width:2px;height:12px;background:var(--ui-ink);box-shadow:4px -3px 0 -1px var(--ui-ink)}
+.gt-legend .lg-ms{width:9px;height:9px;border:2px solid var(--ui-ink);transform:rotate(45deg)}
+.gt-legend .lg-td{width:2px;height:12px;background:var(--p-time,#C2620A)}
+.gt-legend .lg-cut{width:14px;height:10px;border-right:3px dotted var(--ui-ink)}
+@container wk (max-width:700px){ .gt{--lab:120px} }

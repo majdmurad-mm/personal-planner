@@ -1,8 +1,9 @@
-/* The Work mind map (Planner V2 · Work redesign): goals, projects and task cards on a zoomable, pannable canvas, with
-   the loose tasks in a tray at the right. Layout: a tidy tree per goal, goals side by side, oldest first, so every new
-   goal gets its own room. Each goal's subtree is as wide as its project columns, so nodes never overlap and lines never
-   cross. Positions the owner drags are kept (map_pos); [ Tidy ] goes back to the automatic layout.
-   Keyboard: the map is one Tab stop; arrow keys move between nodes and cards, Enter opens, + − zoom, 0 fits.
+/* The Work tree (Planner V2 · Work, Data pass): goals → projects → task cards as a FIXED tree that always fits the
+   screen's width: no zoom, no panning, no dot grid. Goals sit side by side, oldest first, and wrap into rows when the
+   screen is narrower than the tree, so text keeps its full size; a tree taller than the view scrolls down, never
+   sideways. "+ n more" opens a column in place. The loose tasks stay in the tray at the right.
+   Cards are shaded by priority (high deep, medium mid, low light orange; done pale), text at 4.5:1 on every shade.
+   Keyboard: the map is one Tab stop; arrow keys move between nodes and cards, Enter opens.
    Dragging has a keyboard alternative in the task panel ("Move to project…"). Phones get a foldable outline.
    Reduced motion: no animated fly-to. Colour is never the only cue: codes, names and status words go with it. */
 (function () {
@@ -15,20 +16,21 @@
   var NEXT = { open: "waiting", waiting: "done", done: "open" };
   /* geometry */
   var GW = 290, GH = 104, PW = 214, PH = 96, CW = 214, CH = 92, CGAP = 8, COL = 26, GGAP = 90, PY = 172, CY = 300, DONEW = 120, MAXC = 5;
-  M.layout = function (model, expanded) {
-    var x = 0, nodes = [], edges = [], cols = [];
+  M.layout = function (model, expanded, maxW) {
+    var x = 0, nodes = [], edges = [], cols = [], rowY = 0, rowH = 0, ROWGAP = 70;
+    maxW = maxW || 1e9;
     model.goals.forEach(function (g) {
+      var n0 = nodes.length, c0 = cols.length, startX = x;
       var colsG = g.projects.map(function (p) { return { kind: "project", p: p, w: PW }; });
       if (g.tasks.length) colsG.push({ kind: "goaltasks", g: g, w: CW });
       if (g.done.length) colsG.push({ kind: "done", g: g, w: DONEW });
       var width = Math.max(GW, colsG.reduce(function (s, c) { return s + c.w; }, 0) + COL * Math.max(0, colsG.length - 1));
-      var gx = x + width / 2 - GW / 2, gy = 0;
-      if (g.map_pos && isFinite(g.map_pos.x)) { gx = +g.map_pos.x; gy = +g.map_pos.y || 0; }
+      if (x > 0 && x + width > maxW) { rowY += rowH + ROWGAP; rowH = 0; x = 0; startX = 0; }   // wrap: a new row of goals
+      var gx = x + width / 2 - GW / 2, gy = rowY;   // fixed: saved drag positions (map_pos) are no longer used
       var gn = { kind: "goal", id: g.id, g: g, x: gx, y: gy, w: GW, h: GH }; nodes.push(gn);
       var cx = x + (width - (colsG.reduce(function (s, c) { return s + c.w; }, 0) + COL * Math.max(0, colsG.length - 1))) / 2;
       colsG.forEach(function (c) {
-        var px = cx, py = PY;
-        if (c.kind === "project" && c.p.map_pos && isFinite(c.p.map_pos.x)) { px = +c.p.map_pos.x; py = +c.p.map_pos.y || PY; }
+        var px = cx, py = rowY + PY;
         var n = { kind: c.kind, id: c.kind === "project" ? c.p.id : c.kind + ":" + c.g.id, p: c.p, g: c.kind === "project" ? g : c.g, x: px, y: py, w: c.w, h: c.kind === "done" ? 56 : PH };
         nodes.push(n); edges.push({ from: gn, to: n, goal: g.id, project: c.kind === "project" ? c.p.id : null });
         var list = c.kind === "project" ? c.p.open : c.kind === "goaltasks" ? c.g.tasks : [];
@@ -41,18 +43,21 @@
         }
         cx += c.w + COL;
       });
+      var bottom = rowY + GH;
+      nodes.slice(n0).forEach(function (n) { bottom = Math.max(bottom, n.y + n.h); });
+      cols.slice(c0).forEach(function (c) { var last = c.cards.length ? c.cards[c.cards.length - 1].y + CH : c.node.y + c.node.h; bottom = Math.max(bottom, last + (c.more > 0 || c.expanded ? 34 : 0) + (c.done.length ? 40 : 0)); });
+      rowH = Math.max(rowH, bottom - rowY);
       x += width + GGAP;
     });
     var bx = 0, by = 0; nodes.forEach(function (n) { bx = Math.max(bx, n.x + n.w); by = Math.max(by, n.y + n.h); });
-    cols.forEach(function (c) { var last = c.cards.length ? c.cards[c.cards.length - 1].y + CH : c.node.y + c.node.h; by = Math.max(by, last + 120); });
+    cols.forEach(function (c) { var last = c.cards.length ? c.cards[c.cards.length - 1].y + CH : c.node.y + c.node.h; by = Math.max(by, last + 70); });
     return { nodes: nodes, edges: edges, cols: cols, w: Math.max(bx, 400), h: Math.max(by, 400) };
   };
 
   M.mount = function (el, o) {
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var S = { model: null, urls: {}, colours: {}, theme: o.theme || "light", tx: 40, ty: 40, k: 1, expanded: {}, doneOpen: {}, hover: null, focus: null, drag: null, pointers: {}, panel: null, picker: null, phone: false, fitted: false, doneGoal: null };
-    el.innerHTML = '<div class="wm"><div class="wm-area"><div class="wm-view" tabindex="0" role="application" aria-label="Work map. Arrow keys move between goals, projects and tasks; Enter opens; S changes a task’s status; I changes a goal’s badge; plus and minus zoom; 0 fits."><div class="wm-world"></div></div>' +
-      '<div class="wm-tools" role="group" aria-label="Map"><button type="button" class="pp-btn icon" data-wm="in" aria-label="Zoom in">+</button><button type="button" class="pp-btn icon" data-wm="out" aria-label="Zoom out">−</button><button type="button" class="pp-btn br sm" data-wm="fit">Fit</button><button type="button" class="pp-btn br sm" data-wm="tidy" title="Back to the automatic layout">Tidy</button></div>' +
+    el.innerHTML = '<div class="wm fixed"><div class="wm-area"><div class="wm-view" tabindex="0" role="application" aria-label="Work tree. Arrow keys move between goals, projects and tasks; Enter opens; S changes a task’s status; I changes a goal’s badge."><div class="wm-world"></div></div>' +
       '<div class="wm-panel" hidden></div></div><aside class="wm-tray" aria-label="Loose tasks" data-drop-tray="1"></aside><div class="wm-outline" hidden></div><div class="wm-tip" role="tooltip" hidden></div><div class="wm-ghost" hidden></div></div>';
     var root = el.querySelector(".wm"), view = el.querySelector(".wm-view"), world = el.querySelector(".wm-world"), tray = el.querySelector(".wm-tray"), panel = el.querySelector(".wm-panel"), outline = el.querySelector(".wm-outline"), ghost = el.querySelector(".wm-ghost"), tip = el.querySelector(".wm-tip");
     var L = null;
@@ -62,8 +67,8 @@
     /* ---------- drawing ---------- */
     function cardHTML(t, g, extra, inTray) {
       var col = colour(g), when = t.date ? dm(t.date) + (t.time ? " " + t.time : "") : "";
-      var lab = t.code + ": " + t.title + ". " + TS[t.status] + (t.overdue ? ", overdue" : "") + (when ? ", due " + when : "") + (t.minutes ? ", " + dur(t.minutes) + (t.default_duration ? " (default)" : "") : "");
-      return '<div class="wm-card pp-glowc ' + t.status + (t.overdue ? " late" : "") + '" style="--g:' + col + (extra || "") + '" data-card="' + esc(t.id) + '" data-goal="' + esc(g.id) + '">' +
+      var lab = t.code + ": " + t.title + ". " + TS[t.status] + ", " + ({ high: "high", mid: "medium", low: "low" }[t.priority || "mid"]) + " priority" + (t.overdue ? ", overdue" : "") + (when ? ", due " + when : "") + (t.minutes ? ", " + dur(t.minutes) + (t.default_duration ? " (default)" : "") : "");
+      return '<div class="wm-card pp-glowc pr-' + (t.priority || "mid") + " " + t.status + (t.overdue ? " late" : "") + '" style="--g:' + col + (extra || "") + '" data-card="' + esc(t.id) + '" data-goal="' + esc(g.id) + '">' +
         '<button type="button" class="wm-cmain" data-nav="1" data-open-task="' + esc(t.id) + '" aria-label="' + esc(lab) + '"><span class="wm-code">' + esc(t.code) + '</span><b class="wm-ct">' + esc(t.title) + "</b>" +
         '<span class="wm-cm">' + (when ? '<time>' + esc(when) + "</time>" : "") + (t.minutes ? "<span>" + esc(dur(t.minutes)) + (t.default_duration ? " · default" : "") + "</span>" : "") + "</span></button>" +
         '<button type="button"' + (inTray ? "" : ' tabindex="-1"') + ' class="wm-st st-' + t.status + '" data-status-of="' + esc(t.id) + '" data-status="' + t.status + '" title="' + esc(TS[t.status] + " · click: " + TS[NEXT[t.status]]) + '" aria-label="' + esc("Status " + TS[t.status] + ". Change to " + TS[NEXT[t.status]]) + '"><i></i></button>' +
@@ -86,7 +91,9 @@
       S.phone = el.clientWidth < 700;
       root.classList.toggle("phone", S.phone);
       if (S.phone) { drawOutline(); drawTray(); return; }
-      L = M.layout(S.model, S.expanded);
+      /* goals wrap into rows so the tree fits the width at full size (text stays at least 12 px); a tall tree scrolls down */
+      var vr = view.getBoundingClientRect(), vw = Math.max(320, vr.width - 24);
+      L = M.layout(S.model, S.expanded, vw);
       var svg = '<svg class="wm-lines" width="' + (L.w + 200) + '" height="' + (L.h + 200) + '" aria-hidden="true">' + L.edges.map(function (e) { return '<path d="' + edgeD(e) + '" style="--g:' + colour(e.to.g) + '" data-edge-goal="' + esc(e.goal) + '"' + (e.project ? ' data-edge-project="' + esc(e.project) + '"' : "") + "/>"; }).join("") +
         L.cols.map(function (c) { if (!c.cards.length) return ""; var x = c.node.x + c.node.w / 2, y1 = c.node.y + (c.node.kind === "goaltasks" ? 28 : c.node.h), y2 = c.cards[c.cards.length - 1].y + 10; return '<path class="spine" d="M' + x + " " + y1 + "V" + y2 + '" style="--g:' + colour(c.goal) + '" data-edge-goal="' + esc(c.goal.id) + '"' + (c.node.p ? ' data-edge-project="' + esc(c.node.p.id) + '"' : "") + "/>"; }).join("") + "</svg>";
       var html = svg + L.nodes.map(nodeHTML).join("");
@@ -101,8 +108,7 @@
       });
       if (S.doneGoal) { var gd = S.model.goals.filter(function (g) { return g.id === S.doneGoal; })[0], dn = L.nodes.filter(function (n) { return n.kind === "done" && n.g.id === S.doneGoal; })[0]; if (gd && dn) html += '<div class="wm-donelist" style="left:' + dn.x + "px;top:" + (dn.y + dn.h + 8) + 'px"><p class="lab">Done projects</p>' + gd.done.map(function (p) { return '<button type="button" data-nav="1" data-open-project="' + esc(p.id) + '">' + esc(p.title) + "</button>"; }).join("") + "</div>"; }
       world.innerHTML = html; world.style.width = L.w + 200 + "px"; world.style.height = L.h + 200 + "px";
-      apply(); drawTray(); hl();
-      if (!S.fitted) { S.fitted = true; fit(true, true); }
+      fit(); drawTray(); hl();
       var f = S.focus && world.querySelector(sel(S.focus)); setRoving(f || world.querySelector("[data-nav]"));
     }
     function drawTray() {
@@ -125,16 +131,17 @@
     function setRoving(b) { world.querySelectorAll('[data-nav][tabindex="0"]').forEach(function (x) { x.tabIndex = -1; }); world.querySelectorAll("[data-nav]").forEach(function (x) { if (x !== b) x.tabIndex = -1; }); if (b) b.tabIndex = 0; view.tabIndex = b ? -1 : 0; }
 
     /* ---------- view: pan and zoom ---------- */
-    function apply(anim) { world.style.transition = anim && !reduce ? "transform .45s cubic-bezier(.2,.7,.2,1)" : "none"; world.style.transform = "translate(" + S.tx + "px," + S.ty + "px) scale(" + S.k + ")"; }
-    function zoomAt(f, px, py) { S.moved = true; var r = view.getBoundingClientRect(); px = px == null ? r.width / 2 : px; py = py == null ? r.height / 2 : py; var k = Math.max(0.25, Math.min(2.2, S.k * f)); S.tx = px - (px - S.tx) * k / S.k; S.ty = py - (py - S.ty) * k / S.k; S.k = k; apply(); }
-    /* readable: the opening view never goes below 0.8 (text stays at least about 12 px); [ Fit ] shows everything */
-    function fit(instant, readable) {
-      if (!L) return; var r = view.getBoundingClientRect(), k = Math.max(0.3, Math.min(1.1, Math.min((r.width - 40) / L.w, (r.height - 70) / Math.max(L.h, 300))));
-      if (readable && k < 0.8) { S.k = 0.8; S.tx = 24; S.ty = 56; apply(false); return; }
-      S.k = k; S.tx = Math.max(16, (r.width - L.w * k) / 2); S.ty = 56; apply(!instant);
+    function apply() { world.style.transition = "none"; world.style.transformOrigin = "0 0"; world.style.transform = "translate(" + S.tx + "px," + S.ty + "px) scale(" + S.k + ")"; }
+    /* fixed: the tree is scaled to fit the width and, when it can, the height (never above 1, never below 0.62);
+       when it is still taller than the view, the view scrolls down (never sideways) */
+    function fit() {
+      if (!L) return; var r = view.getBoundingClientRect(), k = Math.min(1, (r.width - 24) / L.w);   // only a single goal wider than the view scales down
+      S.k = k; S.tx = Math.max(12, (r.width - L.w * k) / 2); S.ty = 12; apply();
+      view.classList.toggle("scrolls", L.h * k + 24 > r.height);
+      world.style.marginBottom = "0"; view.style.setProperty("--wm-h", Math.ceil(L.h * k + 24) + "px");
     }
-    function flyTo(n) { if (!n) return; var r = view.getBoundingClientRect(), k = Math.max(S.k, 0.85); S.k = k; S.tx = r.width / 2 - (n.x + n.w / 2) * k; S.ty = r.height / 3 - (n.y + n.h / 2) * k; apply(true); }
-    function ensureVisible(b) { var r = view.getBoundingClientRect(), br = b.getBoundingClientRect(); if (br.left < r.left + 10 || br.right > r.right - 10 || br.top < r.top + 10 || br.bottom > r.bottom - 10) { S.tx += (r.left + r.width / 2) - (br.left + br.width / 2); S.ty += (r.top + r.height / 2.5) - (br.top + br.height / 2); apply(true); } }
+    function flyTo(n) { if (!n) return; var top = n.y * S.k + S.ty - 40; view.scrollTo({ top: Math.max(0, top), behavior: reduce ? "auto" : "smooth" }); }
+    function ensureVisible(b) { var r = view.getBoundingClientRect(), br = b.getBoundingClientRect(); if (br.top < r.top + 8) view.scrollTop -= (r.top + 8 - br.top); else if (br.bottom > r.bottom - 8) view.scrollTop += (br.bottom - r.bottom + 8); }
 
     /* ---------- hover: a project's branch lights up, the rest fades ---------- */
     function hl() {
@@ -154,12 +161,7 @@
       var card = e.target.closest("[data-card]"), node = e.target.closest(".wm-goal,.wm-proj");
       if (e.target.closest("[data-status-of],.wm-tools,.wm-panel,.wm-ico,.wm-donelist,.wm-more,.wm-doneline")) return;
       if (card) { S.drag = { kind: "card", id: card.dataset.card, from: card.closest("[data-in-project]") ? card.closest("[data-in-project]").dataset.inProject : card.closest("[data-in-goal]") ? "goal:" + card.closest("[data-in-goal]").dataset.inGoal : "tray", x: e.clientX, y: e.clientY, moved: false, el: card }; return; }
-      if (!e.target.closest(".wm-view")) return;
-      S.pointers[e.pointerId] = pt(e); S.capId = e.pointerId;   // captured only once a drag really moves, so a plain click still reaches its button
-      var ids = Object.keys(S.pointers);
-      if (ids.length === 2) { var a = S.pointers[ids[0]], b = S.pointers[ids[1]]; S.pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, k: S.k, tx: S.tx, ty: S.ty, mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; S.drag = null; return; }
-      if (node) { var n = L.nodes.filter(function (x) { return x.id === node.dataset.node; })[0]; S.drag = { kind: "node", n: n, x: e.clientX, y: e.clientY, ox: n.x, oy: n.y, moved: false, el: node }; return; }
-      S.drag = { kind: "pan", x: e.clientX, y: e.clientY, tx: S.tx, ty: S.ty, moved: false };
+      return;   // fixed tree: no panning, no pinch, no dragging nodes
     });
     el.addEventListener("pointermove", function (e) {
       if (S.pointers[e.pointerId]) S.pointers[e.pointerId] = pt(e);
@@ -187,14 +189,14 @@
       if (D.kind === "card") { S.justDragged = true; setTimeout(function () { S.justDragged = false; }, 0); var t = dropAt(e.clientX, e.clientY); if (!t) return; if (t.project && t.project !== D.from) move(D.id, { project: t.project }); else if (t.goal && "goal:" + t.goal !== D.from) move(D.id, { goal: t.goal }); else if (t.tray && D.from !== "tray") move(D.id, { none: true }); }
     };
     el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
-    view.addEventListener("wheel", function (e) { if (S.phone) return; e.preventDefault(); var p = pt(e); if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(Math.pow(1.0016, -e.deltaY * (e.deltaMode === 1 ? 30 : 1)), p[0], p[1]); else { S.tx -= e.deltaX; apply(); } }, { passive: false });
+    /* the wheel scrolls the page (or the view when the tree is taller than it): no zoom */
     function move(id, to) { if (o.onMoveTask) Promise.resolve(o.onMoveTask(id, to)).then(function (msg) { if (o.onMsg) o.onMsg(msg || (to.none ? "Unlinked from its project. Undo is in the bar below." : "Linked.")); }); }
 
     /* ---------- clicks ---------- */
     el.addEventListener("click", function (e) {
       if (S.justDragged) { e.preventDefault(); return; }
       var t = e.target.closest("button,[data-pick-icon]"); if (!t) return; var d = t.dataset;
-      if (d.wm) { if (d.wm === "in") zoomAt(1.25); else if (d.wm === "out") zoomAt(0.8); else if (d.wm === "fit") fit(); else if (d.wm === "tidy" && o.onTidy) { S.fitted = false; S.moved = false; o.onTidy(); } return; }
+
       if (d.statusOf) { var nx = NEXT[d.status]; if (o.onSetStatus) o.onSetStatus(d.statusOf, nx); return; }
       if (d.openProject) { if (o.onOpenProject) o.onOpenProject(d.openProject); return; }
       if (d.openGoal) { if (o.onOpenGoal) o.onOpenGoal(d.openGoal); return; }
@@ -244,7 +246,7 @@
       var k = e.key, cur = e.target.closest ? e.target.closest("[data-nav]") : null;
       if ((k === "s" || k === "S") && cur && cur.dataset.openTask) { var stb = cur.parentNode.querySelector("[data-status-of]"); if (stb) { e.preventDefault(); stb.click(); } return; }
       if ((k === "i" || k === "I") && cur && cur.dataset.openGoal) { var ib = cur.parentNode.querySelector("[data-picker]"); if (ib) { e.preventDefault(); S.picker = { kind: "goal", id: cur.dataset.openGoal }; showPicker(ib); } return; }
-      if (k === "+" || k === "=") { zoomAt(1.25); e.preventDefault(); return; } if (k === "-") { zoomAt(0.8); e.preventDefault(); return; } if (k === "0") { fit(); e.preventDefault(); return; }
+
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(k) < 0) return;
       e.preventDefault();
       var all = [].slice.call(world.querySelectorAll("[data-nav]")); if (!all.length) return;
@@ -259,12 +261,12 @@
     world.addEventListener("focusin", function (e) { var b = e.target.closest("[data-nav]"); if (b) { setRoving(b); S.focus = keyOf(b); } });
     // until the owner moves the map, it keeps fitting itself (the page and its styles settle after the first draw)
     var lastW = 0, lastH = 0;
-    var ro = window.ResizeObserver ? new ResizeObserver(function () { var ph = el.clientWidth < 700; if (S.model && ph !== S.phone) { outline.hidden = !ph; draw(); return; } var r = view.getBoundingClientRect(); if (!S.moved && L && (Math.abs(r.width - lastW) > 4 || Math.abs(r.height - lastH) > 4)) { lastW = r.width; lastH = r.height; fit(true, true); } }) : null; if (ro) { ro.observe(el); ro.observe(view); }
+    var ro = window.ResizeObserver ? new ResizeObserver(function () { var ph = el.clientWidth < 700; if (S.model && ph !== S.phone) { outline.hidden = !ph; draw(); return; } var r = view.getBoundingClientRect(); if (L && (Math.abs(r.width - lastW) > 4 || Math.abs(r.height - lastH) > 4)) { lastW = r.width; lastH = r.height; draw(); } }) : null; if (ro) { ro.observe(el); ro.observe(view); }
 
     return {
       set: function (model, urls, theme) { S.model = model; S.urls = urls || {}; if (theme) S.theme = theme; outline.hidden = true; draw(); if (S.panel) { if (findTask(S.panel)) openPanel(S.panel); else closePanel(); } },
       fly: function (projectId) { if (!L) return; var n = L.nodes.filter(function (x) { return x.id === projectId; })[0]; flyTo(n); var b = n && world.querySelector('[data-open-project="' + projectId + '"]'); if (b) { setRoving(b); b.focus({ preventScroll: true }); } S.hover = projectId; hl(); setTimeout(function () { if (S.hover === projectId) { S.hover = null; hl(); } }, 1600); },
-      fit: function () { fit(); }, refit: function () { S.fitted = false; S.moved = false; },
+      fit: function () { fit(); }, refit: function () { draw(); },
       layout: function () { return L; }, state: function () { return { k: S.k, tx: S.tx, ty: S.ty, phone: S.phone, panel: S.panel, hover: S.hover }; },
       destroy: function () { if (ro) ro.disconnect(); el.innerHTML = ""; }
     };

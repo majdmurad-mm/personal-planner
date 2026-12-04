@@ -6463,7 +6463,7 @@ async function workRaw(withHours = true): Promise<any> {
   const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
   const [projects, goals, actions, events, stats, links, milestones, invoices, accounts] = await Promise.all([
     rows(own("projects", "*").is("archived_at", null)), rows(own("goals", "id,title,category,pillar,side,archived_at,colour,map_icon,map_pos,created_at")),
-    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at").is("archived_at", null)),
+    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority").is("archived_at", null)),
     rows(own("events", "id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
     rows(own("project_stats", "*")), rows(own("links", "id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
     rows(own("milestones", "id,title,date,year,month,sort_date,project_id,archived_at").not("project_id", "is", null).is("archived_at", null)),
