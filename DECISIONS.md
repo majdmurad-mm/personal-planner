@@ -1834,3 +1834,26 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   - The live connector only gets 2.5.0 when v2 is merged and deployed.
 - **Superseded old checks:** a few old checks in `pp8test` and `wk7test` test the old design (4 bands, always-on
   names, pins, dragging, Tidy), so they now fail by design.
+
+# Decisions: Follow-up (Admin rename, pillars, logos, Work fit, habit purge), 4 Dec 2026
+
+## Step 0: cache
+
+- **The cause:**
+  - The service worker (`sw.js`) served `index.html` network-first already.
+  - Every other same-origin file (all app scripts and stylesheets) was cache-first and kept forever. Any file whose
+    URL had no fresh `?v=` stayed old until a hard refresh, and so did files loaded with a version that wasn't
+    bumped.
+- **The fix:**
+  - Code files (`.js .mjs .css .json .html .svg .md`, and anything with a query string) are now network-first.
+  - The fetch uses `cache: "no-cache"`, so the browser revalidates with the server. An unchanged file is a cheap 304,
+    and GitHub Pages' 10-minute HTTP cache can't serve a stale copy.
+  - The cached copy is used only offline. Icons, images and fonts stay cache-first.
+  - The cache name now carries a `BUILD` stamp (`planner-shell-v7-2026-12-04-v2-followup`), and old caches are dropped
+    on activate. Bump `BUILD` on a release to clear old copies, but a new deploy shows on a normal reload even if you
+    forget.
+- **Tested** (`_Memory/tests/swtest.js`): with the service worker in control, a file changed on the server shows up on
+  the next plain fetch, and only the new cache remains.
+- **Other options:**
+  - Bump every `?v=` on every build. This is fragile: one forgotten file means stale code.
+  - Remove the service worker. That loses offline start and push notifications.

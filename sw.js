@@ -4,7 +4,10 @@
 // scripts, since caching those would risk serving stale auth/data logic or breaking third-party
 // requests this app doesn't control the caching semantics of. Real data still needs a network
 // connection; this just gets the UI itself on screen fast and offline-tolerant.
-var CACHE_NAME = "planner-shell-v6";
+// Bump BUILD on every release (the old caches are dropped on activate). Code files go network-first anyway, so a new
+// deploy shows on a normal reload even if this is forgotten; the bump only clears out old copies.
+var BUILD = "2026-12-04-v2-followup";
+var CACHE_NAME = "planner-shell-v7-" + BUILD;
 var SHELL_FILES = ["./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", function(event){
@@ -72,7 +75,20 @@ self.addEventListener("fetch", function(event){
     return;
   }
 
-  // Everything else same-origin (manifest, icons): cache-first, filling the cache on first fetch.
+  // App code (scripts, stylesheets, data and page fragments): network-first, revalidated with the server ("no-cache"
+  // sends If-None-Match, so an unchanged file is a cheap 304), falling back to the cached copy only when offline.
+  // Before this, code was cache-first: a file whose URL did not change (no ?v bump) stayed old until a hard refresh.
+  if(/\.(js|mjs|css|json|html|svg|md)$/i.test(url.pathname) || url.search){
+    event.respondWith(
+      fetch(req, { cache: "no-cache" }).then(function(res){
+        if(res && res.ok){ var copy = res.clone(); caches.open(CACHE_NAME).then(function(cache){ cache.put(req, copy); }); }
+        return res;
+      }).catch(function(){ return caches.match(req); })
+    );
+    return;
+  }
+
+  // Everything else same-origin (icons, images, fonts): cache-first, filling the cache on first fetch.
   event.respondWith(
     caches.match(req).then(function(cached){
       if(cached) return cached;
