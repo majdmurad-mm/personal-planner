@@ -1674,3 +1674,163 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Screenshots:** before/after for every changed page, light and dark, at 1440×900 and 1570×585, all made-up data.
   Present's "before" is the old Today view mounted from the same test rows (`?oldtoday=1`), because the old test page
   only had a placeholder there.
+
+# Decisions: Data pass, then Work, People and Spirit (4 Dec 2026)
+
+## Step 0: audit
+
+- The audit is in `DATA-AUDIT.md` (counts only).
+- Most of 1.1 already existed. `pillars` is a real table (key = id, colour token, order, Skills parked), and goals,
+  projects, tasks, events and notes already link to it with `pillar` and `second_pillars`.
+- So nothing was duplicated. Only the gaps were filled.
+
+## Step 1: data
+
+- **1.1 Pillars.**
+  - `habits` and `day_summaries` get the same `pillar` / `second_pillars` link.
+  - Habits take their goal's pillar: all 16 are now linked.
+  - A day summary takes its first card's pillar, and the other cards' pillars become second pillars. There are no
+    rows yet.
+  - Empty stays empty, which shows as "No pillar". The old text columns are kept.
+  - The brief's own area mapping differs on one point: it reads Growth as Spirit or Skills. Earlier, the Planner
+    brief had set Growth → Work.
+    - Only empty rows are backfilled, and no empty row has a Growth area.
+    - So nothing depends on that difference today, and I kept the Planner mapping (it is the one in
+      `pillar_from_area()` and `PPPillars.fromArea`).
+- **1.2 Day summaries that link.**
+  - New private table `person_moments`. Each row holds:
+    - person, date, source and its id, a one-line summary;
+    - tone (positive, neutral, strained, conflict);
+    - `is_contact`, status (matched, unmatched, dismissed);
+    - for unmatched names: `name_said` and `candidates`.
+  - It has the same owner-only RLS as notes.
+  - `people.aliases` was added for matching.
+  - A moment marked as a real contact also moves `last_contact_at`, so the existing contact history (read from the
+    activity log) keeps working.
+  - **Connector 2.5.0:**
+    - `save_day_summary` cards take `pillar`, `second_pillars`, `goal_ids`, `project_ids` and `people` (name or id,
+      tone, a line, contact). Each person becomes a moment.
+    - New tool `log_person_moment`. `log_contact` is unchanged.
+    - `get_person_context` returns the recent moments, the closeness, where it came from, and the suggestion.
+  - **Names are never guessed.** Matching tries, in order:
+    1. full name or alias, any case;
+    2. a unique single word of a name.
+    
+    Anything else is stored as unmatched with its candidates, and listed under "Who's this?" on People until you pick
+    one or set it aside.
+- **1.3 Closeness.**
+  - `people.closeness` (0–100) decides the band: inner 85+, close 65–84, good 40–64, wider 15–39, outer below 15. It
+    also decides the place inside the band (higher sits further in) and the brightness.
+  - `circle` stays, kept in step by a trigger.
+  - Backfill from circle (90 / 75 / 55 / 30 / 10), marked "from circle": 108 of 141 people.
+  - The 33 people without a circle were left empty, because nothing is invented. They sit in Wider, fainter, until you
+    give a number.
+  - `set_relationship` takes `closeness`. A circle alone sets the middle of that band (92 / 75 / 52 / 27 / 7).
+  - Quality now only styles lines.
+  - **The suggestion** is one documented function, `PPPeopleScore.suggestCloseness` in `_shared/people.js`. Its
+    rules, first match wins:
+    1. Lower by 10 after a conflict, or two strained moments, in 30 days.
+    2. Lower by 10 when closeness is 65+ and there has been no contact for 3 × your rhythm (or 180 days without one).
+    3. Raise by 10 when closeness is under 65 and there were 4+ good moments or contacts in 30 days.
+  - It never applies itself. [Apply] or [Dismiss] is yours. A dismissal is remembered for 30 days for the same
+    direction and number.
+  - The computed connection score stays as history and as an input to the suggestions. It no longer moves anyone.
+  - Pins and band-move arrows are gone from the map, because the band follows your number now. The pin tool still
+    works and is simply not drawn.
+- **Migrations:**
+  - `20261214013000_datapass_backup` (backup to `backup_20261214`)
+  - `…013100_pillar_links_more`
+  - `…013200_person_moments`
+  - `…013300_closeness`
+  
+  Each has a rollback in `supabase/migrations/rollback/`. The rollbacks copy new data into the backup schema before
+  dropping anything. A dry run with all rollbacks, in a rolled-back transaction, passed before the real run.
+
+## Step 2: Work
+
+- **A fixed tree.**
+  - No zoom, no panning, no dot grid, no dragging of nodes. Saved drag positions are no longer used.
+  - It always fits the width at full size. Goals sit side by side and wrap into a new row when they don't fit.
+  - A tree taller than the screen scrolls down, never sideways.
+  - I first scaled the whole tree down to fit the height as well. At 0.62 the text fell to about 8 px, which breaks
+    the 12 px rule, so readability won.
+  - "+ n more" opens a column in place. The loose tasks tray stays. Dragging a card onto a project still works,
+    because it is a move, not a pan.
+- **Priority shades:**
+  - high deep orange with white text;
+  - medium mid orange with ink;
+  - low light orange with ink;
+  - done pale;
+  - waiting adds a fine stripe.
+  
+  Contrast checked: light 7.6, 9.3, 14.3 and done 6.2 to 1; dark 6.2, 7.3, 11.6 and done 5.8 to 1. P0/P1 count as
+  high, P2 or no priority as medium, P3 as low. Each card's accessible name says the priority.
+- **Timeline tab** ([Tree] [Timeline], `work/gantt.js`):
+  - project bars grouped under their goal, from the start (or creation) to the due date;
+  - deadline flags and milestone diamonds;
+  - a today line;
+  - an "Undated" row with the count, as chips;
+  - Month or Quarter windows with ‹ › and Today;
+  - it fits the width, and every bar, mark and chip is a button that opens the item.
+- **Waiting projects.**
+  - "Next" was the earliest upcoming date (the due date, an open deadline task or a milestone), whatever the status.
+    A waiting project with a 31 Dec due date therefore said "next 31 Dec".
+  - Now only active projects get a next date. Waiting and paused projects say their status, in the tree and on the
+    overview cards.
+- WORK_VER is now 11.
+
+## Step 3: People
+
+- Five bands (Outer added), decided by closeness. Band names stay faint on the rings.
+- Names show on hover or focus only, as dots plus "You", with the number ("Lena Hartwig · 90"). A search still
+  highlights, and also shows the names it matches. Linked people stay quiet until pointed at.
+- The number is shown:
+  - on hover;
+  - in the profile, as an editable 0–100 field that saves with Enter or Save;
+  - in the table, as a sortable Closeness column beside the computed score.
+- The profile has Moments, with tones as words plus shapes (never colour alone). The computed reading is folded under
+  "How the planner reads it".
+- **Strain marks:** a recent (30-day) strained moment draws a dotted line from You to that person, and a conflict a
+  heavier dashed one, each with a title. Tie lines between two people keep their own quality styling.
+- Needs attention has the suggestions first, with [Apply] / [Dismiss]. "Who's this?" sits above it.
+- PEOPLE_VER is now 15.
+
+## Step 4: Spirit
+
+- The mood card is now a two-week line graph:
+  - one point per day with a mood, coloured by emotion and sized by intensity;
+  - guessed days are hollow and dashed;
+  - days without a mood are gaps, never zero.
+- Each point is a real button. Hover or focus shows the day, the mood, the emotion and the note's first line. Enter
+  opens the day.
+- The context line stays.
+- SPIRIT_VER is now 2.
+- Your real data has no mood in the last two weeks, so the live graph shows 14 gaps until there are check-ins.
+
+## Step 8: checks
+
+- **`dp9test.js`**, all passing:
+  - the three pages at 1280×720, 1440×900, 1570×585 and phone, light and dark: no console errors, no sideways scroll;
+  - People: bands, hover, search, strain lines, Who's this, keyboard-only open and set, table sort;
+  - Work: no controls, shades, Waiting, + n more, Timeline windows;
+  - Spirit: points, gaps, focus tip.
+- **Connector:** `mcptest/dp8.mjs` (made-up rows):
+  - "Lara is 95";
+  - a circle alone;
+  - a moment by alias that also counts as a contact;
+  - an ambiguous name kept unmatched with two candidates;
+  - a day summary with a conflict and an unknown name;
+  - context with moments and the suggestion.
+  
+  The older connector suites pass, with their tool counts updated to 130.
+- **Real data:**
+  - "Laura is 95" was **not** applied. Six people have Laura in their name, and none has it as their full name or an
+    alias, so the rule "never guessed" applies, and the tool itself would refuse and list them.
+    - Exactly one of them is marked as your partner, but I didn't choose for you.
+    - Say "Laura means the one who is my partner" and add it as her alias, or tell Claude her full name, and it's one
+      call.
+  - I did **not** save a made-up conflict into your real day summaries. Inventing a conflict about a real person
+    would break "don't invent data". It was tested end to end with made-up rows instead.
+  - The live connector only gets 2.5.0 when v2 is merged and deployed.
+- **Superseded old checks:** a few old checks in `pp8test` and `wk7test` test the old design (4 bands, always-on
+  names, pins, dragging, Tidy), so they now fail by design.
