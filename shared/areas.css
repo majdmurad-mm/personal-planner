@@ -4,7 +4,8 @@
   --area-work:#BB4100;--area-work-soft:#F1DCCD;--area-work-text:#A83A00;
   --area-health:#00793D;--area-health-soft:#D3E5D7;--area-health-text:#00733A;
   --area-growth:#6331A0;--area-growth-soft:#E3D9E7;--area-growth-text:#6331A0;
-  --area-planner:#6331A0;--area-planner-soft:#E3D9E7;--area-planner-text:#6331A0;
+  --area-admin:#6331A0;--area-admin-soft:#E3D9E7;--area-admin-text:#6331A0;
+  --area-planner:var(--area-admin);--area-planner-soft:var(--area-admin-soft);--area-planner-text:var(--area-admin-text);   /* old name, kept as an alias */
   --area-people:#007AC5;--area-people-soft:#D3E5EC;--area-people-text:#0068A7;
   --area-spirit:#4A4640;--area-spirit-soft:#E8E5DF;--area-spirit-text:#3F3A33;
   --area-sol:#FFFFFF;--area-sol-soft:#FFFFFF;--area-sol-text:#3F3A33;--area-sol-line:#9A9286;--area-sol-ink:#6B6B6B;
@@ -15,7 +16,8 @@
   --area-work:#E4744B;--area-work-soft:#4A3126;--area-work-text:#E88966;
   --area-health:#5CCB89;--area-health-soft:#2E4233;--area-health-text:#5CCB89;
   --area-growth:#9E6CC6;--area-growth-soft:#3C2F3F;--area-growth-text:#B691D4;
-  --area-planner:#9E6CC6;--area-planner-soft:#3C2F3F;--area-planner-text:#B691D4;
+  --area-admin:#9E6CC6;--area-admin-soft:#3C2F3F;--area-admin-text:#B691D4;
+  --area-planner:var(--area-admin);--area-planner-soft:var(--area-admin-soft);--area-planner-text:var(--area-admin-text);
   --area-people:#63B9FE;--area-people-soft:#303F4A;--area-people-text:#63B9FE;
   --area-spirit:#F4F1EA;--area-spirit-soft:#3A3732;--area-spirit-text:#F4F1EA;
   --area-sol:#F4F1EA;--area-sol-soft:#3A3732;--area-sol-text:#F4F1EA;--area-sol-line:transparent;--area-sol-ink:#FFFFFF;

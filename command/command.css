@@ -1,4 +1,4 @@
-@import url("../shared/areas.css?v=3");
+@import url("../shared/areas.css?v=5");
 /* Command Center: warm graphite. The five area colours are the only colour; everything else is neutral.
    AREA TOKENS (one source of truth): --area-<key> strong (edges, dots), -soft (block fill, hover), -text (text on the soft tint).
    Keys: task (Finance, Maintenance), work (Career), health (Health), growth (Growth, knowledge), people (Relationships), none.

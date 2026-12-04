@@ -4,11 +4,11 @@
 :host{display:block}
 .pl.ppui{
   --ui-accent:#6331A0;--ui-accent-ink:#F4F1EB;--ui-accent-soft:#E6DDEC;--ui-glow:rgba(99,49,160,.30);--ui-fill:#6331A0;--ui-fill-ink:#F4F1EB;--glow-c:#6331A0;
-  --p-health:#00793D;--p-money:#8F7400;--p-time:#C26A0A;--p-work:#B4500A;--p-people:#007AC5;--p-spirit:#4A4640;--p-planner:#6331A0;--p-skills:#6331A0;--p-none:#77756D;--p-bad:#C62F1E;
+  --p-health:#00793D;--p-money:#8F7400;--p-time:#C26A0A;--p-work:#B4500A;--p-people:#007AC5;--p-spirit:#4A4640;--p-admin:#6331A0;--p-planner:var(--p-admin);--p-skills:#6331A0;--p-none:#77756D;--p-bad:#C62F1E;
   min-height:100vh;min-height:100dvh;background:var(--ui-paper);padding:0 0 48px}
 .pl.ppui[data-theme=dark]{
   --ui-accent:#B691D4;--ui-accent-ink:#16191D;--ui-accent-soft:#33283B;--ui-glow:rgba(182,145,212,.34);--ui-fill:#7A4BB0;--ui-fill-ink:#F4F1EB;--glow-c:#B691D4;
-  --p-health:#5CCB89;--p-money:#E0B92C;--p-time:#F2A24A;--p-work:#E4744B;--p-people:#63B9FE;--p-spirit:#F4F1EA;--p-planner:#B691D4;--p-skills:#B691D4;--p-none:#8F949B;--p-bad:#F0634F}
+  --p-health:#5CCB89;--p-money:#E0B92C;--p-time:#F2A24A;--p-work:#E4744B;--p-people:#63B9FE;--p-spirit:#F4F1EA;--p-admin:#B691D4;--p-planner:var(--p-admin);--p-skills:#B691D4;--p-none:#8F949B;--p-bad:#F0634F}
 button,input{font:inherit;color:inherit}
 h1,h2,p,dl,dd{margin:0}
 [hidden]{display:none!important}
@@ -17,7 +17,7 @@ h1,h2,p,dl,dd{margin:0}
 .sample{font:500 12px/1.4 var(--ui-mono);letter-spacing:.06em;text-align:center;padding:8px 12px;color:var(--ui-muted);border-bottom:var(--ui-rule)}
 .sample b{color:var(--ui-ink)}
 .pp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.p-health{--pc:var(--p-health)}.p-money{--pc:var(--p-money)}.p-time{--pc:var(--p-time)}.p-work{--pc:var(--p-work)}.p-people{--pc:var(--p-people)}.p-spirit{--pc:var(--p-spirit)}.p-planner{--pc:var(--p-planner)}.p-skills{--pc:var(--p-skills)}.p-none{--pc:var(--p-none)}
+.p-health{--pc:var(--p-health)}.p-money{--pc:var(--p-money)}.p-time{--pc:var(--p-time)}.p-work{--pc:var(--p-work)}.p-people{--pc:var(--p-people)}.p-spirit{--pc:var(--p-spirit)}.p-admin,.p-planner{--pc:var(--p-admin)}.p-skills{--pc:var(--p-skills)}.p-none{--pc:var(--p-none)}
 
 /* header: big light numerals */
 .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;padding:18px 24px 8px}

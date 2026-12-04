@@ -39,7 +39,7 @@
       if (S.view === "strategy") S.view = "areas";   // Strategy became the constellation in Big picture
       if (o.only && !S.q) S.view = o.only;             // embedded in another page (Time → Present): one view, no tabs
       var v = S.q ? "search" : S.view; legend();
-      var all = S.items; S.allItems = all; if (S.areaFilter) S.items = all.filter(function (i) { return C.areaKey(i.area) === S.areaFilter; });
+      var all = S.items; S.allItems = all; if (S.areaFilter) S.items = all.filter(function (i) { return C.areaKey(i.area, i) === S.areaFilter; });
       [].forEach.call(root.querySelectorAll(".seg button"), function (b) { b.setAttribute("aria-pressed", String(!S.q && b.dataset.view === S.view)); });
       if (v === "horizon" && S.hz3d == null) { var pref = null; try { pref = localStorage.getItem("pp_cc_terrain"); } catch (x) {} S.hz3d = pref === "1" || (pref !== "0" && host.getBoundingClientRect().width >= 900 && !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)); }
       if (terrain) { terrain.destroy(); terrain = null; }

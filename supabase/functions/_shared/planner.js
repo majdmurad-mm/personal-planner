@@ -10,8 +10,8 @@
 (function (g) {
   var L = {}, T = function () { return g.PPTime; };
   var day10 = function (s) { return s ? String(s).slice(0, 10) : null; };
-  L.PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", planner: "Planner", skills: "Skills" };
-  L.COUNTERS = ["work", "health", "people", "money", "planner"];
+  L.PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", planner: "Admin", skills: "Skills" };
+  L.COUNTERS = ["work", "health", "people", "money", "admin"];
 
   /* "call the landlord 10:00" → { title: "call the landlord", time: "10:00" }. Understands 10:00, 10.30, 10h, 10am, 3pm, "at 10". */
   L.parseAdd = function (text) {
@@ -48,7 +48,7 @@
       }
       var d = a.done ? (a.done_at ? t.berlinDate(a.done_at) : day10(a.date)) : day10(a.date);
       var status = a.done ? "done" : a.status === "waiting" ? "waiting" : "open";
-      if (!d) { if (!a.done && pil === "planner") tray.push(Object.assign({ key: "task:" + a.id, date: null, status: status, overdue: false, movable: true }, base)); return; }
+      if (!d) { if (!a.done && pil === "admin") tray.push(Object.assign({ key: "task:" + a.id, date: null, status: status, overdue: false, movable: true }, base)); return; }
       if (inWeek(d)) cards.push(Object.assign({ key: "task:" + a.id, date: d, status: status, overdue: !a.done && d < today, movable: true }, base));
     });
     (raw.events || []).forEach(function (e) {
@@ -87,7 +87,7 @@
     var moved = 0, weeks = {};
     (raw.tx || []).forEach(function (x) { if (x.internal || x.kind === "internal" || x.kind === "investment" || x.archived_at) return; var d = day10(x.date), a = Math.abs(+x.amount || 0); if (d >= monday && d <= to) moved += a; else if (d < monday && d >= t.add(monday, -56)) { var k = t.monday(d); weeks[k] = (weeks[k] || 0) + a; } });
     var wk = Object.keys(weeks), typical = wk.length ? wk.reduce(function (s, k) { return s + weeks[k]; }, 0) / wk.length : null;
-    var admin = cards.filter(function (c) { return c.pillar === "planner" && c.kind === "task"; }), adminDone = admin.filter(function (c) { return c.status === "done"; }).length;
+    var admin = cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task"; }), adminDone = admin.filter(function (c) { return c.status === "done"; }).length;
     var h = function (m) { return String(Math.round(m / 6) / 10).replace(".", ","); };
     var eur = function (v) { return Math.round(v).toLocaleString("de-DE") + " €"; };
     var fr = function (v, m) { return m ? Math.max(0, Math.min(1, v / m)) : 0; };
@@ -96,17 +96,17 @@
       { key: "health", pillar: "health", label: "training sessions", value: sessions, target: sGoal, display: sessions + (sGoal == null ? "" : " / " + sGoal), fraction: fr(sessions, sGoal), set: sGoal == null },
       { key: "people", pillar: "people", label: "social contacts", value: contacts, target: null, display: String(contacts), fraction: fr(contacts, 5), set: false },
       { key: "money", pillar: "money", label: "money moved", value: Math.round(moved), target: typical == null ? null : Math.round(typical), display: eur(moved), fraction: fr(moved, typical), set: false, typical: typical },
-      { key: "planner", pillar: "planner", label: "admin tasks done", value: adminDone, target: admin.length, display: adminDone + " / " + admin.length, fraction: fr(adminDone, admin.length), set: false }
+      { key: "admin", pillar: "admin", label: "admin tasks done", value: adminDone, target: admin.length, display: adminDone + " / " + admin.length, fraction: fr(adminDone, admin.length), set: false }
     ];
   };
 
   /* the Planner stat: admin tasks done this week against planned, plus every overdue Planner task */
   L.stat = function (raw) {
     var t = T(), mon = t.monday(raw.today), w = L.week(raw, mon), lw = L.week(raw, t.add(mon, -7));
-    var admin = w.cards.filter(function (c) { return c.pillar === "planner" && c.kind === "task"; });
-    var overdue = w.overdue.filter(function (c) { return c.pillar === "planner"; });
+    var admin = w.cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task"; });
+    var overdue = w.overdue.filter(function (c) { return c.pillar === "admin"; });
     return { done: admin.filter(function (c) { return c.status === "done"; }).length, planned: admin.length, overdue: overdue.length, overdue_items: overdue.map(function (c) { return { id: c.id, title: c.title, date: c.date }; }),
-      last_week_done: lw.cards.filter(function (c) { return c.pillar === "planner" && c.kind === "task" && c.status === "done"; }).length, as_of: raw.today };
+      last_week_done: lw.cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task" && c.status === "done"; }).length, as_of: raw.today };
   };
 
   /* the voice "week": busiest days, open admin, the oldest overdue thing */
@@ -114,7 +114,7 @@
     var t = T(), DAYN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     var load = w.dates.map(function (d, i) { return { d: d, i: i, min: w.byDay[d].filter(function (c) { return !c.block; }).reduce(function (a, c) { return a + c.min; }, 0), n: w.byDay[d].filter(function (c) { return !c.block; }).length }; });
     var avg = load.reduce(function (a, x) { return a + x.min; }, 0) / 7, busy = load.filter(function (x) { return x.n >= 3 && x.min > avg * 1.3; }).sort(function (a, b) { return b.min - a.min; }).slice(0, 2).sort(function (a, b) { return a.i - b.i; });
-    var openAdmin = w.cards.filter(function (c) { return c.pillar === "planner" && c.kind === "task" && c.status !== "done"; }).length + w.tray.length;
+    var openAdmin = w.cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task" && c.status !== "done"; }).length + w.tray.length;
     var od = w.overdue.slice().sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); })[0];
     var parts = [];
     parts.push(busy.length ? "Busy " + busy.map(function (x) { return DAYN[x.i]; }).join(" and ") : "An even week");

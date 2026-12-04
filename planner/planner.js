@@ -8,7 +8,7 @@
   "use strict";
   var PP = window.PPPlanPage = {};
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", planner: "Planner", skills: "Skills" };
+  var NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", planner: "Admin", skills: "Skills" };
   var KIND = { task: "Task", event: "Event", habit: "Habit", workout: "Workout", work: "Work block" };
   var DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var PAD = function (n) { return (n < 10 ? "0" : "") + n; };
@@ -70,7 +70,7 @@
       if (c.kind === "task") h += '<div class="mh">Status</div>' + ["open", "waiting", "done"].map(function (s) { return '<button type="button" role="menuitemradio" aria-checked="' + (c.status === s) + '" data-set="' + s + '" data-k="' + esc(c.key) + '">' + sicon(s) + s + "</button>"; }).join("");
       if (c.movable) {
         h += '<div class="mh">Move to</div>' + W.dates.map(function (d, i) { return d === c.date ? "" : '<button type="button" role="menuitem" data-move="' + d + '" data-k="' + esc(c.key) + '">' + DOW[i] + " " + (+d.slice(8)) + (d === S.today ? " · today" : "") + "</button>"; }).join("") +
-          '<button type="button" role="menuitem" data-move="' + add(W.monday, 7) + '" data-k="' + esc(c.key) + '">Next Monday</button>' + (c.kind === "task" && c.pillar === "planner" && c.date ? '<button type="button" role="menuitem" data-move="" data-k="' + esc(c.key) + '">No date</button>' : "");
+          '<button type="button" role="menuitem" data-move="' + add(W.monday, 7) + '" data-k="' + esc(c.key) + '">Next Monday</button>' + (c.kind === "task" && c.pillar === "admin" && c.date ? '<button type="button" role="menuitem" data-move="" data-k="' + esc(c.key) + '">No date</button>' : "");
       }
       return h + "</div>";
     }
@@ -80,12 +80,12 @@
         '<header><span class="dw">' + DOW[i] + '</span><span class="dn">' + (+d.slice(8)) + "</span>" + (isT ? '<span class="tdy">today</span>' : "") + "</header><div class=\"cards\">" + shown.map(function (c) { return card(c, W); }).join("") + "</div>";
       if (rest > 0) h += '<button type="button" class="more" data-more="' + d + '" aria-expanded="false">+ ' + rest + " more</button>";
       else if (S.more[d] && list.length > MAX) h += '<button type="button" class="more" data-more="' + d + '" aria-expanded="true">Show fewer</button>';
-      h += S.adding === d ? '<form class="addf" data-addf="' + d + '"><input name="t" maxlength="200" required aria-label="New Planner task on ' + esc(dname(d, true)) + '" placeholder="call the landlord 10:00"><div class="row"><button class="pp-btn br sm primary">Add</button><button type="button" class="pp-btn br sm" data-act="cancel-add">Cancel</button></div></form>'
-        : '<button type="button" class="addb" data-add="' + d + '" aria-label="Add a Planner task on ' + esc(dname(d, true)) + '">+</button>';
+      h += S.adding === d ? '<form class="addf" data-addf="' + d + '"><input name="t" maxlength="200" required aria-label="New Admin task on ' + esc(dname(d, true)) + '" placeholder="call the landlord 10:00"><div class="row"><button class="pp-btn br sm primary">Add</button><button type="button" class="pp-btn br sm" data-act="cancel-add">Cancel</button></div></form>'
+        : '<button type="button" class="addb" data-add="' + d + '" aria-label="Add an Admin task on ' + esc(dname(d, true)) + '">+</button>';
       return h + "</section>";
     }
     function tray(W) {
-      return '<aside class="tray" data-day="" aria-label="No date: Planner tasks without a day. Drag one onto a day, or use its menu.">' +
+      return '<aside class="tray" data-day="" aria-label="No date: Admin tasks without a day. Drag one onto a day, or use its menu.">' +
         '<header><span class="dw">No date</span><span class="cnt">' + W.tray.length + "</span></header><div class=\"cards\">" + (W.tray.length ? W.tray.map(function (c) { return card(c, W); }).join("") : '<p class="empty">Every Planner task has a day.</p>') + "</div></aside>";
     }
     function olderBox(W) {
@@ -97,7 +97,7 @@
     /* ---------- admin projects ---------- */
     function projects() {
       var R = S.raw, goals = {}; (R.goals || []).forEach(function (g) { goals[g.id] = g; });
-      var mine = (R.projects || []).filter(function (p) { if (p.archived_at) return false; var g = goals[p.goal_id]; return p.pillar === "planner" || (!p.pillar && g && g.pillar === "planner"); });
+      var mine = (R.projects || []).filter(function (p) { if (p.archived_at) return false; var g = goals[p.goal_id]; return /^(admin|planner)$/.test(p.pillar || "") || (!p.pillar && g && /^(admin|planner)$/.test(g.pillar || "")); });
       var tasksOf = function (id) { return (R.actions || []).filter(function (a) { return !a.archived_at && a.parent_type === "project" && a.parent_id === id; }); };
       var isDone = function (p) { return p.status === "done" || p.done; };
       var open = mine.filter(function (p) { return !isDone(p); }), done = mine.filter(isDone);
@@ -130,7 +130,7 @@
       var focus = root.activeElement, fsel = focus && focus.getAttribute ? (focus.getAttribute("data-st") ? '[data-st="' + focus.getAttribute("data-st") + '"]' : focus.getAttribute("data-menu") ? '[data-menu="' + focus.getAttribute("data-menu") + '"]' : focus.getAttribute("data-filter") ? '[data-filter="' + focus.getAttribute("data-filter") + '"]' : focus.getAttribute("data-wk") ? '[data-wk="' + focus.getAttribute("data-wk") + '"]' : null) : null;
       var mo = a.slice(5, 7) === b.slice(5, 7) ? MON[+a.slice(5, 7) - 1] : MON[+a.slice(5, 7) - 1] + " – " + MON[+b.slice(5, 7) - 1];
       var h = (S.raw.sample ? '<div class="sample"><b>SAMPLE</b> · made-up week.</div>' : "") +
-        '<header class="top"><div class="ttl"><div class="pp-label">Planner</div><h1 class="range"><span class="big">' + a.slice(8) + ' <i aria-hidden="true">→</i><span class="pp-sr"> to </span> ' + b.slice(8) + '</span><span class="mo">' + mo + " " + b.slice(0, 4) + "</span></h1></div>" +
+        '<header class="top"><div class="ttl"><div class="pp-label">Admin</div><h1 class="range"><span class="big">' + a.slice(8) + ' <i aria-hidden="true">→</i><span class="pp-sr"> to </span> ' + b.slice(8) + '</span><span class="mo">' + mo + " " + b.slice(0, 4) + "</span></h1></div>" +
         '<div class="wnav" role="group" aria-label="Week"><button type="button" class="pp-btn icon" data-wk="-7" aria-label="Previous week">‹</button><button type="button" class="pp-btn br" data-wk="0"' + (W.dates.indexOf(S.today) >= 0 ? ' aria-pressed="true"' : "") + '>today</button><button type="button" class="pp-btn icon" data-wk="7" aria-label="Next week">›</button></div></header>' +
         counters(W) + (W.workSet ? "" : '<p class="note">Work blocks show once your work hours are set in Time › My week (or tell Claude).</p>') + olderBox(W);
       if (S.narrow) {
@@ -164,7 +164,7 @@
     }
     function addTask(d, text) {
       var p = P().parseAdd(text); if (!p.title) return;
-      var tmp = { id: "tmp" + Date.now(), title: p.title, date: d, time_of_day: p.time ? p.time + ":00" : null, pillar: "planner", parent_type: "none", kind: "task", done: false };
+      var tmp = { id: "tmp" + Date.now(), title: p.title, date: d, time_of_day: p.time ? p.time + ":00" : null, pillar: "admin", parent_type: "none", kind: "task", done: false };
       S.raw.actions.push(tmp); S.adding = null; render();
       Promise.resolve(o.onAdd ? o.onAdd(d, p.title, p.time) : null).then(function (row) { if (row && row.id) tmp.id = row.id; say("Added " + p.title + "."); }, function (e) { S.raw.actions = S.raw.actions.filter(function (a) { return a !== tmp; }); render(); say((e && e.message) || "That could not be added."); });
     }
@@ -226,7 +226,7 @@
       var key = dragKey || (e.dataTransfer && e.dataTransfer.getData("text/plain")), c = key && findCard(key); dragKey = null;
       col.classList.remove("over"); if (!c || !c.movable) return;
       var to = col.getAttribute("data-day") || "";
-      if (!to && !(c.kind === "task" && c.pillar === "planner")) { say("Only Planner tasks can go to No date."); return; }
+      if (!to && !(c.kind === "task" && c.pillar === "admin")) { say("Only Admin tasks can go to No date."); return; }
       move(c, to);
     });
     // swipe between days on a phone
@@ -235,7 +235,7 @@
     el.addEventListener("pointerup", function (e) { if (S.narrow && sx != null && Math.abs(e.clientX - sx) > 60) { var W = P().week(S.raw, S.mon), i = W.dates.indexOf(S.day) + (e.clientX < sx ? 1 : -1); if (i >= 0 && i < 7) { S.day = W.dates[i]; render(); } } sx = null; });
     var ro = window.ResizeObserver ? new ResizeObserver(function () { if (S.raw && ((host.getBoundingClientRect().width || 1200) < 760) !== S.narrow) render(); }) : null; if (ro) ro.observe(host);
 
-    load().then(render, function (e) { console.warn(e); el.innerHTML = '<p class="none" style="padding:40px 24px">The Planner could not be read. Check your connection and open it again.</p>'; });
+    load().then(render, function (e) { console.warn(e); el.innerHTML = '<p class="none" style="padding:40px 24px">Admin could not be read. Check your connection and open it again.</p>'; });
     return {
       update: function (p) { p = p || {}; if (p.theme) el.dataset.theme = p.theme; if (p.today) S.today = p.today; if (p.week) S.mon = monday(p.week); if (p.refresh) load().then(render); else render(); },
       state: function () { return S; }

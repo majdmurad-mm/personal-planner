@@ -59,16 +59,16 @@
   /* Career → Work, Maintenance → Time (admin), Relationships → People, Growth → Skills (an item moved to Spirit has its
      own pillar set), Health → Health, Finance → Money, Sol → Spirit. Anything else is null: "No pillar". */
   /* Planner pillar (3 Dec): Maintenance is Planner (admin), Growth is Work; Time owns no tasks. "skills" stays readable for old rows. */
-  T.PILLARS = ["health", "money", "time", "work", "people", "spirit", "planner", "skills"];
-  T.PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", planner: "Planner", skills: "Skills" };
-  var AREA_PILLAR = { Career: "work", Finance: "money", Maintenance: "planner", Health: "health", Growth: "work", Relationships: "people", Sol: "spirit" };
+  T.PILLARS = ["health", "money", "time", "work", "people", "spirit", "admin", "skills"];
+  T.PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", planner: "Admin", skills: "Skills" };
+  var AREA_PILLAR = { Career: "work", Finance: "money", Maintenance: "admin", Health: "health", Growth: "spirit", Relationships: "people", Sol: "spirit" };
   T.areaPillar = function (area) { return AREA_PILLAR[T.area(area)] || null; };
   T.pillarName = function (p) { return T.PILLAR_NAME[p] || "No pillar"; };
-  var own = function (r) { return r && r.pillar && T.PILLARS.indexOf(r.pillar) >= 0 ? r.pillar : null; };
+  var own = function (r) { var k = r && r.pillar === "planner" ? "admin" : r && r.pillar; return k && T.PILLARS.indexOf(k) >= 0 ? k : null; };   // planner: the old key of Admin
   T.pillarOfGoal = function (gl) { return gl ? own(gl) || T.areaPillar(gl.category) : null; };
   T.pillarOfProject = function (p, ix) { if (!p) return null; return own(p) || T.areaPillar(p.categories) || T.pillarOfGoal(ix.goals[p.goal_id]); };
   T.pillarOfAction = function (a, ix) {
-    if (own(a)) return a.pillar;
+    if (own(a)) return own(a);
     if (a.category) { var fromArea = T.areaPillar(a.category); if (fromArea) return fromArea; }
     var gl = a.parent_type === "goal" ? ix.goals[a.parent_id] : null, p = a.parent_type === "project" ? ix.projects[a.parent_id] : null;
     return p ? T.pillarOfProject(p, ix) : T.pillarOfGoal(gl);
@@ -451,7 +451,7 @@
     // Energy view: sleep score and Body Battery high, averaged; under 35 is red.
     energy: function (x) { var a = avg([x.sleep, x.battery].filter(function (v) { return v != null; })); if (a == null) return null; return a < 35 ? { v: 0, bad: true, why: "energy " + Math.round(a) + "/100" } : { v: cap1(a / 100), why: (x.sleep != null ? "sleep score " + x.sleep : "") + (x.sleep != null && x.battery != null ? ", " : "") + (x.battery != null ? "Body Battery high " + x.battery : "") }; }
   };
-  T.LAYERS = ["health", "money", "work", "people", "spirit", "planner", "mood", "energy"];
+  T.LAYERS = ["health", "money", "work", "people", "spirit", "admin", "mood", "energy"];
   /* { days: { date: { hours: { pillar: min }, total, scores: { layer: score|null }, assumed } }, since: { pillar: date } } */
   T.dayScores = function (raw, from, to) {
     var today = raw.today, es = T.entries(raw, from, to < today ? to : today), bd = T.byDay(es), out = {}, since = {};
@@ -471,7 +471,7 @@
     var ck = {}; (raw.checkins || []).forEach(function (c) { (ck[day10(c.date)] = ck[day10(c.date)] || []).push(c); });
     var nt = {}; (raw.notes || []).forEach(function (n) { (n.sentiment || []).forEach(function (t) { if (VAL[t] != null) (nt[day10(n.date)] = nt[day10(n.date)] || []).push(VAL[t]); }); });
     var firstC = Object.keys(con).sort()[0] || null, firstHealth = [Object.keys(H).sort()[0], first.health].filter(Boolean).sort()[0] || null;
-    since = { health: firstHealth, money: firstTx, people: [firstC, first.people].filter(Boolean).sort()[0] || null, work: first.work || null, planner: [first.planner, first.time].filter(Boolean).sort()[0] || null, spirit: null };
+    since = { health: firstHealth, money: firstTx, people: [firstC, first.people].filter(Boolean).sort()[0] || null, work: first.work || null, admin: [first.admin, first.planner, first.time].filter(Boolean).sort()[0] || null, spirit: null };
     for (var d = from, n = 0; d <= to && n < 800; d = T.add(d, 1), n++) {
       var b = bd[d] || { pil: {}, total: 0, assumedDate: 0 }, h = H[d] || {}, pil = b.pil || {}, sleep = h.sleep_score != null ? +h.sleep_score : null;
       var feelParts = [], cks = ck[d] || [];
@@ -486,7 +486,7 @@
         money: T.SCORE.money({ noData: X("money"), in: (tx[d] || {}).in || 0, out: (tx[d] || {}).out || 0, big: big }),
         people: T.SCORE.people({ noData: X("people"), contacts: con[d] || 0, events: ev[d] || 0, min: pil.people || 0 }),
         work: T.SCORE.work({ noData: X("work"), min: pil.work || 0, done: done[d] || 0 }),
-        planner: T.SCORE.planner({ noData: X("planner"), min: (pil.planner || 0) + (pil.time || 0) }),
+        admin: T.SCORE.planner({ noData: X("admin"), min: (pil.admin || 0) + (pil.planner || 0) + (pil.time || 0) }),
         spirit: T.SCORE.spirit({ feel: feel }),
         mood: T.SCORE.mood({ mood: moodParts.length ? avg(moodParts) : null }),
         energy: T.SCORE.energy({ sleep: sleep, battery: h.body_battery_high != null ? +h.body_battery_high : null })

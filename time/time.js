@@ -9,7 +9,7 @@
 (function () {
   var T = window.PPTime, P = window.PPTimePage = {};
   var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"]], ZOOMS = [["life", "Life"], ["year", "Year"]];   // the Week moved to the Planner pillar (3 Dec): a week link opens the Planner
-  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["planner", "Planner"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"]];
+  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["admin", "Admin"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"]];
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var h1 = function (min) { if (min == null) return "—"; var h = Math.round(min / 6) / 10; return String(h).replace(".", ",") + " h"; };
   var hNum = function (h) { return h == null ? "—" : String(Math.round(h * 10) / 10).replace(".", ","); };

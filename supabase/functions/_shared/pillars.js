@@ -20,14 +20,16 @@
     { key: "work", name: "Work", colour_token: "work", icon: "briefcase", position: 4, stat_function: "get_work_stat", holds: "Google and ArdForm Geo: work projects, deadlines and hours" },
     { key: "people", name: "People", colour_token: "people", icon: "people", position: 5, stat_function: "get_people_stat", holds: "relationships" },
     { key: "spirit", name: "Spirit", colour_token: "spirit", icon: "spark", position: 6, stat_function: "get_spirit_stat", holds: "mood, reflection, music, travel, experiences" },
-    { key: "planner", name: "Planner", colour_token: "planner", icon: "calendar-check", position: 7, stat_function: "get_planner_stat", holds: "personal-life tasks and admin projects: errands, paperwork, the home, licences" }
+    { key: "admin", name: "Admin", colour_token: "admin", icon: "calendar-check", position: 7, stat_function: "get_planner_stat", holds: "personal-life tasks and admin projects: errands, paperwork, the home, licences" }
   ];
   /* Parked pillars: hidden everywhere, kept so old rows can still be named. Skills was parked on 3 December. */
   P.ARCHIVED = [{ key: "skills", name: "Skills", colour_token: "growth", icon: "book", position: 99, stat_function: "get_skills_stat", holds: "parked: learning happens through Work projects" }];
   P.KEYS = P.LIST.map(function (p) { return p.key; });
   P.byKey = function (k, list) { return (list || P.LIST).filter(function (p) { return p.key === k; })[0] || null; };
-  P.name = function (k) { var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.name : "No pillar"; };
-  P.token = function (k) { var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.colour_token : "none"; };
+  /* "planner" was this pillar's key until 4 Dec (Follow-up): it still reads as Admin */
+  P.alias = function (k) { return k === "planner" ? "admin" : k; };
+  P.name = function (k) { k = P.alias(k); var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.name : "No pillar"; };
+  P.token = function (k) { k = P.alias(k); var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.colour_token : "none"; };
   /* The five Data parts: where the data comes from. Neutral, never a pillar colour. */
   P.DATA = [
     { key: "numbers", name: "Numbers", holds: "measured data: Garmin, Hevy, bank balances and transactions, trackers" },
@@ -38,8 +40,8 @@
   ];
 
   /* ---------- the old free-text area, read as a pillar (the same reading as pillar_from_area() in SQL) ---------- */
-  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "planner", home: "planner", admin: "planner", planner: "planner", time: "time",
-    relationships: "people", people: "people", sol: "spirit", life: "spirit", spirit: "spirit", growth: "work", learning: "work", self: "work", skills: "work" };
+  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "admin", home: "admin", admin: "admin", planner: "admin", time: "time",
+    relationships: "people", people: "people", sol: "spirit", life: "spirit", spirit: "spirit", growth: "spirit", learning: "skills", self: "spirit", skills: "skills" };   // Follow-up: Growth → Spirit (learning → Skills)
   P.fromArea = function (area) { if (Array.isArray(area)) area = area[0]; return FROM_AREA[String(area == null ? "" : area).trim().toLowerCase()] || null; };
   /* Time owns no tasks any more (Planner, 3 Dec): admin is the Planner pillar. Kept for old callers; always null. */
   P.timePart = function () { return null; };
@@ -47,7 +49,7 @@
      (category), projects and notes (categories), tasks (category; pass the parent's pillar or area as fallback). */
   P.of = function (row, fallback) {
     if (!row) return null;
-    if (row.pillar && P.KEYS.indexOf(row.pillar) >= 0) return row.pillar;
+    if (row.pillar && P.KEYS.indexOf(P.alias(row.pillar)) >= 0) return P.alias(row.pillar);
     return P.fromArea(row.category != null && row.category !== "" ? row.category : row.categories) || (fallback ? (P.KEYS.indexOf(fallback) >= 0 ? fallback : P.fromArea(fallback)) : null) || null;
   };
   P.seconds = function (row) {
@@ -62,7 +64,7 @@
     return FROM_AREA[s] || null;
   };
   /* The old area text that goes with a pillar, for writers that still store an area next to the link. */
-  P.areaFor = function (pillar, part) { return { health: "Health", money: "Finance", time: null, planner: "Maintenance", work: "Career", people: "Relationships", spirit: "Sol", skills: "Growth" }[pillar] || null; };
+  P.areaFor = function (pillar, part) { return { health: "Health", money: "Finance", time: null, admin: "Maintenance", planner: "Maintenance", work: "Career", people: "Relationships", spirit: "Sol", skills: "Growth" }[pillar] || null; };
 
   /* ---------- the stat contract ---------- */
   var num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
@@ -140,7 +142,7 @@
     st = st || {}; var planned = num(st.planned), done = num(st.done), od = num(st.overdue) || 0;
     var has = planned != null && (planned > 0 || od > 0 || done > 0);
     var trend = st.last_week_done == null || done == null ? null : done > st.last_week_done ? "up" : done < st.last_week_done ? "down" : "steady";
-    return Object.assign(P.stat("planner", { value: has ? done : null, display: has ? done + " of " + planned + (od ? " · " + od + " overdue" : "") : null, label: "admin tasks done this week", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
+    return Object.assign(P.stat("admin", { value: has ? done : null, display: has ? done + " of " + planned + (od ? " · " + od + " overdue" : "") : null, label: "admin tasks done this week", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
       note: has ? (od ? od + " Planner task" + (od > 1 ? "s are" : " is") + " overdue" : "Nothing overdue") : "No Planner tasks this week." }), { done: done, planned: planned, overdue: od });
   };
   /* The six stats in pillar order. stats: { key: stat }. Missing ones are "coming". */

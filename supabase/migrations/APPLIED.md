@@ -166,3 +166,10 @@ three rollbacks in a rolled-back transaction first.
 | 20261214013100_pillar_links_more | 2026-12-04 | same run (16 of 16 habits linked through their goal; 0 day summaries exist) |
 | 20261214013200_person_moments | 2026-12-04 | same run (table empty, aliases empty) |
 | 20261214013300_closeness | 2026-12-04 | same run (108 of 141 people from circle; 33 without a circle left empty) |
+
+Follow-up (Admin rename, pillar backfill, habit purge). Dry runs with the rollback in a rolled-back transaction first.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261215014000_followup_backup | 2026-12-04 | Supabase SQL editor (backup_20261215, 10 tables) |
+| 20261215014100_pillar_admin | 2026-12-04 | same run (key planner → admin; linked rows followed by cascade) |

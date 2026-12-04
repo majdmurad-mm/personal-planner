@@ -1857,3 +1857,42 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Other options:**
   - Bump every `?v=` on every build. This is fragile: one forgotten file means stale code.
   - Remove the service worker. That loses offline start and push notifications.
+
+## Step 1: Planner is now Admin
+
+- **The key changed too, not only the label.**
+  - `planner` became `admin` in the `pillars` table (name "Admin", colour token `admin`). Every linked goal, project,
+    task, event, note, habit and day summary followed through the foreign keys' ON UPDATE CASCADE: 50 tasks and 6
+    projects, among others.
+  - `second_pillars` lists were updated, and `pillar_from_area()` now returns `admin`.
+  - Migration `20261215014100_pillar_admin`, with a rollback that renames everything back. The backup is in
+    `backup_20261215`.
+  - The other option was to keep the key `planner` and change only the name. The brief asked for the token names and
+    the connector value to change, so the key moved too.
+- **Kept:**
+  - the purple;
+  - the page content (the weekly planner with ring counters, admin projects below);
+  - the position;
+  - the stat tool's name, `get_planner_stat`, so no tool was renamed.
+- **Aliases, so nothing old breaks:**
+  - `planner` is accepted wherever a pillar comes in (the connector, `PPPillars.parse`/`of`, Time's readers, the
+    Command view), and is stored as `admin`.
+  - The CSS keeps `--p-planner` and `--area-planner` as aliases of `--p-admin` and `--area-admin`, and `.p-planner`
+    still styles.
+- **Routes:** Admin lives at `#admin`. `#planner` and `#plan` land there and the address becomes `#admin`. The
+  section's internal id stays `plan`, following the "ids kept" rule from the sidebar work.
+- **Where it now says Admin:**
+  - the sidebar, the Home tile, the page title, the task and tray labels;
+  - Time's Year layers and legend, Present's filters and tags, the Life map's colours;
+  - the connector's descriptions and instructions.
+- **Also fixed: "Maintenance · no pillar" on Present.**
+  - The data already had pillars. The Today view guessed each row's pillar from its old area text, and the helper it
+    needed wasn't loaded on that page.
+  - Now each item carries its stored pillar, the view uses it first, the helper is loaded with the view, and the old
+    area name is never shown (only a pillar name, or "No pillar").
+- **Habits can be added by voice.** The `habit` tool had no way to create one (the app's own habit form had already
+  been removed), so `habit` gained `add`: title, schedule, time, duration, pillar. It creates the habit with its own
+  tick list. Without it, "add habits back by voice later" wouldn't have been possible after the purge.
+- Versions: TIME_VER 16, COMMAND_VER 21, WORK_VER 12, PLAN_VER 3, HOME_VER 14, areas.css v5.
+- Tests: `mcptest/fu1.mjs` (admin, the planner alias, an old area, a day summary card, habit add), plus the updated
+  `planner7.mjs`, `pl6test` and `tm6test`.
