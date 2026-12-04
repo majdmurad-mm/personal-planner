@@ -4595,9 +4595,26 @@
   // worker (see sw.js) so the UI itself loads instantly and opens offline; real data still needs a
   // network connection, this only covers the static shell. Silently no-ops on file:// or browsers
   // without SW support rather than failing loudly, since this is a progressive enhancement.
+  // Go-live (4 Dec): a new version takes over on the next normal load (sw.js has a BUILD stamp, skipWaiting and
+  // clients.claim, and code is network-first). If a new worker takes control of a page that is already open, the page's
+  // own code is the old build: a small "Updated, reload" toast offers the reload instead of forcing it.
   if("serviceWorker" in navigator && location.protocol !== "file:"){
+    var swHadController = !!navigator.serviceWorker.controller, swToastShown = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function(){
+      if(!swHadController){ swHadController = true; return; }   // the first install: nothing is stale
+      if(swToastShown) return; swToastShown = true;
+      var t = document.createElement("div");
+      t.setAttribute("role", "status");
+      t.setAttribute("style", "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10060;display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:6px;background:#1B1B19;color:#F4F1EA;font:15px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)");
+      t.innerHTML = '<span>Updated, reload to get the new version.</span><button type="button" style="font:600 14px system-ui;padding:6px 12px;border-radius:4px;border:1px solid #F4F1EA;background:#F4F1EA;color:#1B1B19">Reload</button><button type="button" aria-label="Not now" style="font:14px system-ui;padding:6px 8px;border:0;background:transparent;color:#F4F1EA">×</button>';
+      var bs = t.querySelectorAll("button"); bs[0].onclick = function(){ location.reload(); }; bs[1].onclick = function(){ t.remove(); };
+      document.body.appendChild(t);
+    });
     window.addEventListener("load", function(){
-      navigator.serviceWorker.register("sw.js").catch(function(e){ console.error("Service worker registration failed:", e); });
+      navigator.serviceWorker.register("sw.js").then(function(reg){
+        // look for a new build when the app comes back to the front (phones keep the PWA open for days)
+        document.addEventListener("visibilitychange", function(){ if(!document.hidden) reg.update().catch(function(){}); });
+      }).catch(function(e){ console.error("Service worker registration failed:", e); });
     });
   }
 
