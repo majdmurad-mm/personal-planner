@@ -2020,3 +2020,28 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Screenshots:** before/after sheets in `_Memory/report_fu/`, made-up data. The Home tile isn't in them, because Home
   has no test page and its screenshots would show real data. It was checked in the real app ("Admin: … admin tasks
   done this week").
+
+# Decisions: last edits, then go live (4 Dec 2026)
+
+## Step 1: Places shows only places
+
+- **Why Places was crowded:** every life milestone was linked to a place chapter, and the map drew a milestone on its
+  chapter's lane.
+- **Map rule (time/metro.js):**
+  - No station sits on Places. A move shows as the switch from one place chapter to the next.
+  - A chapter link now only picks the sub-lane, and only when that chapter runs on the milestone's own lane.
+  - Moves, trips and "other" go to the Spirit baseline.
+- **Data** (`20261216015100_milestone_lanes`, rows picked by id; rollback from `backup_20261216`): 8 milestones
+  moved to Spirit:
+  - 2 hard moments below the baseline;
+  - 1 high moment above it;
+  - 5 on the baseline.
+  
+  Study and work milestones stay on Study and work, and health ones on Health.
+- **The list by title** is in `_Memory/milestone_lanes.md`, outside version control. Titles are personal, and this
+  repository is public.
+- **Nothing invented:** no event added (if a big event you mentioned isn't in the data, it wasn't created), none
+  deleted, and no date, title or chapter link changed.
+- **Which way each moment goes** was set only where the title leaves no doubt. Everything else stays on the neutral
+  baseline, and any of it can be changed by voice.
+- **Labels:** `lf4test` and `tm6test` pass (no overlaps, nothing cut off, at ten zoom levels). TIME_VER is now 17.

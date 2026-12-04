@@ -34,7 +34,9 @@
   var CAP = { places: 4, study: 4, people: 3, health: 2, money: 2, spirit: 1, projects: 3 };
   /* station size by milestone kind: big = turning points (with a burst), medium = notable, small = the rest */
   M.SIZE = { education: 3, work: 3, move: 3, travel: 2, health: 2, personal: 2, relationship: 2, money: 2, spirit: 2, event: 1, deadline: 2, due: 2, other: 1 };
-  M.LANE_OF = { education: "study", work: "study", move: "places", travel: "places", personal: "people", relationship: "people", health: "health", money: "money", spirit: "spirit", event: "people", deadline: "projects", due: "projects", other: "places" };
+  /* Places shows only where the owner lived (last edits, 4 Dec): no station ever sits on it. A move shows as the switch
+     between place chapters; life events go to Spirit or their pillar's lane. */
+  M.LANE_OF = { education: "study", work: "study", move: "spirit", travel: "spirit", personal: "people", relationship: "people", health: "health", money: "money", spirit: "spirit", event: "people", deadline: "projects", due: "projects", other: "spirit" };
   M.chapterLane = function (c) { return c.kind === "place" ? "places" : c.kind === "education" || c.kind === "work" ? "study" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people"; };
   var R = { 1: 3.5, 2: 5.5, 3: 8 };
   /* #rrggbb mix, for the quieter tones (hard moments, periods of illness) */
@@ -125,8 +127,10 @@
       var st = [];
       (d.milestones || []).forEach(function (m) {
         var dir = m.direction === "high" ? 1 : m.direction === "low" ? -1 : 0;
-        var lk = dir ? "spirit" : (m.lane || M.LANE_OF[m.kind] || "places"), ln = L[lk] || L.places, sub = 0;
-        if (m.chapter_id && !dir) { var c = ch.filter(function (x) { return x.id === m.chapter_id; })[0]; if (c && !(M.chapterLane(c) === "spirit" && c.direction)) { ln = L[M.chapterLane(c)]; var it = ln.items.filter(function (x) { return x.id === c.id; })[0]; sub = it ? it.sub : 0; } }
+        var lk = dir ? "spirit" : (m.lane || M.LANE_OF[m.kind] || "spirit"); if (lk === "places") lk = m.kind === "travel" || m.kind === "move" ? "spirit" : "people";
+        var ln = L[lk] || L.spirit, sub = 0;
+        // a chapter link only picks the sub-lane, and only when the chapter runs on the same lane (never pulls a milestone onto Places)
+        if (m.chapter_id && !dir) { var c = ch.filter(function (x) { return x.id === m.chapter_id; })[0]; if (c && M.chapterLane(c) === ln.key) { var it = ln.items.filter(function (x) { return x.id === c.id; })[0]; sub = it ? it.sub : 0; } }
         var size = dir && m.strength ? m.strength : (m.size || M.SIZE[m.kind] || 1);
         var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0) || m.burst, proposed: !!m.proposed,
           pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0 };
