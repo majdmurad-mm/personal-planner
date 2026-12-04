@@ -1927,3 +1927,21 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   Skills. This replaces the Planner brief's Growth → Work, as this brief asks.
 - **Where it shows:** Present, the Admin week, Time and Work show pillar names and colours. The Day page never showed
   areas. The remaining area-labelled lists belong to legacy pages that are no longer in the navigation.
+
+## Step 3: real bank logos
+
+- **Downloaded** (from each bank's own website, as asked) into `finance/logos/`, shown at badge size (22 px):
+  - **Berliner Volksbank:** the site's favicon, from the image server the bank's site uses (`atruvia.scene7.com`,
+    the cooperative banks' platform), fetched at 180 px. It had wide white padding around the mark, so I cropped it
+    tight to 96 px. 4 KB.
+  - **DKB:** `dkb.de/apple-touch-icon-180x180.png`, the bank's own touch icon. 1 KB.
+  - **Scalable Capital:** `de.scalable.capital/apple-icon.png`, the bank's own app icon. 1 KB.
+    - Its SVG icon was fetched too, and it was clean (no scripts). But the local dev server doesn't send SVG's
+      content type, so the PNG is used, which works the same everywhere.
+- **Why icons, not the header wordmarks:** the header logos are wide wordmarks ("Berliner Volksbank" in full) that
+  don't fit a small square badge. The square icons are the banks' official marks at the right shape.
+- **Light and dark:** none of the three publishes a separate dark version on its site. The marks sit on a small white
+  tile with a hairline border, so they read on both themes.
+- **Unchanged:** Consors Finanz and other banks keep their monograms.
+- The bank name is still written beside each logo, so the image is decorative (`alt=""`).
+- FINANCE_VER is now 16. The Money suite passes.

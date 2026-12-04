@@ -265,6 +265,7 @@ svg :focus-visible{box-shadow:none;outline:2px solid var(--ui-accent);outline-of
 .pp-chip.cat::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--cc);margin-right:2px}
 /* bank marks */
 .bk{display:inline-grid;place-items:center;min-width:30px;height:22px;padding:0 5px;margin-right:8px;border-radius:4px;background:var(--bk,var(--ui-sunk));color:#fff;font:700 11px/1 var(--ui-sans);letter-spacing:.02em;vertical-align:2px;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(0,0,0,.25)}
+.bk.logo{display:inline-block;width:22px;min-width:0;height:22px;padding:0;object-fit:contain;background:#fff;border-radius:5px;box-shadow:0 0 0 1px var(--ui-line-strong);vertical-align:-5px}
 .bk.other{color:var(--ui-ink);border:1px solid var(--ui-line-strong);box-shadow:var(--inset,none)}
 /* archive done actions */
 .mx-arch{justify-self:start}

@@ -67,11 +67,14 @@
       return '<span class="tr ' + dir + '">' + (dir === "up" ? UP : dir === "dn" ? DN : FLAT) + "<span>" + (dir === "flat" ? "no change" : (dir === "up" ? "up " : "down ") + A(Math.abs(d))) + "</span>" + (what ? "<small>" + esc(what) + "</small>" : "") + "</span>";
     }
 
-    /* Bank marks (Dec): a monogram in each bank's own colour. Official logo files were not downloaded (fetching files
-       from the web needs the owner's yes); see DECISIONS.md. Other banks get a neutral monogram from their name. */
+    /* Bank marks: the banks' own logos (Follow-up, 4 Dec), self-hosted in finance/logos/, taken from each bank's website
+       icons (Berliner Volksbank, DKB, Scalable Capital). Consors Finanz and any other bank keep a monogram in their colour. */
+    var LOGO_BASE = (o.css || "finance/money.css").replace(/money\.css.*$/, "") + "logos/";
+    var BANK_LOGO = { volksbank: "volksbank.png", scalable: "scalable.png", dkb: "dkb.png" };
     var BANK_MARK = { volksbank: ["VB", "#0066B3"], scalable: ["SC", "#14161C"], dkb: ["DKB", "#148DEA"], consors: ["CF", "#00589B"] };
     var BANK_LOGIN = { volksbank: ["Berliner Volksbank online banking", "https://www.berliner-volksbank.de"], scalable: ["Scalable Capital", "https://de.scalable.capital"], dkb: ["DKB banking", "https://banking.dkb.de"], consors: ["Consors Finanz", "https://www.consorsfinanz.de"] };
     function bankMark(id, name) {
+      if (BANK_LOGO[id]) return '<img class="bk logo" src="' + esc(LOGO_BASE + BANK_LOGO[id]) + '" alt="" width="22" height="22" aria-hidden="true">';   // the name is written beside it
       var m = BANK_MARK[id], txt = m ? m[0] : String(name || "?").split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2).toUpperCase();
       return '<span class="bk' + (m ? "" : " other") + '"' + (m ? ' style="--bk:' + m[1] + '"' : "") + ' aria-hidden="true">' + esc(txt) + "</span>";
     }
