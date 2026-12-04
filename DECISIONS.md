@@ -2144,3 +2144,7 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   commit. `v2` is kept, and the result is tagged `v2-live`.
 - **Rollback:** written in `ROLLBACK.md`, not run. Option A (one commit that restores every file to `live-before-v2`)
   was tried in a throwaway worktree, and its result equals `live-before-v2` exactly.
+- **Fix found while checking the live site:** the "When was it done?" box showed its date field right away, because
+  the row's own `display:flex` overrode `hidden`. Now the date field only appears after [ Pick a date ].
+  `ddtest.js` checks this. Service worker BUILD `2026-12-04-v2-live-2`. The fix went live as its own commit after
+  `v2-live`, tagged `v2-live-fix1`. `v2-live` wasn't moved, because pushed tags stay put.
