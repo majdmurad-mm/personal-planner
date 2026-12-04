@@ -2311,3 +2311,19 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Considered:** putting the ledger inside the Money page as a new tab. The brief puts it under Data › Numbers, and
   Money stays the summary.
 - FINANCE_VER is now 18.
+
+## Step 8: deploy
+
+- **Checks before the merge:**
+  - Every page opened in the real app, light and dark, with no console errors: Home, Health, Money, the ledger,
+    Time, Day, Work, People, Spirit, Admin, Numbers, Self, Knowledge, Command.
+  - All 10 page suites pass, plus `ddtest` and `swtoast`.
+  - Connector: `mcptest/v21.mjs` covers `update_balance` share, `set_relationship` score, `explain_connection`,
+    `get_finance` and `pin_band`. `gl5`, `gl2`, `fu1` and `dp8` also pass.
+  - Three suites were written for the old behaviour and were updated to the new one, not relaxed:
+    - the Work tree has no task cards until a project is opened, and opening and closing are tested;
+    - the shared account says "assumed 50 %".
+- **Versions:** connector 2.7.0, service worker BUILD `2026-12-04-v2.1`. Code is network-first, so a normal reload
+  takes the new version, and an open page gets the "Updated, reload" toast.
+- **Merge:** `v2.1` fast-forwarded into `master` and tagged `v2.1-live`. `v2.1` is kept.
+- **Rollback:** see the V2.1 section of `ROLLBACK.md`, written and not run.

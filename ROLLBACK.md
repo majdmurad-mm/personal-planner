@@ -64,3 +64,49 @@ repository. It holds 95 tables as rows, taken before go-live. To restore one tab
 
 Don't truncate. Restore table by table, as needed. Not in the export: secret and connection tables (left out on
 purpose), derived search chunks, and server-only logs.
+
+---
+
+# Rolling back V2.1 (written 4 Dec 2026, not run)
+
+`live-before-v2.1` is the live state before this round (`ba3820c`). `v2.1-live` is what went live.
+
+## 1. The website and the connector
+
+The same two options as above, with `live-before-v2.1` in place of `live-before-v2`. Option A:
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.1 -- .
+git commit -m "Roll back to live-before-v2.1"
+git push origin master
+```
+
+Pages redeploys and the connector goes back to 2.6.0 on its own (the push touches `supabase/functions/**`).
+
+## 2. The database (only if needed)
+
+The 2.6.0 connector and the older pages ignore the new columns. With the code rolled back, the shared account still
+counts the fixed amount, because `my_share` keeps the fraction in effect, and the person's score stays 95 as their
+closeness number.
+
+To undo the database changes too, run in the Supabase SQL editor, newest first:
+
+| Order | Rollback file (`supabase/migrations/rollback/`) | What it does |
+|---|---|---|
+| 1 | `20261217016200_people_score_calculated.down.sql` | Lists rows cleared to "calculated" in `backup_20261217`, sets them back to "not placed", and restores the old check |
+| 2 | `20261217016100_fin_account_share.down.sql` | Saves the share settings in `backup_20261217`, restores `my_share` from the backup, puts the net worth view back, and drops the three columns |
+| 3 | `20261217016000_v21_backup.down.sql` | Nothing (keeps `backup_20261217`) |
+
+**The two values set in this round:**
+
+- **The shared account's share:** rollback 2 restores `my_share` from `backup_20261217.fin_accounts`, the state
+  before (assumed 50 %).
+- **The person's score:** restore their closeness from the backup by id:
+  ```sql
+  update public.people p set closeness = b.closeness, closeness_source = b.closeness_source, closeness_set_at = b.closeness_set_at, circle = b.circle
+  from backup_20261217.people b where b.id = p.id and p.closeness is distinct from b.closeness;
+  ```
+  This puts back every person whose number changed since the backup. Check the row count first with a `select`.
