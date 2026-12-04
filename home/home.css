@@ -99,3 +99,4 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 .hm.ppui .soonlist li{border-radius:var(--ui-radius);background:var(--surface-1) var(--sheen);border:1px solid var(--frame-line);box-shadow:var(--elev-list)}
 .hm.ppui.pg .statbox .v{font:400 32px/1.1 var(--ui-mono)}
 @media (prefers-reduced-motion:reduce){.hm.ppui .tile:hover,.hm.ppui .btn:hover,.hm.ppui .next button:hover,.hm.ppui .list button:hover{transform:none}}
+.tile .v.long,.hm.ppui .tile .v.long{white-space:normal;overflow:visible;text-overflow:clip;font-size:22px;line-height:1.2;overflow-wrap:anywhere}

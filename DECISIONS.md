@@ -2265,3 +2265,20 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
     editors, which the brief didn't ask for, so I linked to them instead.
 - **Data:** Work now reads every goal column and the links made from goals, as well as those made from projects.
 - WORK_VER is now 16.
+
+## Step 6: Home tiles
+
+- **Work** (no longer "coming"): the value is the open work tasks ("6 open"), counted from the Work page's own model
+  (`PPWork.map`): tasks under projects, tasks under goals, and loose work tasks. The line under it gives the next
+  deadline ("next: <title> 15 Dec"), and the hours on work this week only once work hours are set.
+  - `PPPillars.workStat` in `_shared/pillars.js`, so the connector can use the same function later.
+  - Considered: hours as the value. They're unknown until work hours are set, so the value would stay empty.
+- **Admin:** it was already the same count as the Admin page's counter. The page writes it "0 / 0" and the tile wrote
+  "0 of 0 · 5 overdue", which got cut off.
+  - The tile now shows the counter's exact form ("done / planned") as its value, with "n overdue from earlier" (the
+    Admin page's own wording) on its own line.
+- **No cut-off text:** a value longer than about 11 characters now wraps onto a second line at a smaller size,
+  instead of ending in "…". This matters for the Spirit tile's two scores.
+- **Checked on real data:** all seven tiles show a value, and none is cut off. Work and Admin match their pages,
+  Time matches the Time page's "free hours left", and the rest use the same functions as their pages.
+- HOME_VER is now 15.

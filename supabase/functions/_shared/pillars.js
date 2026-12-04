@@ -142,8 +142,18 @@
     st = st || {}; var planned = num(st.planned), done = num(st.done), od = num(st.overdue) || 0;
     var has = planned != null && (planned > 0 || od > 0 || done > 0);
     var trend = st.last_week_done == null || done == null ? null : done > st.last_week_done ? "up" : done < st.last_week_done ? "down" : "steady";
-    return Object.assign(P.stat("admin", { value: has ? done : null, display: has ? done + " of " + planned + (od ? " · " + od + " overdue" : "") : null, label: "admin tasks done this week", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
-      note: has ? (od ? od + " Planner task" + (od > 1 ? "s are" : " is") + " overdue" : "Nothing overdue") : "No Planner tasks this week." }), { done: done, planned: planned, overdue: od });
+    // V2.1: the same numbers, in the same form, as the Admin page's week counter ("done / planned"), overdue on its own line
+    return Object.assign(P.stat("admin", { value: has ? done : null, display: has ? done + " / " + planned : null, label: "admin tasks done this week", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
+      note: has ? (od ? od + " overdue from earlier" : "Nothing overdue") : "No admin tasks this week." }), { done: done, planned: planned, overdue: od });
+  };
+  /* Work (V2.1): open work tasks (the Work tree's: under projects, under goals, and the loose ones) and the next
+     deadline; hours on work this week only once work hours are set. o: { open, next: { title, date } | null,
+     hours: { done } | null, as_of } */
+  P.workStat = function (o) {
+    o = o || {}; var open = num(o.open), nx = o.next, h = o.hours && num(o.hours.done) != null ? num(o.hours.done) : null;
+    var dm = function (d) { return new Date(String(d).slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }); };
+    return P.stat("work", { value: open, display: open == null ? null : open + " open", label: "open work tasks", as_of: o.as_of || null,
+      note: open == null ? "No work yet." : [nx ? "next: " + nx.title + " " + dm(nx.date) : "no deadline ahead", h != null ? String(h).replace(".", ",") + " h on work this week" : null].filter(Boolean).join(" · ") });
   };
   /* The six stats in pillar order. stats: { key: stat }. Missing ones are "coming". */
   P.character = function (stats, list) {

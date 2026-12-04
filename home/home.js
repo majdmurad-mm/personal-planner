@@ -52,7 +52,7 @@
       var asOf = s && s.as_of ? '<time datetime="' + esc(s.as_of) + '">' + (s.as_of === S.today ? "today" : "from " + dm(s.as_of)) + "</time>" : "";
       return '<button class="tile pp-glowc' + (coming ? " coming" : "") + '" data-pillar="' + esc(p.key) + '" style="' + tok(p.colour_token || "none") + '" aria-label="' + esc(p.name + ": " + (coming ? "coming" : (blur ? "hidden, tap to show" : value) + " " + label) + (s && s.as_of ? ", data from " + s.as_of : "")) + '">' +
         '<span class="th"><i class="ic">' + (ICON[p.icon] || ICON.spark) + "</i><b>" + esc(p.name) + "</b></span>" +
-        '<span class="v' + (blur ? " blur" : "") + '"' + (blur ? ' data-blur="1"' : "") + ">" + esc(value) + "</span>" +
+        '<span class="v' + (blur ? " blur" : "") + (String(value).length > 11 ? " long" : "") + '"' + (blur ? ' data-blur="1"' : "") + ">" + esc(value) + "</span>" +
         '<span class="lab">' + esc(label) + "</span>" +
         '<span class="tf">' + foot + asOf + "</span>" + (s && s.note && !coming ? '<span class="note">' + esc(s.note) + "</span>" : "") + "</button>";
     }

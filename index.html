@@ -21744,7 +21744,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "14", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "15", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -21807,6 +21807,14 @@
       if(!window.PPPillars) await homeLoadScripts();
       if(!window.PPPlan || !window.PPTime) throw new Error("planner code not loaded");
       return window.PPPillars.plannerStat(window.PPPlan.stat(await planFetch()));
+    },
+    /* Work (V2.1): open work tasks and the next deadline, from the Work page's own model (PPWork.map, _shared/work.js) */
+    get_work_stat: async function(){
+      await workLoadScripts();
+      if(!window.PPPillars) await homeLoadScripts();
+      var raw = await workFetch(), M = window.PPWork.map(raw, raw.today), open = M.loose.length, next = null;
+      M.goals.forEach(function(g){ open += g.tasks.length; g.projects.forEach(function(p){ open += p.open.length; if(p.deadline && p.deadline.date >= raw.today && (!next || p.deadline.date < next.date)) next = { title:p.deadline.kind === "project due" ? p.title : p.deadline.title, date:p.deadline.date }; }); });
+      return window.PPPillars.workStat({ open:open, next:next, hours:raw.workHoursSet && raw.hoursWeek ? { done:raw.hoursWeek.done } : null, as_of:raw.today });
     },
     get_time_stat: async function(){
       await timeLoadScripts();
