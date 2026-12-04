@@ -383,12 +383,16 @@
     var train = M.paused ? "Paused while " + (M.current && M.current.status === "break" ? "on a break" : "you're " + (M.current ? M.current.status : "away")) : (M.weekDone || 0) + " of " + (M.cfg ? M.cfg.perWeek : 3) + " sessions this week";
     var sl = null; for (var i = (M.days || []).length - 1; i >= 0 && !sl; i--) { var r = M.days[i].r; if (r && num(r.sleep_score) != null) sl = { v: num(r.sleep_score), d: M.days[i].d }; }
     var rest = sl ? "Sleep " + Math.round(sl.v) + " · " + (H.dayDiff(now, sl.d) === 0 ? "last night" : sl.d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : "No sleep data yet";
-    var d = [["training", "01", "Training", "training", train], ["rest", "02", "Rest", "rest", rest], ["food", "03", "Food", "food", sums.food || (window.PPHealthSub ? "…" : "")], ["medical", "04", "Medical", "medical", sums.medical || (window.PPHealthSub ? "…" : "")]];
-    return '<nav class="pp-frame hx-doorsframe" aria-label="Health pages"><span class="pp-frame-l" aria-hidden="true">Areas</span><div class="pp-doors hx-doors">' + d.map(function (x) { return U.door({ num: x[1], name: x[2], icon: x[3], summary: x[4], attrs: ' data-tab="' + x[0] + '" data-door="' + x[0] + '" aria-label="' + x[2] + ": " + esc(x[4]) + '"' }); }).join("") + "</div></nav>";
+    // number first (Dec): the key figure is the largest thing on each card, the icon small beside it
+    var trainFig = M.paused ? "Paused" : (M.weekDone || 0) + " of " + (M.cfg ? M.cfg.perWeek : 3), trainSub = M.paused ? train.replace(/^Paused /, "") : "sessions this week";
+    var restFig = sl ? "Sleep " + Math.round(sl.v) : "No sleep data", restSub = sl ? (H.dayDiff(now, sl.d) === 0 ? "last night" : "night of " + sl.d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : "it arrives with the next watch sync";
+    var wait = window.PPHealthSub ? "…" : "";
+    var d = [["training", "01", "Training", "training", trainFig, trainSub], ["rest", "02", "Rest", "rest", restFig, restSub], ["food", "03", "Food", "food", sums.foodFig || wait, sums.foodSub || ""], ["medical", "04", "Medical", "medical", sums.medFig || wait, sums.medSub || ""]];
+    return '<nav class="pp-frame hx-doorsframe" aria-label="Health pages"><span class="pp-frame-l" aria-hidden="true">Areas</span><div class="pp-doors hx-doors">' + d.map(function (x) { return U.door({ num: x[1], name: x[2], icon: x[3], figure: x[4], summary: x[5], attrs: ' data-tab="' + x[0] + '" data-door="' + x[0] + '" aria-label="' + x[2] + ": " + esc(x[4] + (x[5] ? ", " + x[5] : "")) + '"' }); }).join("") + "</div></nav>";
   }
   function fillDoors() {
     var h = S.host; if (!h || !S.sums) return;
-    [["food", S.sums.food], ["medical", S.sums.medical]].forEach(function (x) { var b = h.querySelector('[data-door="' + x[0] + '"]'); if (!b) return; var s = b.querySelector(".pp-door-s"); if (s) s.textContent = x[1]; b.setAttribute("aria-label", b.querySelector(".pp-door-h span").textContent + ": " + x[1]); });
+    [["food", S.sums.foodSub, S.sums.foodFig], ["medical", S.sums.medSub, S.sums.medFig]].forEach(function (x) { var b = h.querySelector('[data-door="' + x[0] + '"]'); if (!b) return; var s = b.querySelector(".pp-door-s"); if (s) s.textContent = x[1] || ""; var fg = b.querySelector(".pp-door-fig"); if (fg && x[2]) { fg.firstChild.nodeValue = x[2]; var s2 = fg.querySelector(".pp-door-sub2"); if (s2) s2.textContent = x[1] || ""; } b.setAttribute("aria-label", b.querySelector(".pp-door-h span").textContent + ": " + (x[2] ? x[2] + ", " : "") + (x[1] || "")); });
   }
   function footHTML() {
     var miss = S.extra && S.extra.missing.length ? " Some body tables are not set up yet (" + esc(S.extra.missing.join(", ")) + "); the page shows what it can." : "";

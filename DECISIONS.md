@@ -1398,3 +1398,59 @@ Branch v2, December 2026.
 - **Habits can't be ticked from the week yet.** Their tick lives in the tracker, so habit cards show "repeats".
 - **No status, move or add was tried on real data.** The checks used the made-up week, so real tasks stayed as they
   were.
+
+# Decisions: Health, Money and Time improvements
+
+Branch v2, December 2026. Before and after screenshots use the test pages with made-up data
+(`_Memory/tests/shots/hmt/`, git-ignored).
+
+## Step 0: the depth look
+
+- **The depth tokens already exist and are applied on Health, Money and Time on v2.** They came from the visual depth
+  pass: elevation levels, inset wells, the pillar-colour glow on hover and active, and engraved frames, all in
+  `shared/ui/tokens.css`, `components.css` and the page stylesheets. The "before" screenshots show them.
+- **The live site is master, and the depth pass is on v2, not merged yet.** That is why the live pages still look flat.
+  Nothing was duplicated. The new parts of this brief (sparklines, number-first cards, the planner grid) use the same
+  tokens: sparklines sit in inset wells, small icons in engraved wells, and hover glows in the value's colour.
+  *Other option:* add a second set of tokens. Rejected, because two depth systems would fight.
+
+## Step 2: Health
+
+- **Coloured top numbers.** The thresholds live in one place, `PPHStrip.BANDS` in `health/strip.js`:
+
+  | Number | Good | Okay | Poor |
+  |---|---|---|---|
+  | Readiness | 70 and over | 50–69 | under 50 |
+  | Body Battery | 60 and over | 30–59 | under 30 |
+  | Sleep | 80 and over | 60–79 | under 60 (Garmin's own bands) |
+  | Stress | 25 and under (Garmin "rest") | 26–50 (Garmin "low") | over 50 |
+
+  - Weight is never judged. It shows its trend (↗ up, ↘ down, → steady, against the 30-day average) in neutral ink.
+  - The value is drawn in its colour: dark green, mustard or brick in light mode, lighter tones in dark mode, all at
+    4.5:1 or better. The word "good", "okay" or "poor" is written beside it, and the tile has a matching left edge.
+    Colour is never the only cue.
+- **Sparklines.** Each tile has a 30-day line in an inset well, with the 30-day average as a faint dashed line and
+  today's point (or the latest one) marked.
+  - Hovering a stretch of the line shows that day's date and value.
+  - Focusing or hovering a tile shows the 30-day range, and its accessible name reads the value, the band, the date,
+    the average and the range.
+- **Weight:** an old weigh-in (over 7 days) fades and keeps its date. It now offers "Weigh in", which opens
+  Measurements, where weight is logged. A fresh weigh-in offers "History".
+- **The 3D body:**
+  - It now opens at a three-quarter front view (30° around, 12° above, instead of 45° around and 30° above), framed
+    larger (camera distance 0.6 × the body's height instead of 0.66).
+  - It sways slowly between front and side, ±30° over 40 s, instead of turning all the way round. *Why:* a full turn
+    showed the back half the time, and the brief asks for no view from behind.
+  - The first drag, zoom, click, key or view button stops it for good. Reset brings the sway back. Hovering only
+    pauses it.
+  - Reduced motion: a still three-quarter view.
+  - On short screens (585 px tall) the body is limited by the space left under the stat strip.
+- **Area cards lead with a number.** The shared card got a number-first variant (`PPUI.door` with `figure`): the
+  figure in large mono, the icon at 40 px in an engraved well beside it, and the context line under it. On short
+  screens the context line moves beside the figure.
+  - Training: "2 of 3" with "sessions this week", or "Paused" with the reason.
+  - Rest: "Sleep 74" with "last night".
+  - Medical: "Sick" with "since …", or the next appointment.
+- **Food:** this week's logged meals, for example "3 meals" with "this week · last: lunch, 13:00 · 1,100 kcal today".
+  With nothing logged it says "No meals yet" with "Tell Claude what you ate".
+- HEALTH_VER is now 30. The Health suite passes, after one check was updated for the band word.

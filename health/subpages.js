@@ -410,7 +410,15 @@
       var open = (S.ex.status || []).filter(function (p) { return !p.end_date || String(p.end_date) >= td; }).sort(function (a, b) { return String(b.start_date).localeCompare(String(a.start_date)); })[0];
       var next = (S.ex.appts || []).filter(function (a) { return (a.status || "planned") === "planned" && String(a.date) >= td; }).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); })[0];
       var medical = open ? (STATUS_LABEL[open.status] || "Sick") + " since " + dlong(String(open.start_date).slice(0, 10)) : next ? (APPT_KIND[next.kind] || "Appointment") + " · " + dlong(String(next.date).slice(0, 10)) : "Nothing open";
-      done({ food: food, medical: medical });
+      // number first (Dec): this week's logged meals, the last one and its time; nothing logged says how to log
+      var mon = (function () { var x = new Date(td + "T12:00:00"); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); })();
+      var wk = (S.ex.meals || []).filter(function (m) { var d = String(m.date).slice(0, 10); return !m.archived_at && d >= mon && d <= td; }).sort(function (a, b) { return (String(a.date) + (a.time_of_day || "")).localeCompare(String(b.date) + (b.time_of_day || "")); });
+      var lm = wk[wk.length - 1], lmDay = lm ? (String(lm.date).slice(0, 10) === td ? "" : new Date(String(lm.date).slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short" }) + " ") : "";
+      var foodFig = wk.length ? wk.length + (wk.length === 1 ? " meal" : " meals") : "No meals yet";
+      var foodSub = wk.length ? "this week · last: " + (MEAL_LABEL[lm.meal_type] || "meal").toLowerCase() + ", " + lmDay + (lm.time_of_day ? String(lm.time_of_day).slice(0, 5) : "") + (t.n ? " · " + fx(t.kcal) + " kcal today" : "") : "Tell Claude what you ate";
+      var medFig = open ? (STATUS_LABEL[open.status] || "Sick") : next ? (APPT_KIND[next.kind] || "Appointment") : "Nothing open";
+      var medSub = open ? "since " + dlong(String(open.start_date).slice(0, 10)) : next ? dlong(String(next.date).slice(0, 10)) : "no illness, no appointment ahead";
+      done({ food: food, medical: medical, foodFig: foodFig, foodSub: foodSub, medFig: medFig, medSub: medSub });
     };
     if (S.ex && S.exFor === key) return out();
     if (!S.ctx || S.exFor !== key) S.ctx = ctx;

@@ -42,8 +42,14 @@
     return '<svg class="pp-icon pp-i-' + name + '" viewBox="0 0 ' + d[0] + " " + d[0] + '"' + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true" focusable="false"') + ">" + d[1] + "</svg>";
   }
   function crop() { return '<i class="pp-cm tl" aria-hidden="true"></i><i class="pp-cm tr" aria-hidden="true"></i><i class="pp-cm bl" aria-hidden="true"></i><i class="pp-cm br" aria-hidden="true"></i>'; }
+  /* number first (Dec): with o.figure the key figure is the largest thing on the card, the icon small in an engraved
+     frame beside it, and o.summary the line under it. o.figureHTML may carry markup (for example blurrable amounts). */
   function door(o) {
     var tag = o.href ? "a" : "button", at = o.href ? ' href="' + esc(o.href) + '"' : ' type="button"';
+    if (o.figure != null || o.figureHTML != null) return "<" + tag + ' class="pp-door pp-door-num"' + at + (o.attrs || "") + ">" +
+      '<span class="pp-door-h"><b>' + esc(o.num) + "</b><span>" + esc(o.name) + "</span></span>" +
+      '<span class="pp-door-b"><span class="pp-door-f pp-crop sm">' + crop() + icon(o.icon) + '</span><span class="pp-door-fig">' + (o.figureHTML != null ? o.figureHTML : esc(o.figure)) + '<small class="pp-door-sub2" aria-hidden="true">' + (o.summaryHTML != null ? o.summaryHTML : esc(o.summary || "")) + "</small></span></span>" +
+      '<span class="pp-door-s">' + (o.summaryHTML != null ? o.summaryHTML : esc(o.summary || "")) + "</span></" + tag + ">";
     return "<" + tag + ' class="pp-door"' + at + (o.attrs || "") + ">" +
       '<span class="pp-door-h"><b>' + esc(o.num) + "</b><span>" + esc(o.name) + "</span></span>" +
       '<span class="pp-door-i"><span class="pp-door-f pp-crop">' + crop() + icon(o.icon) + "</span></span>" +

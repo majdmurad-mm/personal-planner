@@ -23,10 +23,11 @@
 
    Layers: muscles, skeleton and organs are all on at the start; muscles and organs at 50 % opacity, skeleton at 100 %.
 
-   Camera: in perspective from a three-quarter angle above (30° over eye level, turned 45°), like a model on a table,
-   turning slowly around the vertical axis (one turn in 45 s). Pointing at the body, dragging, zooming, clicking or the
-   keys pause it; it resumes 5 s after the last of these. Front / Back / Left / Right (and flying to a part) hold that
-   view until Reset, which returns to the turning three-quarter view. Reduced motion: a still three-quarter view.
+   Camera (improvements, Dec): a three-quarter FRONT view, a little above eye level (12° over, turned 30°), framed so the
+   body fills most of the height. It sways slowly between the front and the side (never showing the back unasked:
+   ±30° around the three-quarter angle, one sway in 40 s). The first drag, zoom, click, key or view button stops it for
+   good; Reset brings back the swaying three-quarter view. Pointing at the body only pauses it while the pointer is
+   there. Reduced motion: a still three-quarter view, no sway.
    Nothing turns while the page is hidden or the viewer is off screen.
 
    Pins: each marker is drawn twice, a solid dot that the body hides when it is behind it, and a faint dot on top,
@@ -50,7 +51,8 @@
   var SELECTED = { light: 0x00793D, dark: 0x5CCB89 };
   /* start: all three layers on; muscles and organs half see-through so the skeleton shows through them */
   var DEFAULT_OPACITY = { outer: 1, muscles: 0.5, skeleton: 1, organs: 0.5 };
-  var TURN_MS = 45000, RESUME_MS = 5000, ELEV = 30 * Math.PI / 180, AZIM = 45 * Math.PI / 180;   // one turn in 45 s; 30° above, 45° round
+  var TURN_MS = 45000, RESUME_MS = 5000, ELEV = 12 * Math.PI / 180, AZIM = 30 * Math.PI / 180;   // 12° above, 30° round: three-quarter front
+  var SWAY_MS = 40000, SWAY = 30 * Math.PI / 180, FILL = 0.6;   // one sway in 40 s, ±30°; FILL: camera distance against the body's height (smaller = bigger body)
   /* GLTFLoader cleans node names the way three.js PropertyBinding does: spaces → _, and . : / [ ] dropped */
   function key(n) { return String(n).replace(/\s/g, "_").replace(/[\[\]\.:\/]/g, ""); }
   // what people type → parts (matched against clear names); "left"/"right" in the text narrows to one side
@@ -148,16 +150,16 @@
     var V = { el: root, ready: false, layers: {}, parts: null, byName: {}, byNode: {}, sel: null, paint: opts.paint || {}, markers: [], dead: false };
     var T, renderer, scene, cam, controls, mats = {}, hl, markers = null, needs = true, visible = true, raf = 0, fly = null, home = null;
     /* the slow turn: off with reduced motion; held by a chosen view; paused for 5 s after any interaction */
-    var ROT = { on: !reduced(), held: false, until: 0, hover: false, last: 0, wake: 0 };
-    function turning() { return ROT.on && !ROT.held && !ROT.hover && !fly && visible && !!home && performance.now() >= ROT.until; }
-    function pause() { ROT.until = performance.now() + RESUME_MS; clearTimeout(ROT.wake); ROT.wake = setTimeout(draw, RESUME_MS + 30); }
+    var ROT = { on: !reduced(), held: false, until: 0, hover: false, last: 0, wake: 0, stopped: false, phase: 0 };
+    function turning() { return ROT.on && !ROT.stopped && !ROT.held && !ROT.hover && !fly && visible && !!home; }
+    function pause() { ROT.stopped = true; }   // any interaction stops the sway until Reset
 
     function status(l, text) { var s = root.querySelector('.b3-lc[data-l="' + l + '"] .b3-st'); if (s) s.textContent = text ? " " + text : ""; }
     function draw() { needs = true; if (!raf && visible && !V.dead) raf = requestAnimationFrame(frame); }
     function frame() {
       raf = 0; if (!renderer || V.dead) return;
       var now = performance.now(), dt = ROT.last ? Math.min(500, now - ROT.last) : 0; ROT.last = now;
-      if (turning() && dt) { var off = cam.position.clone().sub(controls.target); off.applyAxisAngle(new T.Vector3(0, 1, 0), dt / TURN_MS * Math.PI * 2); cam.position.copy(controls.target).add(off); needs = true; }
+      if (turning() && dt) { var ph0 = ROT.phase; ROT.phase += dt / SWAY_MS * Math.PI * 2; var dAz = SWAY * (Math.sin(ROT.phase) - Math.sin(ph0)); var off = cam.position.clone().sub(controls.target); off.applyAxisAngle(new T.Vector3(0, 1, 0), dAz); cam.position.copy(controls.target).add(off); needs = true; }
       if (fly) { var k = Math.min(1, (performance.now() - fly.t0) / fly.ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
         cam.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.c0, fly.c1, e); if (k >= 1) fly = null; needs = true; }
       if (controls.update() || needs || fly) { renderer.render(scene, cam); needs = false; }
@@ -237,7 +239,7 @@
     function homeDir() { return new T.Vector3(Math.sin(AZIM) * Math.cos(ELEV), Math.sin(ELEV), Math.cos(AZIM) * Math.cos(ELEV)); }
     function view(v) {
       if (!home) return;
-      ROT.held = v !== "reset"; ROT.until = 0;
+      ROT.held = v !== "reset"; ROT.until = 0; if (v === "reset") { ROT.stopped = false; ROT.phase = 0; } else ROT.stopped = true;
       var c = v === "reset" ? home.c.clone() : controls.target.clone(), d = v === "reset" ? home.d : cam.position.distanceTo(controls.target);
       var dir = v === "reset" ? homeDir().toArray() : { front: [0, 0, 1], back: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0] }[v];
       var p1 = c.clone().add(new T.Vector3(dir[0], dir[1], dir[2]).multiplyScalar(d));
@@ -367,7 +369,7 @@
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);
       size();
       return Promise.all(START.map(function (l) { return setLayer(l, true); })).then(function (loaded) {
-        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.66;
+        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * FILL;
         home = { c: c, d: d, floor: b.min.y }; cam.position.copy(c.clone().add(homeDir().multiplyScalar(d))); controls.target.copy(c); controls.update();
         addFloor(c, b.min.y);
         wait.hidden = true; V.ready = true; draw();
