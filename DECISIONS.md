@@ -2194,7 +2194,7 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 ## Step 3: the People score, set by you
 
 - **What already existed:** since the data pass, the owner's own number (`closeness`, 0–100) decides the band, and
-  "X is 80" set it. "Laura is 95" was refused only because six people have "Laura" in their name.
+  "X is 80" set it. The brief's example was refused only because six people share that first name.
 - **So the override is that same number,** not a second one:
   - `set_relationship` takes `score` (0–100, or null to clear) as the brief's name for it, and `closeness` keeps
     working.
@@ -2219,3 +2219,24 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Set:** that person's score is 95, set by you, still pinned to Inner. Matched by full name: exactly one row.
 - **Tested** in `mcptest/v21.mjs` with made-up people: score, clear, both reported, `pin_band`, the old `closeness`,
   and an ambiguous first name still refused.
+
+## Step 4: a clearer Work tree
+
+- **Branch lines:** a line runs from each goal to each of its projects, as before. New: from each open project, one
+  thin line (a twig) goes to each of its tasks and to its "done (n)" line, so the whole thing reads as a tree.
+- **Collapsed projects:**
+  - Every project is one card by default (icon, name, status · open count, next due).
+  - Clicking the card, or Enter, opens its open tasks in place, and clicking again closes them. ▸ and ▾ show which
+    is which, and `aria-expanded` says it to screen readers.
+  - The project page is one click away through a small [Open] on the card, or O on the keyboard. Before, a click
+    went straight to the project page.
+  - Considered: double-click to open the page. It's hidden and doesn't work with the keyboard, so I didn't use it.
+- **Done tasks:** under an open project, done tasks are folded into "▸ done (n)" and stay hidden until opened. Then
+  they show faded and struck through. The phone outline folds them the same way.
+- **Tasks under a goal with no project** behave like a project: one dashed row, "Under the goal, no project · n
+  open", that opens in place.
+- **One screen:** collapsed, the whole tree fits. There's no zoom and no panning, and text is 12 px or more.
+  - When several projects are opened at once and the tree gets taller than the view, the view scrolls down inside
+    itself, never sideways.
+  - The old "at most 3 tasks, then + n more" cut-off is gone. An open project shows all its open tasks.
+- WORK_VER is now 15.

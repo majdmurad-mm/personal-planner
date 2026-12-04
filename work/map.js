@@ -54,41 +54,46 @@
     return { nodes: nodes, edges: edges, cols: cols, w: Math.max(bx, 400), h: Math.max(by, 400) };
   };
 
-  /* Follow-up (one screen): goals are columns side by side across the width (wrapping only when a column would be
-     narrower than 240 px); in each, the goal at the top, its projects listed down as compact cards on a spine, and under
-     each project its first tasks (indented), then "+ n more". How many tasks show per project is the largest number
-     (3 at most) that lets the tallest column fit the height; "+ n more" opens one list in place. Text stays 12 px+. */
-  var CG = { gh: 44, ph: 46, ch: 42, gap: 5, pgap: 6, indent: 18, more: 22, done: 28, colGap: 22, minCol: 240, maxCol: 440, pad: 4 };
-  M.layoutCols = function (model, expanded, W, H) {
+  /* V2.1 (a clearer tree, one screen): goals are columns side by side across the width (wrapping only when a column
+     would be narrower than 240 px). Under each goal its projects, one card each (name, status, open count, next due),
+     joined to the goal by a branch line. A project is collapsed by default; clicking it opens its open tasks in place,
+     each joined to the project by its own branch line, then "done (n)" (folded: done tasks stay hidden, faded, until
+     opened). Clicking the project again collapses it. Collapsed, the whole tree fits one screen; a tree opened taller
+     than the view scrolls down inside it, never sideways, never zoomed. Text stays 12 px+. */
+  var CG = { gh: 48, ph: 58, ch: 44, dh: 32, gap: 6, pgap: 8, indent: 22, line: 26, colGap: 24, minCol: 240, maxCol: 440 };
+  M.layoutCols = function (model, expanded, W, H, doneOpen) {
+    doneOpen = doneOpen || {};
     var goals = model.goals, n = Math.max(1, goals.length);
     var perRow = Math.max(1, Math.min(n, Math.floor((W + CG.colGap) / (CG.minCol + CG.colGap))));
     var colW = Math.min(CG.maxCol, Math.floor((W - CG.colGap * (perRow - 1)) / perRow));
-    var lists = function (g) { var out = g.projects.map(function (p) { return { kind: "project", p: p, list: p.open, id: p.id }; }); if (g.tasks.length) out.push({ kind: "goaltasks", list: g.tasks, id: "goaltasks:" + g.id }); return out; };
-    var colH = function (g, cap) { var h = CG.gh + CG.pgap; lists(g).forEach(function (r) { var show = expanded[r.id] ? r.list.length : Math.min(cap, r.list.length); h += (r.kind === "goaltasks" ? 26 : CG.ph) + CG.gap + show * (CG.ch + CG.gap) + (r.list.length > show || expanded[r.id] ? CG.more + CG.gap : 0) + CG.pgap - CG.gap; }); if (g.done.length) h += CG.done; return h; };
-    var rows = Math.ceil(n / perRow), cap = 3;
-    for (; cap > 0; cap--) { var tall = 0; for (var r = 0; r < rows; r++) { var mx = 0; goals.slice(r * perRow, (r + 1) * perRow).forEach(function (g) { mx = Math.max(mx, colH(g, cap)); }); tall += mx + (r ? 40 : 0); } if (tall <= H) break; }
+    var lists = function (g) { var out = g.projects.map(function (p) { return { kind: "project", p: p, list: p.open, done: p.doneTasks || [], id: p.id }; }); if (g.tasks.length) out.push({ kind: "goaltasks", list: g.tasks, done: [], id: "goaltasks:" + g.id }); return out; };
     var nodes = [], edges = [], cols = [], y0 = 0, rowMax = 0;
     goals.forEach(function (g, i) {
-      var r = Math.floor(i / perRow), c = i % perRow; if (c === 0 && i) { y0 += rowMax + 40; rowMax = 0; }
+      var c = i % perRow; if (c === 0 && i) { y0 += rowMax + 40; rowMax = 0; }
       var x = c * (colW + CG.colGap), y = y0;
       var gn = { kind: "goal", id: g.id, g: g, x: x, y: y, w: colW, h: CG.gh }; nodes.push(gn); y += CG.gh + CG.pgap;
       lists(g).forEach(function (rw) {
-        var isP = rw.kind === "project", nh = isP ? CG.ph : 26;
-        var nd = { kind: rw.kind, id: rw.id, p: rw.p, g: g, x: x + CG.indent, y: y, w: colW - CG.indent, h: nh }; nodes.push(nd); edges.push({ from: gn, to: nd, goal: g.id, project: isP ? rw.p.id : null, col: true });
+        var isP = rw.kind === "project", nh = isP ? CG.ph : 34, open = !!expanded[rw.id];
+        var nd = { kind: rw.kind, id: rw.id, p: rw.p, g: g, x: x + CG.indent, y: y, w: colW - CG.indent, h: nh, open: open, count: rw.list.length };
+        nodes.push(nd); edges.push({ from: gn, to: nd, goal: g.id, project: isP ? rw.p.id : null, col: true });
         y += nh + CG.gap;
-        var open = !!expanded[rw.id], show = open ? rw.list : rw.list.slice(0, cap);
-        var cards = show.map(function (t, k) { return { t: t, x: x + CG.indent * 2, y: y + k * (CG.ch + CG.gap), w: colW - CG.indent * 2 }; });
-        y += show.length * (CG.ch + CG.gap);
-        var more = rw.list.length - show.length, moreY = y;
-        if (more > 0 || open) y += CG.more + CG.gap;
-        cols.push({ node: nd, goal: g, cards: cards, more: more, expanded: open, moreY: moreY, moreX: x + CG.indent * 2, moreW: colW - CG.indent * 2, done: [], doneY: y });
+        var cards = [], doneLine = null, doneCards = [];
+        if (open) {
+          rw.list.forEach(function (t) { var cd = { t: t, g: g, x: x + CG.indent * 2, y: y, w: colW - CG.indent * 2, h: CG.ch }; cards.push(cd); edges.push({ from: nd, to: cd, goal: g.id, project: isP ? rw.p.id : null, col: true, task: true }); y += CG.ch + CG.gap; });
+          if (rw.done.length) {
+            doneLine = { x: x + CG.indent * 2, y: y, w: Math.min(170, colW - CG.indent * 2), h: CG.line, g: g, open: !!doneOpen[rw.id] }; edges.push({ from: nd, to: doneLine, goal: g.id, project: isP ? rw.p.id : null, col: true, task: true }); y += CG.line + CG.gap;
+            if (doneLine.open) rw.done.slice(0, 20).forEach(function (t) { doneCards.push({ t: t, g: g, x: x + CG.indent * 3, y: y, w: colW - CG.indent * 3, h: CG.dh }); y += CG.dh + 4; });
+          }
+          if (!rw.list.length && !rw.done.length) y += 0;
+        }
+        cols.push({ node: nd, goal: g, cards: cards, doneLine: doneLine, doneCards: doneCards, doneKey: rw.id, done: rw.done, expanded: open });
         y += CG.pgap - CG.gap;
       });
-      if (g.done.length) { var dn = { kind: "done", id: "done:" + g.id, g: g, x: x + CG.indent, y: y, w: Math.min(160, colW - CG.indent), h: 24 }; nodes.push(dn); edges.push({ from: gn, to: dn, goal: g.id, project: null, col: true }); y += CG.done; }
+      if (g.done.length) { var dn = { kind: "done", id: "done:" + g.id, g: g, x: x + CG.indent, y: y, w: Math.min(170, colW - CG.indent), h: 26 }; nodes.push(dn); edges.push({ from: gn, to: dn, goal: g.id, project: null, col: true }); y += 34; }
       rowMax = Math.max(rowMax, y - y0);
     });
     var w = perRow * colW + (perRow - 1) * CG.colGap, h = y0 + rowMax;
-    return { nodes: nodes, edges: edges, cols: cols, w: Math.max(w, 300), h: Math.max(h, 200), mode: "cols", cap: cap, colW: colW };
+    return { nodes: nodes, edges: edges, cols: cols, w: Math.max(w, 300), h: Math.max(h, 200), mode: "cols", colW: colW, fits: h <= H };
   };
 
   M.mount = function (el, o) {
@@ -115,14 +120,15 @@
       var g = n.g, col = colour(g), pos = "left:" + n.x + "px;top:" + n.y + "px;width:" + n.w + "px;height:" + n.h + "px;--g:" + col;
       if (n.kind === "goal") return '<div class="wm-node pp-glowc wm-goal" style="' + pos + '" data-node="' + esc(n.id) + '" data-goal-node="' + esc(g.id) + '" data-drop-goal="' + esc(g.id) + '"><button type="button" class="wm-nb" data-nav="1" data-open-goal="' + esc(g.id) + '" aria-label="' + esc("Goal: " + g.title + ", " + g.projects.length + " projects") + '">' + badge(g) + '<span class="wm-gt"><span class="lab">Goal</span><b>' + esc(g.title) + "</b><small>" + g.projects.length + (g.projects.length === 1 ? " project" : " projects") + (g.done.length ? " · " + g.done.length + " done" : "") + '</small></span></button><button type="button" tabindex="-1" class="wm-ico" data-picker="goal" data-id="' + esc(g.id) + '" aria-label="' + esc("Change the badge of " + g.title) + '" title="Change the badge">✎</button></div>';
       if (n.kind === "done") return '<div class="wm-node pp-glowc wm-done" style="' + pos + '" data-node="' + esc(n.id) + '"><button type="button" class="wm-nb" data-nav="1" data-done-goal="' + esc(g.id) + '" aria-expanded="' + (S.doneGoal === g.id) + '" aria-label="' + esc(g.done.length + " done projects of " + g.title + ". Open the list") + '"><span>done (' + g.done.length + ")</span></button></div>";
-      if (n.kind === "goaltasks") return '<div class="wm-node pp-glowc wm-gtasks" style="' + pos + ";height:28px" + '" data-node="' + esc(n.id) + '" data-drop-goal="' + esc(g.id) + '"><span class="lab">Under the goal, no project</span></div>';
+      if (n.kind === "goaltasks") return '<div class="wm-node pp-glowc wm-gtasks" style="' + pos + '" data-node="' + esc(n.id) + '" data-drop-goal="' + esc(g.id) + '"><button type="button" class="wm-nb" data-nav="1" data-expand="' + esc(n.id) + '" aria-expanded="' + !!n.open + '" aria-label="' + esc("Tasks under " + g.title + " with no project, " + n.count + " open. " + (n.open ? "Collapse" : "Expand")) + '"><span class="wm-chev" aria-hidden="true">' + (n.open ? "▾" : "▸") + '</span><span class="lab">Under the goal, no project · ' + n.count + " open</span></button></div>";
       var p = n.p, quiet = p.status === "waiting" || p.status === "paused";
       var dl = !quiet && p.deadline ? '<span class="wm-dl"><time>' + esc(dm(p.deadline.date)) + "</time>" + (p.deadline.kind === "project due" ? " due" : " · " + esc(p.deadline.title)) + "</span>" : '<span class="wm-dl none">' + (quiet ? ST[p.status] : "no deadline") + "</span>";
       return '<div class="wm-node pp-glowc wm-proj ' + p.status + '" style="' + pos + '" data-node="' + esc(p.id) + '" data-project-node="' + esc(p.id) + '" data-goal="' + esc(g.id) + '" data-drop-project="' + esc(p.id) + '">' +
-        '<button type="button" class="wm-nb" data-nav="1" data-open-project="' + esc(p.id) + '" aria-label="' + esc("Project: " + p.title + ", " + ST[p.status] + (p.deadline && !quiet ? ", next " + dm(p.deadline.date) : "") + ", " + p.open.length + " open tasks. Enter opens the project") + '">' +
-        '<span class="wm-pi"><svg class="wm-ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="r-' + p.status + '"/></svg>' + I.projectIcon(p, S.urls) + '</span><span class="wm-pt"><b>' + esc(p.title) + '</b><span class="wm-ps">' + ST[p.status] + " · " + p.open.length + " open</span>" + dl + "</span></button></div>";
+        '<button type="button" class="wm-nb" data-nav="1" data-expand="' + esc(p.id) + '" aria-expanded="' + !!n.open + '" aria-label="' + esc("Project: " + p.title + ", " + ST[p.status] + (p.deadline && !quiet ? ", next " + dm(p.deadline.date) : "") + ", " + p.open.length + " open tasks. Enter " + (n.open ? "collapses" : "expands") + " its tasks; O opens the project") + '">' +
+        '<span class="wm-pi"><svg class="wm-ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="r-' + p.status + '"/></svg>' + I.projectIcon(p, S.urls) + '</span><span class="wm-pt"><b>' + esc(p.title) + '</b><span class="wm-ps">' + ST[p.status] + " · " + p.open.length + " open</span>" + dl + '</span><span class="wm-chev" aria-hidden="true">' + (n.open ? "▾" : "▸") + "</span></button>" +
+        '<button type="button" class="wm-popen" data-nav="1" data-open-project="' + esc(p.id) + '" aria-label="' + esc("Open the project page: " + p.title) + '" title="Open the project page">Open</button></div>';
     }
-    function edgeD(e) { if (e.col) { var sx = e.from.x + 9, sy = e.from.y + e.from.h; return "M" + sx + " " + sy + "V" + (e.to.y + e.to.h / 2) + "H" + e.to.x; } var a = e.from, b = e.to, x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y, my = y1 + (y2 - y1) / 2; return "M" + x1 + " " + y1 + "V" + my + "H" + x2 + "V" + y2; }
+    function edgeD(e) { if (e.col) { var sx = e.from.x + (e.task ? 11 : 9), sy = e.from.y + e.from.h; return "M" + sx + " " + sy + "V" + (e.to.y + (e.to.h || 30) / 2) + "H" + e.to.x; } var a = e.from, b = e.to, x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y, my = y1 + (y2 - y1) / 2; return "M" + x1 + " " + y1 + "V" + my + "H" + x2 + "V" + y2; }
     function draw() {
       if (!S.model) return;
       S.phone = el.clientWidth < 700;
@@ -130,18 +136,19 @@
       if (S.phone) { drawOutline(); drawTray(); return; }
       /* one screen: the column layout fills the view's width and fits its height (see layoutCols) */
       var vr = view.getBoundingClientRect(), vw = Math.max(320, vr.width - 24), vh = Math.max(200, vr.height - 24);
-      L = M.layoutCols(S.model, S.expanded, vw, vh);
+      L = M.layoutCols(S.model, S.expanded, vw, vh, S.doneOpen);
       root.classList.add("cols");
-      var svg = '<svg class="wm-lines" width="' + (L.w + 200) + '" height="' + (L.h + 200) + '" aria-hidden="true">' + L.edges.map(function (e) { return '<path d="' + edgeD(e) + '" style="--g:' + colour(e.to.g) + '" data-edge-goal="' + esc(e.goal) + '"' + (e.project ? ' data-edge-project="' + esc(e.project) + '"' : "") + "/>"; }).join("") +
-        L.cols.map(function (c) { if (!c.cards.length) return ""; var x = L.mode === "cols" ? c.node.x + 9 : c.node.x + c.node.w / 2, y1 = c.node.y + (c.node.kind === "goaltasks" ? (L.mode === "cols" ? 26 : 28) : c.node.h), y2 = c.cards[c.cards.length - 1].y + (L.mode === "cols" ? 22 : 10); return '<path class="spine" d="M' + x + " " + y1 + "V" + y2 + '" style="--g:' + colour(c.goal) + '" data-edge-goal="' + esc(c.goal.id) + '"' + (c.node.p ? ' data-edge-project="' + esc(c.node.p.id) + '"' : "") + "/>"; }).join("") + "</svg>";
+      var svg = '<svg class="wm-lines" width="' + (L.w + 200) + '" height="' + (L.h + 200) + '" aria-hidden="true">' + L.edges.map(function (e) { return '<path' + (e.task ? ' class="twig"' : "") + ' d="' + edgeD(e) + '" style="--g:' + colour(e.to.g) + '" data-edge-goal="' + esc(e.goal) + '"' + (e.project ? ' data-edge-project="' + esc(e.project) + '"' : "") + "/>"; }).join("") +
+        "</svg>";
       var html = svg + L.nodes.map(nodeHTML).join("");
       L.cols.forEach(function (c) {
-        html += c.cards.map(function (cd) { return '<div class="wm-cwrap" style="left:' + cd.x + "px;top:" + cd.y + "px;width:" + (cd.w || CW) + 'px"' + (c.node.p ? ' data-in-project="' + esc(c.node.p.id) + '"' : ' data-in-goal="' + esc(c.goal.id) + '"') + ">" + cardHTML(cd.t, c.goal) + "</div>"; }).join("");
-        if (c.more > 0 || c.expanded) html += '<button type="button" class="wm-more" data-nav="1" data-expand="' + esc(c.node.id) + '" style="left:' + (c.moreX != null ? c.moreX : c.node.x) + "px;top:" + c.moreY + "px;width:" + (c.moreW || CW) + 'px">' + (c.expanded ? "Show fewer" : "+ " + c.more + " more") + "</button>";
-        if (c.done.length) {
-          var open = !!S.doneOpen[c.node.id];
-          html += '<button type="button" class="wm-doneline" data-nav="1" data-done-tasks="' + esc(c.node.id) + '" aria-expanded="' + open + '" style="left:' + c.node.x + "px;top:" + c.doneY + "px;width:" + CW + 'px">done (' + c.done.length + ")</button>";
-          if (open) html += c.done.slice(0, 12).map(function (t, k) { return '<div class="wm-cwrap faded" style="left:' + c.node.x + "px;top:" + (c.doneY + 34 + k * 46) + "px;width:" + CW + 'px">' + '<div class="wm-dcard" style="--g:' + colour(c.goal) + '"><button type="button" data-nav="1" data-open-task="' + esc(t.id) + '"><span class="wm-code">' + esc(t.code) + "</span> " + esc(t.title) + "</button></div></div>"; }).join("");
+        var inAttr = c.node.p ? ' data-in-project="' + esc(c.node.p.id) + '"' : ' data-in-goal="' + esc(c.goal.id) + '"';
+        html += c.cards.map(function (cd) { return '<div class="wm-cwrap" style="left:' + cd.x + "px;top:" + cd.y + "px;width:" + cd.w + 'px"' + inAttr + ">" + cardHTML(cd.t, c.goal) + "</div>"; }).join("");
+        if (c.expanded && !c.cards.length && !c.doneLine) html += '<p class="wm-none" style="left:' + (c.node.x + 22) + "px;top:" + (c.node.y + c.node.h + 4) + 'px">No open tasks.</p>';
+        if (c.doneLine) {
+          var dl0 = c.doneLine;
+          html += '<button type="button" class="wm-doneline" data-nav="1" data-done-tasks="' + esc(c.doneKey) + '" aria-expanded="' + dl0.open + '" aria-label="' + esc(c.done.length + " done tasks, " + (dl0.open ? "shown. Hide them" : "hidden. Show them")) + '" style="left:' + dl0.x + "px;top:" + dl0.y + "px;width:" + dl0.w + 'px">' + (dl0.open ? "▾ " : "▸ ") + "done (" + c.done.length + ")</button>";
+          html += c.doneCards.map(function (cd) { return '<div class="wm-cwrap faded" style="left:' + cd.x + "px;top:" + cd.y + "px;width:" + cd.w + 'px"' + inAttr + '><div class="wm-dcard" style="--g:' + colour(c.goal) + '"><button type="button" data-nav="1" data-open-task="' + esc(cd.t.id) + '" aria-label="' + esc("Done: " + cd.t.code + " " + cd.t.title) + '"><span class="wm-code">' + esc(cd.t.code) + "</span> " + esc(cd.t.title) + "</button></div></div>"; }).join("");
         }
       });
       if (S.doneGoal) { var gd = S.model.goals.filter(function (g) { return g.id === S.doneGoal; })[0], dn = L.nodes.filter(function (n) { return n.kind === "done" && n.g.id === S.doneGoal; })[0]; if (gd && dn) html += '<div class="wm-donelist" style="left:' + dn.x + "px;top:" + (dn.y + dn.h + 8) + 'px"><p class="lab">Done projects</p>' + gd.done.map(function (p) { return '<button type="button" data-nav="1" data-open-project="' + esc(p.id) + '">' + esc(p.title) + "</button>"; }).join("") + "</div>"; }
@@ -158,13 +165,13 @@
       var h = S.model.goals.map(function (g) {
         var col = colour(g);
         return '<details class="wo-goal" open style="--g:' + col + '"><summary>' + badge(g) + "<b>" + esc(g.title) + "</b><small>" + g.projects.length + " projects</small></summary>" +
-          g.projects.map(function (p) { return '<details class="wo-proj"><summary><span class="wm-pi sm">' + I.projectIcon(p, S.urls) + "</span><b>" + esc(p.title) + "</b><small>" + ST[p.status] + (p.deadline && p.status === "active" ? " · " + dm(p.deadline.date) : "") + " · " + p.open.length + ' open</small></summary><button type="button" class="pp-btn br sm" data-open-project="' + esc(p.id) + '">Open the project</button><div class="wo-cards">' + p.open.map(function (t) { return cardHTML(t, g); }).join("") + "</div></details>"; }).join("") +
+          g.projects.map(function (p) { return '<details class="wo-proj"><summary><span class="wm-pi sm">' + I.projectIcon(p, S.urls) + "</span><b>" + esc(p.title) + "</b><small>" + ST[p.status] + (p.deadline && p.status === "active" ? " · " + dm(p.deadline.date) : "") + " · " + p.open.length + ' open</small></summary><button type="button" class="pp-btn br sm" data-open-project="' + esc(p.id) + '">Open the project</button><div class="wo-cards">' + p.open.map(function (t) { return cardHTML(t, g); }).join("") + "</div>" + ((p.doneTasks || []).length ? '<details class="wo-done"><summary>done (' + p.doneTasks.length + ")</summary>" + p.doneTasks.map(function (t) { return '<button type="button" class="pp-btn quiet sm faded" data-open-task="' + esc(t.id) + '">' + esc(t.code + " " + t.title) + "</button>"; }).join("") + "</details>" : "") + "</details>"; }).join("") +
           (g.tasks.length ? '<details class="wo-proj"><summary><b>Under the goal</b><small>' + g.tasks.length + ' open</small></summary><div class="wo-cards">' + g.tasks.map(function (t) { return cardHTML(t, g); }).join("") + "</div></details>" : "") +
           (g.done.length ? '<details class="wo-proj"><summary><b>done (' + g.done.length + ")</b></summary>" + g.done.map(function (p) { return '<button type="button" class="pp-btn quiet sm" data-open-project="' + esc(p.id) + '">' + esc(p.title) + "</button>"; }).join("") + "</details>" : "") + "</details>";
       }).join("");
       outline.innerHTML = h; outline.hidden = false;
     }
-    var sel = function (key) { return '[data-nav][data-open-project="' + key + '"],[data-nav][data-open-goal="' + key + '"],[data-nav][data-open-task="' + key + '"],[data-nav][data-expand="' + key + '"],[data-nav][data-done-goal="' + key + '"]'; };
+    var sel = function (key) { return '[data-nav][data-open-project="' + key + '"],[data-nav][data-open-goal="' + key + '"],[data-nav][data-open-task="' + key + '"],[data-nav][data-expand="' + key + '"],[data-nav][data-done-goal="' + key + '"],[data-nav][data-done-tasks="' + key + '"]'; };
     function keyOf(b) { var d = b.dataset; return d.openProject || d.openGoal || d.openTask || d.expand || d.doneGoal || d.doneTasks || null; }
     function setRoving(b) { world.querySelectorAll('[data-nav][tabindex="0"]').forEach(function (x) { x.tabIndex = -1; }); world.querySelectorAll("[data-nav]").forEach(function (x) { if (x !== b) x.tabIndex = -1; }); if (b) b.tabIndex = 0; view.tabIndex = b ? -1 : 0; }
 
@@ -240,7 +247,7 @@
       if (d.openGoal) { if (o.onOpenGoal) o.onOpenGoal(d.openGoal); return; }
       if (d.openTask) { openPanel(d.openTask); return; }
       if (d.expand) { S.expanded[d.expand] = !S.expanded[d.expand]; S.focus = d.expand; draw(); return; }
-      if (d.doneTasks) { S.doneOpen[d.doneTasks] = !S.doneOpen[d.doneTasks]; draw(); return; }
+      if (d.doneTasks) { S.doneOpen[d.doneTasks] = !S.doneOpen[d.doneTasks]; S.focus = d.doneTasks; draw(); return; }
       if (d.doneGoal) { S.doneGoal = S.doneGoal === d.doneGoal ? null : d.doneGoal; S.focus = d.doneGoal; draw(); return; }
       if (d.picker) { S.picker = { kind: d.picker, id: d.id }; showPicker(t); return; }
       if (d.pickIcon != null && d.pickKind) { if (o.onSetIcon) Promise.resolve(o.onSetIcon(d.pickKind, d.pickId, d.pickIcon || null)).then(closePicker); return; }
@@ -283,6 +290,7 @@
     view.addEventListener("keydown", function (e) {
       var k = e.key, cur = e.target.closest ? e.target.closest("[data-nav]") : null;
       if ((k === "s" || k === "S") && cur && cur.dataset.openTask) { var stb = cur.parentNode.querySelector("[data-status-of]"); if (stb) { e.preventDefault(); stb.click(); } return; }
+      if ((k === "o" || k === "O") && cur && cur.dataset.expand && S.model.projects[cur.dataset.expand]) { e.preventDefault(); if (o.onOpenProject) o.onOpenProject(cur.dataset.expand); return; }
       if ((k === "i" || k === "I") && cur && cur.dataset.openGoal) { var ib = cur.parentNode.querySelector("[data-picker]"); if (ib) { e.preventDefault(); S.picker = { kind: "goal", id: cur.dataset.openGoal }; showPicker(ib); } return; }
 
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(k) < 0) return;

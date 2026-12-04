@@ -444,3 +444,22 @@ h1[tabindex="-1"]:focus{outline:none}
 .wm.cols .wm-tray .wm-card{height:auto;min-height:44px}
 .wm.cols .wm-tn{font-size:12.5px}
 .wk.onmap{min-height:0}   /* the tree fits one screen: no forced full height under it */
+/* V2.1: a clearer tree. Branch lines from goal to project and from project to each task; projects open in place */
+.wm.cols .wm-lines path{stroke-width:1.75;opacity:.8}
+.wm.cols .wm-lines path.twig{stroke-width:1.25;opacity:.7}
+.wm.cols .wm-proj .wm-nb{padding-right:64px}
+.wm.cols .wm-proj .wm-pt{row-gap:2px}
+.wm-chev{margin-left:auto;font:600 15px/1 var(--ui-mono);color:var(--ui-ink);flex:none}
+.wm.cols .wm-proj .wm-chev{position:absolute;right:52px;top:50%;transform:translateY(-50%)}
+.wm-popen{position:absolute;right:6px;top:50%;transform:translateY(-50%);z-index:2;font:500 12px/1 var(--ui-mono);color:var(--ui-ink);padding:6px 8px;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);background:var(--ui-paper)}
+.wm-popen:hover,.wm-popen:focus-visible{border-color:var(--ui-ink)}
+.wm-proj .wm-nb[aria-expanded="true"]{box-shadow:var(--elev-2,var(--ui-elev-2)),inset 3px 0 0 var(--g)}
+.wm.cols .wm-gtasks{padding:0;border:0;box-shadow:none}
+.wm.cols .wm-gtasks .wm-nb{border-style:dashed;gap:8px;padding:0 10px;font:500 12px/1.2 var(--ui-mono);color:var(--ui-muted);box-shadow:none;background:transparent}
+.wm.cols .wm-gtasks .lab{font-size:12px;color:var(--ui-muted)}
+.wm.cols .wm-doneline{height:26px;text-align:left}
+.wm-none{position:absolute;margin:0;font-size:12px;color:var(--ui-muted)}
+.wm.cols .wm-dcard button{padding:7px 8px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wo-done summary{font:500 12px/1.4 var(--ui-mono);color:var(--ui-muted);cursor:pointer;padding:4px 0}
+.wo-done .faded{opacity:.6;text-decoration:line-through}
+.wm.cols .wm-cwrap.faded{opacity:.72}
