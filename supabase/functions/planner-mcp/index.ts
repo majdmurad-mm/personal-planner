@@ -2898,9 +2898,57 @@ async function findPerson(ref: string): Promise<{ person?: any; error?: string }
   const exact = rows.filter((p) => String(p.name).trim().toLowerCase() === low);
   if (exact.length === 1) return { person: exact[0] };
   if (rows.length === 1) return { person: rows[0] };
+  if (!exact.length) {   // another name they go by (people.aliases, Data pass)
+    const al = await owned("people").is("archived_at", null);
+    const byAlias = ((al.data || []) as any[]).filter((p) => (p.aliases || []).some((x: string) => String(x).trim().toLowerCase() === low));
+    if (byAlias.length === 1) return { person: byAlias[0] };
+  }
   if (!rows.length) return { error: 'Nobody called "' + r + '" in People. Use list (kind people) to check the name, or create_person first.' };
   return { error: 'More than one person matches "' + r + '": ' + rows.map((p) => p.name + " (" + p.id + ")").join(", ") + ". Pass the id." };
 }
+
+/* Data pass 1.2: who a name in a day summary or a moment means. Full name or an alias (any case) first; then a unique
+   first name. More than one fits: { candidates } — the caller stores the moment as "unmatched" and People asks
+   "Who's this?". Never guessed. */
+// deno-lint-ignore no-explicit-any
+async function resolvePersonName(ref: string): Promise<{ person?: any; candidates?: any[]; none?: boolean }> {
+  const r = String(ref || "").trim(); if (!r) return { none: true };
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r)) { const one = await owned("people").eq("id", r).maybeSingle(); return one.data ? { person: one.data } : { none: true }; }
+  // deno-lint-ignore no-explicit-any
+  const all = (((await owned("people").is("archived_at", null)).data) || []) as any[], low = r.toLowerCase();
+  const norm = (x: string) => String(x || "").trim().toLowerCase();
+  const full = all.filter((p) => norm(p.name) === low || (p.aliases || []).some((a: string) => norm(a) === low));
+  if (full.length === 1) return { person: full[0] };
+  if (full.length > 1) return { candidates: full };
+  const one = low.split(/\s+/).length === 1, first = one ? all.filter((p) => norm(p.name).split(/\s+/).includes(low)) : [];   // one word: any word of a name
+  if (first.length === 1) return { person: first[0] };
+  if (first.length > 1) return { candidates: first };
+  return { none: true };
+}
+const MOMENT_TONE = ["positive", "neutral", "strained", "conflict"] as const;
+/* one moment per mention; a real contact also moves last contact (so the old contact history keeps working) */
+// deno-lint-ignore no-explicit-any
+async function addMoment(m: { person?: string; date?: string; summary: string; tone?: string; contact?: boolean; source: string; sourceId?: string | null }): Promise<any> {
+  const date = m.date || berlinToday(), tone = (MOMENT_TONE as readonly string[]).includes(String(m.tone)) ? m.tone : "neutral";
+  const who = await resolvePersonName(m.person || "");
+  // deno-lint-ignore no-explicit-any
+  const row: any = { user_id: OWNER, date, summary: String(m.summary).trim().slice(0, 300), tone, is_contact: !!m.contact, source: m.source, source_id: m.sourceId || null };
+  if (who.person) { row.person_id = who.person.id; row.status = "matched"; }
+  else { row.person_id = null; row.status = "unmatched"; row.name_said = String(m.person || "").slice(0, 120); row.candidates = (who.candidates || []).map((p) => p.id).slice(0, 8); }
+  const ins = await db.from("person_moments").insert(row).select().single();
+  if (ins.error) return { error: ins.error.message };
+  if (who.person && m.contact && (!who.person.last_contact_at || String(who.person.last_contact_at) <= date)) await db.from("people").update({ last_contact_at: date, last_contact_kind: "other" }).eq("id", who.person.id).eq("user_id", OWNER);
+  return { id: ins.data.id, person: who.person ? who.person.name : null, unmatched: !who.person, candidates: (who.candidates || []).length, tone, contact: !!m.contact };
+}
+tool("log_person_moment", {
+  description: "Note a moment with someone: what happened, in one line, and how it felt (tone: positive, neutral, strained or conflict). contact: true when the owner was actually in touch (talked, met, messaged): it also sets their last contact. It shows in the person's history on People, and recent strain or conflict marks the tie line. A name that fits more than one person (or nobody) is kept as unmatched and listed under \"Who's this?\" on People, never guessed. Only note what the owner said. Private like notes.",
+  inputSchema: z.object({
+    person: PERSON_REF, summary: z.string().min(1).max(300).describe("one line, plainly, in the owner's framing"),
+    tone: z.enum(MOMENT_TONE).optional().describe("default neutral"), contact: z.boolean().optional(), date: DAY_OPT(),
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => { const r = await addMoment({ person: a.person, date: a.date, summary: a.summary, tone: a.tone, contact: a.contact, source: whoAmI() === "voice" ? "voice" : "claude" }); return r.error ? fail(r.error) : ok({ ok: true, ...r, note: r.unmatched ? "Kept as unmatched: the owner picks who it was under \"Who's this?\" on People." : undefined }); },
+});
 
 tool("set_person_situation", {
   description:
@@ -2944,9 +2992,10 @@ tool("log_contact", {
 
 tool("set_relationship", {
   description:
-    "Change where someone stands with the user. Only the fields you pass change. circle: 1 Inner, 2 Close, 3 Good, 4 Wider, 5 Outer. quality: strong, ok, weak, strained, conflict, cut_off (cut_off takes the person off the map without archiving them). energy: nourishing, neutral or draining, meaning what the relationship does to the user's energy. rhythmDays: how often the user would like to be in touch (0 or null for no rhythm; only people with a rhythm can show as drifting). archived: true hides the person everywhere, false brings them back; nothing is ever deleted. Only set these from what the user actually said.",
+    "Change where someone stands with the user. Only the fields you pass change. closeness: 0–100, the owner's own number, which decides their band on People (inner 85+, close 65–84, good 40–64, wider 15–39, outer below 15), e.g. \"Laura is 95\". circle: 1 Inner, 2 Close, 3 Good, 4 Wider, 5 Outer; a circle given alone moves closeness to the middle of that band. quality: strong, ok, weak, strained, conflict, cut_off (cut_off takes the person off the map without archiving them). energy: nourishing, neutral or draining, meaning what the relationship does to the user's energy. rhythmDays: how often the user would like to be in touch (0 or null for no rhythm; only people with a rhythm can show as drifting). archived: true hides the person everywhere, false brings them back; nothing is ever deleted. Only set these from what the user actually said.",
   inputSchema: z.object({
     person: PERSON_REF,
+    closeness: z.number().int().min(0).max(100).optional().describe("0–100, the owner's number"),
     circle: z.number().int().min(1).max(5).optional(),
     quality: z.enum(QUALITY).optional(),
     energy: z.enum(ENERGY).optional(),
@@ -2961,7 +3010,9 @@ tool("set_relationship", {
     const f = await findPerson(args.person);
     if (!f.person) return fail(f.error!);
     const patch: Record<string, unknown> = {};
-    if (args.circle !== undefined) patch.circle = args.circle;
+    if (args.closeness !== undefined) { patch.closeness = args.closeness; patch.closeness_source = "owner"; patch.closeness_set_at = new Date().toISOString(); }
+    else if (args.circle !== undefined) { patch.closeness = PPPeopleScore.bandMid(args.circle); patch.closeness_source = "owner"; patch.closeness_set_at = new Date().toISOString(); }
+    if (args.circle !== undefined && args.closeness === undefined) patch.circle = args.circle;
     if (args.quality !== undefined) patch.quality = args.quality;
     if (args.energy !== undefined) patch.energy = args.energy;
     if (args.rhythmDays !== undefined) patch.rhythm_days = args.rhythmDays || null;
@@ -2972,7 +3023,7 @@ tool("set_relationship", {
     if (!Object.keys(patch).length) return fail("Nothing to change: pass at least one field.");
     const { data, error } = await db.from("people").update(patch).eq("id", f.person.id).eq("user_id", OWNER).select().single();
     if (error) return fail(error.message);
-    return ok({ ok: true, person: data.name, circle: data.circle, circleName: CIRCLE_NAMES[data.circle] || null, quality: data.quality, energy: data.energy, rhythmDays: data.rhythm_days, archived: !!data.archived_at, inMemory: !!data.in_memory });
+    return ok({ ok: true, person: data.name, closeness: data.closeness ?? null, band: data.closeness != null ? PPPeopleScore.closeName(PPPeopleScore.closeBand(data.closeness)) : null, circle: data.circle, circleName: CIRCLE_NAMES[data.circle] || null, quality: data.quality, energy: data.energy, rhythmDays: data.rhythm_days, archived: !!data.archived_at, inMemory: !!data.in_memory });
   },
 });
 
@@ -3104,14 +3155,17 @@ tool("get_person_context", {
     const f = await findPerson(args.person);
     if (!f.person) return fail(f.error!);
     const p = f.person, today = berlinToday();
-    const [sitR, linkR, actR, evR, noteR, resR] = await Promise.all([
+    const [sitR, linkR, actR, evR, noteR, resR, momR] = await Promise.all([
       owned("person_situations").eq("person_id", p.id).is("archived_at", null).order("noted_on", { ascending: false }).order("created_at", { ascending: false }).limit(1 + (args.history ?? 5)),
       owned("person_links").is("archived_at", null).or("person_a.eq." + p.id + ",person_b.eq." + p.id),
       owned("actions").contains("linked_people_ids", [p.id]).eq("done", false).is("archived_at", null),
       owned("events").contains("linked_people_ids", [p.id]).gte("date", today).order("date").limit(20),
       owned("journal").is("archived_at", null).ilike("text", "%" + String(p.name).replace(/[%_]/g, " ") + "%").order("date", { ascending: false }).limit(8),
       owned("person_profile_notes").eq("person_id", p.id).eq("kind", "research").is("archived_at", null).order("noted_on", { ascending: false }).limit(10),   // never kind 'opinion'
+      owned("person_moments").eq("person_id", p.id).is("archived_at", null).order("date", { ascending: false }).limit(30),
     ]);
+    // deno-lint-ignore no-explicit-any
+    const moms = (momR.error ? [] : (momR.data || [])) as any[];
     const err = sitR.error || linkR.error;
     if (err) return fail(err.message);
     const otherIds = (linkR.data || []).map((l) => (l.person_a === p.id ? l.person_b : l.person_a));
@@ -3125,6 +3179,9 @@ tool("get_person_context", {
     return ok({
       id: p.id, name: p.name, relationship: p.relationship, socialGroup: p.social_group, location: p.location, yearMet: p.year_met, notes: p.notes, job: p.job || null, about: p.about || null,
       research: resR.error ? [] : (resR.data || []).map((x) => ({ id: x.id, text: x.text, sources: x.sources, notedOn: x.noted_on, author: x.author })),
+      closeness: p.closeness ?? null, closenessFrom: p.closeness_source === "from_circle" ? "from circle" : p.closeness_source || null, band: p.closeness != null ? PPPeopleScore.closeName(PPPeopleScore.closeBand(p.closeness)) : null,
+      suggestion: PPPeopleScore.suggestCloseness(p, moms, today),
+      recentMoments: moms.slice(0, 12).map((m) => ({ id: m.id, date: m.date, summary: m.summary, tone: m.tone, contact: !!m.is_contact, source: m.source })),
       circle: p.circle, circleName: CIRCLE_NAMES[p.circle] || null, quality: p.quality, energy: p.energy,
       rhythmDays: p.rhythm_days, lastContactAt: p.last_contact_at, lastContactKind: p.last_contact_kind, daysSinceContact: days,
       birthday: p.birthday_month && p.birthday_day ? { month: p.birthday_month, day: p.birthday_day, year: p.birthday_year || null } : null,
@@ -3178,7 +3235,8 @@ async function dayRaw(from: string, to: string) {
 async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: string[]; source?: string; cards?: any[] }, fallbackSource: string) {
   const bullets = (a.summary || []).map((x) => String(x).replace(/^[\s•*-]+/, "").trim()).filter(Boolean).slice(0, 8);
   const cards = (a.cards || []).map((c) => ({ id: crypto.randomUUID(), title: String(c.title).trim().slice(0, 120), summary: String(c.summary).trim().slice(0, 900), kind: c.kind === "personal" ? "personal" : "practical",
-    pillar: c.pillar || null, project_id: c.project_id || null, source: c.source || (fallbackSource === "voice" ? "voice" : "conversation"),
+    pillar: c.pillar || null, second_pillars: (c.second_pillars || []).filter((x: string) => x && x !== c.pillar).slice(0, 3), project_id: c.project_id || (c.project_ids || [])[0] || null, project_ids: (c.project_ids || (c.project_id ? [c.project_id] : [])).slice(0, 6), goal_ids: (c.goal_ids || []).slice(0, 6),
+    people: (c.people || []).slice(0, 8).map((x: any) => ({ name: String(x.person || x.name || "").slice(0, 120), tone: (MOMENT_TONE as readonly string[]).includes(x.tone) ? x.tone : "neutral", line: x.line ? String(x.line).slice(0, 300) : null, contact: !!x.contact })), source: c.source || (fallbackSource === "voice" ? "voice" : "conversation"),
     tone: c.kind === "personal" && c.tone != null ? Math.max(-2, Math.min(2, Math.round(+c.tone))) : null, emotion: c.kind === "personal" ? c.emotion || null : null, emotion2: c.kind === "personal" ? c.emotion2 || null : null }));
   if (bullets.length && bullets.length < 3) return { error: "give 3 to 8 short bullet points" };
   if (!bullets.length && !cards.length) return { error: "give cards (title, summary, kind) or 3 to 8 short bullet points" };
@@ -3191,15 +3249,36 @@ async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: s
     const merged = (old.cards || []).slice();
     for (const c of cards) { const i = merged.findIndex((x: { title: string }) => String(x.title).toLowerCase() === c.title.toLowerCase()); if (i >= 0) merged[i] = { ...c, id: merged[i].id }; else merged.push(c); }
     const top = Array.from(new Set([...(old.topics || []), ...topics])).slice(0, 12);
-    const u = await db.from("day_summaries").update({ summary: sum.slice(0, 24), topics: top, cards: merged, updated_at: new Date().toISOString() }).eq("id", old.id).eq("user_id", OWNER);
+    const u = await db.from("day_summaries").update({ summary: sum.slice(0, 24), topics: top, cards: merged, ...summaryPillars(merged), updated_at: new Date().toISOString() }).eq("id", old.id).eq("user_id", OWNER);
     if (u.error) return { error: u.error.message };
-    return { date, bullets: bullets.length, cards: cards.length, merged: true, source: old.source };
+    const mo = await cardMoments(cards, date, old.id);
+    return { date, bullets: bullets.length, cards: cards.length, merged: true, source: old.source, ...mo };
   }
-  const row = { user_id: OWNER, date, summary: bullets.map((b) => b.slice(0, 300)), topics: topics.slice(0, 8), source, cards };
+  const row = { user_id: OWNER, date, summary: bullets.map((b) => b.slice(0, 300)), topics: topics.slice(0, 8), source, cards, ...summaryPillars(cards) };
   const r = await db.from("day_summaries").insert(row).select("id").single();
   if (r.error) return { error: r.error.message };
-  return { date, bullets: bullets.length, cards: cards.length, merged: false, source };
+  const mo = await cardMoments(cards, date, r.data.id);
+  return { date, bullets: bullets.length, cards: cards.length, merged: false, source, ...mo };
 }
+/* the summary row's own pillar link: the first card's pillar, the rest as second pillars (Data pass 1.1) */
+// deno-lint-ignore no-explicit-any
+function summaryPillars(cards: any[]) {
+  const keys = cards.map((c) => c.pillar).filter((k) => k && PILLAR_KEYS_ALL.includes(k));
+  const more = cards.flatMap((c) => [c.pillar].concat(c.second_pillars || [])).filter((k) => k && PILLAR_KEYS_ALL.includes(k) && k !== keys[0]);
+  return keys.length ? { pillar: keys[0], second_pillars: Array.from(new Set(more)) } : {};
+}
+/* every person a card names becomes a moment (matched, or unmatched with candidates: "Who's this?") */
+// deno-lint-ignore no-explicit-any
+async function cardMoments(cards: any[], date: string, summaryId: string) {
+  let matched = 0, unmatched = 0;
+  for (const c of cards) for (const p of (c.people || [])) {
+    if (!p.name) continue;
+    const r = await addMoment({ person: p.name, date, summary: p.line || c.title, tone: p.tone, contact: p.contact, source: "day_summary", sourceId: summaryId });
+    if (r && !r.error) { if (r.unmatched) unmatched++; else matched++; }
+  }
+  return matched || unmatched ? { moments: matched, unmatched } : {};
+}
+const PILLAR_KEYS_ALL = ["health", "money", "time", "work", "people", "spirit", "planner", "skills"];
 const EMOTION_ANY = z.enum(["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"]);
 tool("save_day_summary", {
   description: "Save a short summary of this conversation to a day, shown on that Day page under 'Conversations with Claude' and returned by get_day. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
@@ -3208,7 +3287,10 @@ tool("save_day_summary", {
     summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional().describe("3 to 8 short bullet points (optional when cards are given)"),
     topics: z.array(z.string().max(40)).max(8).optional(), source: z.enum(["chat", "voice"]).optional().describe("defaults to chat"),
     cards: z.array(z.object({ title: z.string().min(1).max(120), summary: z.string().min(3).max(900).describe("two to four sentences"), kind: z.enum(["practical", "personal"]).describe("practical: work, projects, prompting, admin (feeds Work and the other pillars). personal: how the owner felt, what was on their mind (feeds Spirit)"),
-      pillar: z.enum(["health", "money", "time", "work", "people", "spirit", "planner", "skills"]).optional(), project_id: z.string().optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
+      pillar: z.enum(["health", "money", "time", "work", "people", "spirit", "planner", "skills"]).optional(), second_pillars: z.array(z.enum(["health", "money", "time", "work", "people", "spirit", "planner"])).max(3).optional(),
+      project_id: z.string().optional(), project_ids: z.array(z.string()).max(6).optional(), goal_ids: z.array(z.string()).max(6).optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
+      people: z.array(z.object({ person: z.string().min(1).max(120).describe("name, alias or id; an unclear name is kept as unmatched, never guessed"), tone: z.enum(MOMENT_TONE).optional(), line: z.string().max(300).optional().describe("one line about them; defaults to the card title"), contact: z.boolean().optional().describe("true when the owner was actually in touch") })).max(8).optional()
+        .describe("people this card is about: each becomes a moment in their history on People (tone positive, neutral, strained or conflict)"),
       tone: z.number().int().min(-2).max(2).optional().describe("personal cards: how the owner seemed, -2 low … 2 very good (a guess)"), emotion: EMOTION_ANY.optional().describe("personal cards: the main emotion you read (a guess, shown dashed)"), emotion2: EMOTION_ANY.optional() })).max(16).optional()
       .describe("small topic cards for the day; merged into the day's summary (same title replaces), never overwriting it"),
   }),
@@ -6847,7 +6929,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.4.0";
+const CONNECTOR_VERSION = "2.5.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};

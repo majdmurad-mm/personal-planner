@@ -192,6 +192,51 @@
       (st.neg ? " " + st.neg + (st.neg > 1 ? " ties sound" : " tie sounds") + " strained lately." : "");
   };
 
+  /* ---------- CLOSENESS (Data pass, 4 Dec): the owner's own number decides the band ----------
+     closeness 0–100 → band: inner 85+ · close 65–84 · good 40–64 · wider 15–39 · outer below 15. It also sets the
+     position inside the band (higher = nearer the centre) and the brightness. circle (1–5) is kept and follows it.
+     Backfilled from circle (1 → 90, 2 → 75, 3 → 55, 4 → 30, 5 → 10), marked "from circle". A circle given alone moves
+     closeness to the middle of that band. quality only styles the tie line. The computed connection score above stays
+     as one input to the suggestions; it never moves anyone by itself. */
+  S.CLOSE = [null, { n: 1, key: "inner", name: "Inner", min: 85, max: 100, mid: 92 }, { n: 2, key: "close", name: "Close", min: 65, max: 84, mid: 75 },
+    { n: 3, key: "good", name: "Good", min: 40, max: 64, mid: 52 }, { n: 4, key: "wider", name: "Wider", min: 15, max: 39, mid: 27 }, { n: 5, key: "outer", name: "Outer", min: 0, max: 14, mid: 7 }];
+  S.FROM_CIRCLE = { 1: 90, 2: 75, 3: 55, 4: 30, 5: 10 };
+  S.closeBand = function (c) { return c == null ? null : c >= 85 ? 1 : c >= 65 ? 2 : c >= 40 ? 3 : c >= 15 ? 4 : 5; };
+  S.closeName = function (b) { return S.CLOSE[b] ? S.CLOSE[b].name : ""; };
+  S.bandMid = function (b) { return S.CLOSE[b] ? S.CLOSE[b].mid : null; };
+  /* where in its band a closeness sits: 0 at the band's outer edge … 1 at its inner edge */
+  S.inBand = function (c) { var b = S.closeBand(c); if (!b) return 0.5; var B = S.CLOSE[b]; return B.max === B.min ? 0.5 : (c - B.min) / (B.max - B.min); };
+  S.TONES = ["positive", "neutral", "strained", "conflict"];
+
+  /* THE SUGGESTION (one function, documented here and in DECISIONS.md "Data pass"). It only ever proposes; the owner
+     applies or dismisses it on People › Needs attention. Inputs: the person (closeness, rhythm_days, last_contact_at,
+     closeness_dismissed) and their moments (date, tone, is_contact). Rules, first match wins:
+       1. Lower by 10 when the last 30 days hold a conflict moment, or two or more strained ones.
+       2. Lower by 10 when closeness is 65+ and there has been no contact or moment for 3 × their rhythm (or 180 days
+          without a rhythm).
+       3. Raise by 10 when closeness is under 65 and the last 30 days hold four or more positive moments or contacts.
+     Never below 0 or above 100. Nothing is suggested for someone without a closeness, or when the owner dismissed
+     the same suggestion (same direction, same starting number) in the last 30 days.
+     Returns { dir: "lower" | "raise", from, to, why } or null. */
+  S.suggestCloseness = function (p, moments, today) {
+    var c = p && p.closeness; if (c == null) return null;
+    var ms = (moments || []).filter(function (m) { return m && m.date && !m.archived_at && m.status !== "dismissed" && m.status !== "unmatched"; });
+    var recent = ms.filter(function (m) { var d = days(day(m.date), today); return d >= 0 && d <= 30; });
+    var conflict = recent.filter(function (m) { return m.tone === "conflict"; }).length, strained = recent.filter(function (m) { return m.tone === "strained"; }).length;
+    var positive = recent.filter(function (m) { return m.tone === "positive" || m.is_contact; }).length;
+    var last = [day(p.last_contact_at)].concat(ms.map(function (m) { return day(m.date); })).filter(Boolean).sort().pop() || null;
+    var quiet = last ? days(last, today) : null, limit = p.rhythm_days ? 3 * p.rhythm_days : 180;
+    var out = null;
+    if (conflict >= 1 || strained >= 2) out = { dir: "lower", why: conflict ? "a conflict in the last 30 days" : strained + " strained moments in the last 30 days" };
+    else if (c >= 65 && quiet != null && quiet > limit) out = { dir: "lower", why: "no contact for " + quiet + " days" };
+    else if (c < 65 && positive >= 4) out = { dir: "raise", why: positive + " good moments or contacts in the last 30 days" };
+    if (!out) return null;
+    out.from = c; out.to = out.dir === "lower" ? Math.max(0, c - 10) : Math.min(100, c + 10);
+    if (out.to === out.from) return null;
+    var dm = p.closeness_dismissed; if (dm && dm.dir === out.dir && dm.from === c && dm.on && days(day(dm.on), today) <= 30) return null;
+    return out;
+  };
+
   g.PPPeopleScore = S;
   if (typeof module !== "undefined" && module.exports) module.exports = S;
 })(typeof globalThis !== "undefined" ? globalThis : this);
