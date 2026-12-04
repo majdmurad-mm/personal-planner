@@ -1970,3 +1970,36 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Fallback:** if a tree can't fit even with no tasks shown, the view scrolls down inside itself, never sideways and
   never the page. I chose this over shrinking text below 12 px.
 - WORK_VER is now 14.
+
+## Step 5: habit purge (permanent delete, approved for habits only)
+
+- **Checked first:** the 16 habits in the database are exactly the 16 you listed (matched by title, case-insensitive).
+- **Backups, before anything was deleted:**
+  - In the database: schema `backup_20261215` (habits, tracker_variables and tracker_entries, among others). Taken by
+    `20261215014000`.
+  - On disk, outside version control (`backups/` is in `.gitignore`):
+    - `backups/habits-backup-2026-12-04.json`: 16 habits, 16 tick lists, 771 ticks.
+    - `backups/habits-backup-2026-12-04.sql`: the same rows, as a restore script that skips anything already there.
+  - Both files were written from your signed-in browser, through a one-off receiver that listened only on 127.0.0.1
+    and stopped after the two files.
+- **Migration `20261215014300_habits_purge`** deletes only:
+  1. the ticks of the habits' own tick lists (771);
+  2. the 16 habits;
+  3. the habits' 16 tick lists (`tracker_variables`).
+  
+  I included the tick lists because each one belongs to exactly one habit and would otherwise remain as empty rows
+  with the habit's name. No other tracker variable existed.
+- **Not touched:** tasks (110), events, goals, projects, notes, people, workouts (19), Garmin and health days (50), the
+  work-hour settings.
+- **Rollback:**
+  - It restores all three from `backup_20261215`, ids kept.
+  - The backup predates the Admin rename, so the rollback maps a habit's old `planner` pillar to `admin`. The first dry
+    run caught this: it failed on the pillar foreign key.
+  - The second dry run (purge, then rollback, in a rolled-back transaction) restored 16 habits and 771 ticks.
+- **Afterwards, in the real app:**
+  - The Admin week shows no habit cards.
+  - Time › Present and Year render, and free hours still say "assumed" with the "Set your work hours" link.
+  - Health › Training still counts from Hevy workouts ("2 of 3").
+  - No console errors.
+- **The habit feature stays:** the `habit` tool lists, edits, pauses, ticks and now adds habits, so you can add them
+  back by voice.
