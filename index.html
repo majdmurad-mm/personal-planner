@@ -4016,6 +4016,7 @@
       <div class="field" id="actionParentField"><label for="actionParentSelect">parent</label><select id="actionParentSelect"></select></div>
       <div class="field-row">
         <div class="field"><label for="actionDateInput">date</label><input type="date" id="actionDateInput"></div>
+        <div class="field" id="actionDoneField" hidden><label for="actionDoneOnInput">done on</label><input type="date" id="actionDoneOnInput"></div>
         <div class="field"><label for="actionTimeInput">time (optional)</label>
           <div class="time-pick-row">
             <input type="time" id="actionTimeInput">
@@ -8283,12 +8284,55 @@
       renderAll();
     });
   }
+  /* Done on which day? (last edits, 4 Dec) A one-off task ticked after its planned date asks once:
+     [ Done on Wed 2 Dec ] [ Today ] [ Pick a date ]. The planned date is the default and Enter accepts it; Esc cancels.
+     Resolves to an ISO time (noon of the chosen day), null (no question needed: done now) or false (cancelled). */
+  function doneAtOf(day){ return new Date(day + "T12:00:00").toISOString(); }
+  function askDoneDate(planned, recurring){
+    var today = todayStr();
+    if(recurring || !planned || String(planned).slice(0, 10) >= today) return Promise.resolve(null);
+    planned = String(planned).slice(0, 10);
+    var nice = function(d){ return new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday:"short", day:"numeric", month:"short" }); };
+    return new Promise(function(resolve){
+      var dark = document.documentElement.dataset.theme === "dark", prevFocus = document.activeElement;
+      var bg = dark ? "#1F2328" : "#FBF9F4", ink = dark ? "#EEE7DB" : "#1B1B19", line = dark ? "#4A4F57" : "#B9B2A5";
+      var ov = document.createElement("div");
+      ov.setAttribute("style", "position:fixed;inset:0;z-index:10050;display:grid;place-items:center;background:rgba(0,0,0,.35)");
+      ov.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="ddTitle" style="background:' + bg + ";color:" + ink + ";border:1px solid " + line + ';border-radius:6px;padding:16px 18px;max-width:420px;width:calc(100% - 32px);font:15px/1.45 system-ui,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.3)">' +
+        '<p id="ddTitle" style="margin:0 0 10px;font-weight:600">When was it done?</p><p style="margin:0 0 12px;font-size:14px">It was planned for ' + nice(planned) + '.</p>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+          '<button type="button" data-dd="planned" style="font:600 14px system-ui;padding:8px 12px;border-radius:4px;border:1px solid ' + ink + ";background:" + ink + ";color:" + bg + '">Done on ' + nice(planned) + '</button>' +
+          '<button type="button" data-dd="today" style="font:14px system-ui;padding:8px 12px;border-radius:4px;border:1px solid ' + line + ';background:transparent;color:inherit">Today</button>' +
+          '<button type="button" data-dd="pick" style="font:14px system-ui;padding:8px 12px;border-radius:4px;border:1px solid ' + line + ';background:transparent;color:inherit">Pick a date</button>' +
+        '</div><div data-ddpick hidden style="margin-top:10px;display:flex;gap:8px;align-items:center"><label style="font-size:14px">Done on <input type="date" max="' + today + '" value="' + planned + '" style="font:14px system-ui;padding:5px"></label><button type="button" data-dd="ok" style="font:14px system-ui;padding:6px 10px;border-radius:4px;border:1px solid ' + line + ';background:transparent;color:inherit">OK</button></div>' +
+        '<p style="margin:10px 0 0;font-size:12.5px;opacity:.85">Enter keeps the planned day · Esc cancels</p></div>';
+      document.body.appendChild(ov);
+      var done = function(v){ ov.remove(); document.removeEventListener("keydown", key, true); if(prevFocus && prevFocus.focus) try{ prevFocus.focus(); }catch(e){} resolve(v); };
+      var key = function(e){
+        if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); done(false); }
+        else if(e.key === "Enter" && !(e.target && e.target.type === "date")){ var b = e.target && e.target.closest && e.target.closest("[data-dd]"); if(!b){ e.preventDefault(); done(doneAtOf(planned)); } }
+        else if(e.key === "Enter" && e.target && e.target.type === "date"){ e.preventDefault(); var v = e.target.value; if(/^\d{4}-\d{2}-\d{2}$/.test(v) && v <= today) done(doneAtOf(v)); }
+      };
+      document.addEventListener("keydown", key, true);
+      ov.addEventListener("click", function(e){
+        if(e.target === ov) return done(false);
+        var b = e.target.closest("[data-dd]"); if(!b) return;
+        var k = b.getAttribute("data-dd");
+        if(k === "planned") done(doneAtOf(planned));
+        else if(k === "today") done(new Date().toISOString());
+        else if(k === "pick"){ var p = ov.querySelector("[data-ddpick]"); p.hidden = false; p.querySelector("input").focus(); }
+        else if(k === "ok"){ var v = ov.querySelector("[data-ddpick] input").value; if(/^\d{4}-\d{2}-\d{2}$/.test(v) && v <= today) done(doneAtOf(v)); }
+      });
+      ov.querySelector('[data-dd="planned"]').focus();
+    });
+  }
   async function toggleActionDone(id){
     var a = state.actions.find(function(x){ return x.id === id; });
     if(!a) return;
-    var prev = a.done;
+    var prev = a.done, at = null;
+    if(!prev){ at = await askDoneDate(a.date, !!a.recurrence); if(at === false) return; }
     a.done = !a.done; renderAll();
-    var r = await sb.from("actions").update({ done: a.done }).eq("id", a.id);
+    var r = await sb.from("actions").update(at ? { done: a.done, done_at: at } : { done: a.done }).eq("id", a.id);
     if(r.error){ console.error(r.error); return; }
     pushUndo((prev ? "reopen" : "complete") + " action \"" + a.title + "\"", async function(){
       a.done = prev; renderAll();
@@ -17955,6 +17999,9 @@
     document.getElementById("actionModalTitle").textContent = editActionObj ? "edit_action.json" : "new_action.json";
     document.getElementById("actionTitleInput").value = editActionObj ? editActionObj.title : "";
     document.getElementById("actionDateInput").value = editActionObj ? (editActionObj.date || "") : todayStr();
+    // a done one-off task: its done date can be corrected here
+    (function(){ var f = document.getElementById("actionDoneField"), inp = document.getElementById("actionDoneOnInput"); f.hidden = true; inp.value = ""; inp.dataset.was = "";
+      if(editActionObj && editActionObj.done && !editActionObj.recurrence){ sb.from("actions").select("done_at").eq("id", editActionObj.id).single().then(function(r){ if(r.data && r.data.done_at && editingActionId === editActionObj.id){ var d = new Date(r.data.done_at), v = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); inp.value = v; inp.dataset.was = v; inp.max = todayStr(); f.hidden = false; } }); } })();
     setChip(document.getElementById("actionPrioSelect"), "p", editActionObj ? editActionObj.priority : "P1");
     var defaultPt = editActionObj ? editActionObj.parentType
       : (presetGoalId ? "goal" : (state.goals.length ? "goal" : (state.projects.length ? "project" : "none")));
@@ -18027,6 +18074,8 @@
     var isEdit = !!editingActionId;
     var res;
     if(isEdit){
+      var dOn = document.getElementById("actionDoneOnInput");
+      if(!document.getElementById("actionDoneField").hidden && dOn.value && dOn.value !== dOn.dataset.was && dOn.value <= todayStr()) payload.done_at = doneAtOf(dOn.value);
       res = await safeUpdate("actions", editingActionId, payload);
     } else {
       payload.done = false;
@@ -20910,6 +20959,7 @@
       payload[COMMAND_COLS[k]] = k === "notes" ? (patch[k] || "") : patch[k];
     });
     if(!keys.length) return;
+    if(hit.table === "actions" && patch.done === true && !hit.obj.done){ var at = await askDoneDate(hit.obj.date, !!hit.obj.recurrence); if(at === false) return; if(at) payload.done_at = at; }
     if(hit.table === "actions" && patch.kind) payload.is_milestone = patch.kind === "deadline";
     var res = await safeUpdate(hit.table, id, payload);
     if(res.error){ dbErrorToast(res.error, "Couldn't save"); return; }
@@ -22100,7 +22150,7 @@
     if(t.date !== undefined) p.date = t.date;
     if(t.time !== undefined) p.time_of_day = t.time ? t.time + ":00" : null;
     if(t.minutes !== undefined){ if(t.minutes){ p.duration_minutes = t.minutes; p.duration_source = "set"; } else if(was.data && was.data.duration_source !== "default"){ p.duration_minutes = null; p.duration_source = "default"; } }
-    if(t.status === "done"){ p.done = true; if(!(was.data && was.data.done)) p.done_at = new Date().toISOString(); }
+    if(t.status === "done"){ p.done = true; if(!(was.data && was.data.done)){ var at = await askDoneDate(was.data && was.data.date, false); if(at === false) return; p.done_at = at || new Date().toISOString(); } }
     else if(t.status === "waiting"){ p.done = false; p.status = "waiting"; }
     else if(t.status === "open"){ p.done = false; p.status = "open"; }
     var r = await sb.from("actions").update(p).eq("id", id);

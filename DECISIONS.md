@@ -2074,3 +2074,25 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **No reload needed:** the Time page already re-reads every 30 seconds and when you come back to the tab, and the
   lane colours come along with the settings.
 - **No new editing UI,** as decided. TIME_VER is now 18.
+
+## Step 3: a task ticked late keeps the day it was done
+
+- **The cause:** every writer stored `done_at` as the moment of the tick, and the week view, the Year grid and "where
+  the hours went" all place a done task by `done_at`. So a task ticked two days late moved to the day of the tick.
+- **In the app:**
+  - When a one-off task is ticked after its planned date, a small choice appears: [ Done on Wed 2 Dec ] [ Today ]
+    [ Pick a date ]. The planned day has focus, Enter accepts it, and Esc cancels the tick.
+  - It's one shared function (`askDoneDate` in index.html), used by all three tick paths: the Today view (Present),
+    the Admin week and Work (status → done), and the older lists.
+  - No question is asked for a task planned today or later, a repeating task, or a task without a date.
+  - The chosen day is stored at noon, so it stays the same calendar day in any time zone shift.
+- **Correcting later:** the task's detail form shows a "done on" date for a done one-off task. Changing it updates
+  `done_at`.
+- **Connector:**
+  - `set_done` (kind item) honours `date` for one-off tasks, and called with a date on a done task, it corrects the
+    done date.
+  - Kind action takes `doneDate` the same way.
+  - A future date is refused.
+  - Tested in `mcptest/gl2.mjs`. The chooser is tested in `_Memory/tests/ddtest.js`.
+- **Backfill:** `20261216015300_done_date_backfill` sets that one task's `done_at` to 2 Dec (rollback from
+  `backup_20261216`). In the real Admin week it now sits on Wednesday 2 Dec.

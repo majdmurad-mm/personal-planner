@@ -2488,8 +2488,9 @@ tool("complete_action", {
     id: z.string(),
     done: z.boolean().optional().describe("defaults to true"),
     occurrenceDate: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("for a repeating action: which date to tick off (defaults to today, Berlin)"),
+    doneDate: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("for a one-off action: the day it was really done (default today); also corrects the done date of a done action"),
   }),
-  handler: async (args: { id: string; done?: boolean; occurrenceDate?: string }) => {
+  handler: async (args: { id: string; done?: boolean; occurrenceDate?: string; doneDate?: string }) => {
     const cur = await db.from("actions").select("recurrence,recurrence_done").eq("id", args.id).eq("user_id", OWNER).maybeSingle();
     if (cur.data && cur.data.recurrence) {
       // A repeating action is ticked off per date; the series itself stays open.
@@ -2499,7 +2500,8 @@ tool("complete_action", {
       if (up.error) return fail(up.error.message);
       return ok({ ok: true, repeating: true, date: d, done: args.done !== false });
     }
-    const isDone = args.done === undefined ? true : args.done, at = isDone ? new Date().toISOString() : null;
+    if (args.doneDate && args.doneDate > berlinToday()) return fail("the done date can't be in the future");
+    const isDone = args.done === undefined ? true : args.done, at = isDone ? (args.doneDate ? doneAtDay(args.doneDate) : new Date().toISOString()) : null;
     const { error } = await safeWrite((p) => db.from("actions").update(p).eq("id", args.id).eq("user_id", OWNER), { done: isDone, done_at: at });   // done_at: when it was ticked (cleared when unticked)
     if (error) return fail(error.message);
     return ok({ ok: true, done: isDone, done_at: at });
@@ -5059,6 +5061,8 @@ tool("search_items", {
 });
 
 // ---- status ----
+/* noon of a Berlin day as an instant: the same calendar day in summer and winter */
+const doneAtDay = (day: string) => new Date(day + "T11:00:00Z").toISOString();
 async function itemComplete(id: string, done: boolean, date?: string) {
   const f = await itemFind(id); if (!f) return fail("no item with that id");
   if (f.table === "events" || ccKind(f.row, f.table) === "block") return fail("events and time blocks have no done state");
@@ -5069,12 +5073,15 @@ async function itemComplete(id: string, done: boolean, date?: string) {
     const up = await db.from("actions").update({ recurrence_done: list }).eq("id", id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
     return ok({ ok: true, date: d, item: await itemOutFull("actions", id) });
   }
-  const at = done ? new Date().toISOString() : null;   // when it was ticked; the database keeps this even when a writer forgets (trigger time_actions_done_at)
+  // a one-off task: date is the day it was really done (last edits, 4 Dec: it was ignored, so a late tick moved the task
+  // to today). Without a date it is now. Called again with a date on a done task, it corrects the done date.
+  if (date && done && date > berlinToday()) return fail("the done date can't be in the future");
+  const at = done ? (date ? doneAtDay(date) : new Date().toISOString()) : null;
   const up = await safeWrite((p) => db.from("actions").update(p).eq("id", id).eq("user_id", OWNER), { done, done_at: at }); if (up.error) return fail(up.error.message);
-  return ok({ ok: true, done_at: at, item: await itemOutFull("actions", id) });
+  return ok({ ok: true, done_at: at, done_on: at ? (date || berlinToday()) : null, item: await itemOutFull("actions", id) });
 }
 tool("complete_item", {
-  description: "Tick a task or deadline off. For a repeating one, pass the date of the occurrence (default today, Berlin); the series stays.",
+  description: "Tick a task or deadline off. date: for a one-off task, the day it was really done (default today; ticked late, pass the planned day so it stays there); on a task that is already done it corrects the done date. For a repeating one, the date of the occurrence (default today, Berlin); the series stays.",
   inputSchema: z.object({ id: ITEM_ID, date: z.string().regex(CC_DAY).optional() }),
   handler: (a: { id: string; date?: string }) => itemComplete(a.id, true, a.date),
 });
@@ -7032,7 +7039,7 @@ merged("archive", "Hide something; nothing is ever deleted. kinds: action, goal,
 merged("restore", "Bring back something archived. kinds: item, record.", ["kind"], [
   { when: { kind: "item" }, tool: "restore_item" }, { when: { kind: "record" }, tool: "restore_record" },
 ]);
-merged("set_done", "Tick something off, or done:false to untick. kinds: action (occurrenceDate for one date of a repeating one), item (a task or deadline; date for a repeating one).", ["kind"], [
+merged("set_done", "Tick something off, or done:false to untick. kinds: action (occurrenceDate for one date of a repeating one; doneDate for the day a one-off was really done), item (a task or deadline; date = the day it was done for a one-off, or the occurrence of a repeating one; on a done task it corrects the done date).", ["kind"], [
   { when: { kind: "action" }, tool: "complete_action" },
   { when: { kind: "item", done: false }, tool: "uncomplete_item" },
   { when: { kind: "item" }, tool: "complete_item", consume: ["done"] },
