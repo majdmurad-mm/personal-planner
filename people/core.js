@@ -59,8 +59,9 @@
         /* the live constellation */
         /* Data pass: closeness (the owner's 0–100) decides the band, the place in it and the brightness; the computed
            score keeps its own band (sband) only as history and as an input to the suggestions */
-        close: r.closeness != null ? +r.closeness : null, closeFrom: r.closenessSource || null, unplaced: r.closeness == null, dismissed: r.closenessDismissed || null, aliases: r.aliases || [],
-        band: r.closeness != null ? SC.closeBand(+r.closeness) : 4, sband: st.band || 4, moments: [], strain: null,
+        close: r.closeness != null ? +r.closeness : null, closeFrom: r.closenessSource || null, unplaced: r.closeness == null && r.closenessSource !== "calculated" && !r.bandPin, dismissed: r.closenessDismissed || null, aliases: r.aliases || [],
+        /* V2.1: the owner's score wins over the calculated one; a band pin wins over both (SC.effective) */
+        band: SC.effective({ closeness: r.closeness, closeness_source: r.closenessSource, band_pin: r.bandPin }, sc).band || 4, sband: st.band || 4, moments: [], strain: null,
         score: sc.score, parts: sc.parts, sc: sc, bandSince: st.since, pinned: !!r.bandPin, pin: r.bandPin || null,
         moved: st.moved, saved: { band: r.band || null, bandSince: r.bandSince || null, score: r.connectionScore, scoreOn: r.scoreOn || null },
         hist: hh, arrow: SC.arrow(hh, today), photoPath: r.photoPath || null, photo: (raw.photos || {})[r.id] || null,

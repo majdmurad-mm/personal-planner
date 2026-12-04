@@ -272,3 +272,9 @@ svg.dimq .nd:not(.miss) .nm.hov{display:block}
 .lg-ml{display:inline-block;width:18px;height:0;border-top:2px dotted var(--tone-strain);vertical-align:middle;margin-right:6px}
 .lg-ml.c{border-top:2.5px dashed var(--tone-conflict)}
 .nd.kin:not(.hv):not(:focus-visible):not(:hover) .nm.hov{display:none}   /* names on hover or focus only: linked people stay quiet until pointed at */
+/* V2.1: the score in use, big, with the calculated one underneath */
+.cl-now{margin:0;display:flex;align-items:baseline;gap:8px}
+.cl-now b{font:600 30px/1 var(--ui-mono);color:var(--ui-ink)}
+.cl-now span{font-size:14px;color:var(--ui-muted)}
+.cl-calc{display:grid;gap:4px;margin-top:4px}
+.cl-calc .conn{margin-top:0}

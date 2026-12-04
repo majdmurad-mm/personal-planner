@@ -295,13 +295,19 @@
   function opts(key, title, items, cur) { return S.open !== key ? "" : '<div class="opts"><div class="pp-label">' + title + "</div>" + items.map(function (i) { return '<button class="pp-chip" data-set="' + key + ":" + i[0] + '" aria-pressed="' + (String(cur) === String(i[0])) + '">' + (i[2] || "") + esc(i[1]) + "</button>"; }).join("") + "</div>"; }
   function bar(label, v, note) { return '<li><span>' + esc(label) + '</span><span class="cbar" role="img" aria-label="' + esc(label) + " " + v + ' of 100"><i style="width:' + v + '%"></i></span><span class="cv">' + v + "</span><small>" + esc(note) + "</small></li>"; }
   /* Data pass: the owner's closeness number decides the band; the computed score is shown below it, folded */
+  /* V2.1: the score in use, big: the owner's own number ("95 · set by you") wins over the calculated one, which stays
+     visible underneath with its three parts. [ Clear ] hands the person back to the calculated score. */
   function closeHtml(p) {
-    var from = p.closeFrom === "from_circle" ? "from your old circle" : p.closeFrom === "owner" ? "set by you" : p.closeFrom === "claude" ? "set via Claude" : "";
-    return '<div class="closeb"><div class="pp-label">Closeness</div><form class="cl-row" data-closeform="1"><input class="field num" id="closeIn" type="number" min="0" max="100" step="1" inputmode="numeric" value="' + (p.close == null ? "" : p.close) + '" aria-label="Closeness for ' + esc(p.name) + ', 0 to 100" placeholder="—"><span class="cl-of">/ 100</span><button type="button" class="pp-btn br sm" id="closeSave">Save</button>' +
-      '<span class="cl-band">' + (p.close == null ? "not placed yet" : esc(BANDS[p.band]) + " band") + (from ? " · " + from : "") + "</span></form>" +
+    var calcd = p.close == null && p.closeFrom === "calculated";
+    var from = p.closeFrom === "from_circle" ? "from your old circle" : p.closeFrom === "owner" ? "set by you" : p.closeFrom === "claude" ? "set via Claude" : calcd ? "calculated" : "";
+    var big = p.close != null ? p.close : calcd ? p.score : null;
+    return '<div class="closeb"><div class="pp-label">Score</div><p class="cl-now">' + (big == null ? '<b>—</b><span>not placed yet</span>' : "<b>" + big + "</b><span>· " + esc(from || "set") + "</span>") + "</p>" +
+      '<form class="cl-row" data-closeform="1"><input class="field num" id="closeIn" type="number" min="0" max="100" step="1" inputmode="numeric" value="' + (p.close == null ? "" : p.close) + '" aria-label="Your score for ' + esc(p.name) + ', 0 to 100" placeholder="—"><span class="cl-of">/ 100</span><button type="button" class="pp-btn br sm" id="closeSave">Save</button>' +
+      (p.close != null ? '<button type="button" class="pp-btn br sm" id="closeClear">Clear</button>' : "") +
+      '<span class="cl-band">' + (p.unplaced ? "not placed yet" : esc(BANDS[p.band]) + " band") + (p.pinned ? " · pinned by you" : "") + "</span></form>" +
       (p.suggest ? '<p class="cl-sugg">' + (p.suggest.dir === "lower" ? "Lower from " : "Raise from ") + p.suggest.from + " to " + p.suggest.to + "? " + esc(p.suggest.why.charAt(0).toUpperCase() + p.suggest.why.slice(1)) + '. <button class="pp-btn br primary sm" data-sapply="' + p.id + '">Apply</button><button class="pp-btn br sm" data-sdismiss="' + p.id + '">Dismiss</button></p>' : "") +
-      '<p class="hint">Inner 85+, Close 65–84, Good 40–64, Wider 15–39, Outer under 15. Only you change it; or tell Claude \u201c' + esc(p.first) + ' is 80\u201d.</p>' +
-      '<details class="cl-more"><summary>How the planner reads it (computed ' + p.score + ")</summary>" + connHtml(p) + "</details></div>";
+      '<p class="hint">Inner 85+, Close 65–84, Good 40–64, Wider 15–39, Outer under 15. Your number wins over the calculated one' + (p.pinned ? ", and the pin wins over both" : "") + '; or tell Claude \u201c' + esc(p.first) + ' is 80\u201d. Clear lets the calculated score decide.</p>' +
+      '<div class="cl-calc"><div class="pp-label">Calculated ' + p.score + " / 100</div>" + connHtml(p) + "</div></div>";
   }
   function momentsHtml(p) {
     if (!p.moments.length) return "";
@@ -490,8 +496,8 @@
   /* ---------- closeness and moments (Data pass) ---------- */
   function setClose(id, n, src) {
     var p = person(id); if (!p) return;
-    patch(id, { closeness: n, closenessSource: src || "owner", closenessSetAt: new Date().toISOString(), circle: n == null ? p.circle : (n >= 85 ? 1 : n >= 65 ? 2 : n >= 40 ? 3 : n >= 15 ? 4 : 5) });
-    say(p.first + (n == null ? " is not placed now." : " is " + n + ", in the " + BANDS[n >= 85 ? 1 : n >= 65 ? 2 : n >= 40 ? 3 : n >= 15 ? 4 : 5] + " band."));
+    patch(id, { closeness: n, closenessSource: n == null ? "calculated" : src || "owner", closenessSetAt: new Date().toISOString(), circle: n == null ? p.circle : (n >= 85 ? 1 : n >= 65 ? 2 : n >= 40 ? 3 : n >= 15 ? 4 : 5) });
+    say(p.first + (n == null ? ": your score is cleared; the calculated score (" + p.score + ") decides now." : " is " + n + ", set by you."));
   }
   function saveClose(id) {
     var el = $("#closeIn"), v = el ? el.value.trim() : ""; if (v === "") return setClose(id, null);
@@ -579,6 +585,7 @@
     if (d("data-unlink")) return hideRow("person_links", S.sample ? S.raw.links : S.links, d("data-unlink"), "remove a link from " + p.name);
     if (d("data-phide")) return hideRow("person_profile_notes", S.sample ? S.raw.profile : S.profile, d("data-phide"), "hide a note about " + p.name);
     if (b.id === "closeSave") return saveClose(id);
+    if (b.id === "closeClear") return setClose(id, null, "calculated");
     if (b.id === "aboutSave") { S.open = null; return patch(id, { job: $("#pJob").value.trim() || null, about: $("#pAbout").value.trim() || null }); }
     if (b.id === "opSave") { var ot = $("#opText").value.trim(); if (!ot) return; S.open = null; return addProfile(id, "opinion", ot); }
     if (b.id === "resSave") { var rt = $("#resText").value.trim(), ru = $("#resUrl").value.trim(); if (!rt) return; if (ru && !/^https?:\/\/\S+$/i.test(ru)) return say("The source link should start with https://"); S.open = null; return addProfile(id, "research", rt, ru); }
