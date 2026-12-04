@@ -32,6 +32,13 @@
     var n = -Math.log(1 - i * B / P) / Math.log(1 + i); return { months: Math.ceil(n), interest: r2(Math.max(0, n * P - B)) };
   };
 
+  /* V2.1: how a shared account's share reads: "assumed 50 %", "yours: 60 %" or "yours: 1.234 € (fixed)" */
+  F.shareText = function (a, money) {
+    if (!a || !a.shared) return "";
+    if (a.shareAssumed) return "assumed " + Math.round(a.share * 100) + " %";
+    if (a.shareMode === "amount") return "yours: " + (money ? money(a.shareAmount) : a.shareAmount + " €") + " (fixed" + (a.balance != null && a.shareAmount > a.balance ? ", capped at the balance" : "") + ")";
+    return "yours: " + Math.round(a.share * 100) + " %";
+  };
   /* everything the page and get_finance show: accounts with their latest reading, banks, net worth, cash, loans */
   F.model = function (raw, today) {
     raw = raw || {}; today = day(today);
@@ -45,12 +52,17 @@
       var det = Object.assign({}, a.details || {}, (last && last.details) || {}), lt = LT[a.id];
       if (lt) { if (num(lt.rate_pct) != null) det.rate = +lt.rate_pct; if (num(lt.monthly_payment) != null) det.monthlyPayment = +lt.monthly_payment; if (num(lt.original_amount) != null) det.original = +lt.original_amount; if (lt.end_date) det.endDate = day(lt.end_date); if (lt.start_date) det.startDate = day(lt.start_date); if (lt.lender) det.lender = lt.lender; }
       var debt = F.isDebt(a, det), share = num(a.my_share) == null ? 1 : +a.my_share;
+      // V2.1: a shared account's share is a percentage or a fixed amount (capped at the balance); never set = assumed
+      var isShared = share < 1 || a.type === "shared", mode = a.share_mode === "amount" || a.share_mode === "percent" ? a.share_mode : null, amt = num(a.my_share_amount);
+      if (mode === "amount" && (amt == null || debt)) mode = null;
       // a debt is what is owed, whichever sign the bank or an import used
       var owed = function (v) { v = num(v); return v == null ? null : debt ? Math.abs(v) : v; };
       var bal = last ? owed(last.balance) : null, sign = debt ? -1 : 1, age = last ? diff(day(last.as_of), today) : null;
-      var o = { id: a.id, bank: a.bank || "other", key: a.key, name: a.name, type: a.type, typeName: F.TYPES[a.type] || a.type, last4: a.iban_last4 || null, currency: a.currency || "EUR", share: share, shared: share < 1 || a.type === "shared",
+      var mineOf = function (v) { return v == null ? null : mode === "amount" ? r2(Math.max(0, Math.min(amt, v))) : r2(sign * v * share); };
+      if (mode === "amount" && bal != null) share = bal > 0 ? Math.min(1, mineOf(bal) / bal) : 0;
+      var o = { id: a.id, bank: a.bank || "other", key: a.key, name: a.name, type: a.type, typeName: F.TYPES[a.type] || a.type, last4: a.iban_last4 || null, currency: a.currency || "EUR", share: share, shared: isShared, shareMode: isShared ? mode : null, shareAmount: mode === "amount" ? amt : null, shareAssumed: isShared && !mode, shareSetAt: a.share_set_at || null,
         debt: debt, balance: bal, asOf: last ? day(last.as_of) : null, ageDays: age, stale: age == null || age > F.STALE_DAYS, never: !last, details: det,
-        mine: bal == null ? null : r2(sign * bal * share), prevMine: prev && num(prev.balance) != null ? r2(sign * owed(prev.balance) * share) : null, prevAsOf: prev ? day(prev.as_of) : null,
+        mine: mineOf(bal), prevMine: prev && num(prev.balance) != null ? mineOf(owed(prev.balance)) : null, prevAsOf: prev ? day(prev.as_of) : null,
         history: hist.map(function (h) { return { d: day(h.as_of), v: owed(h.balance) }; }).filter(function (h) { return h.v != null; }) };
       if (debt && a.type !== "credit_card") {
         var p = F.payoff(bal, det.rate, det.monthlyPayment), orig = num(det.original) != null ? +det.original : (o.history.length > 1 ? Math.max.apply(null, o.history.map(function (h) { return h.v; })) : null);
@@ -76,7 +88,8 @@
       today: today, accounts: accounts, banks: banks,
       netWorth: sumMine(accounts), assets: assets.length ? r2(assets.reduce(function (s, a) { return s + a.mine; }, 0)) : null, debts: debts.length ? r2(-debts.reduce(function (s, a) { return s + a.mine; }, 0)) : null,
       change: comparable.length ? r2(comparable.reduce(function (s, a) { return s + a.mine - a.prevMine; }, 0)) : null, changeSince: comparable.length ? prevEnd : null,
-      cash: own.length ? r2(own.reduce(function (s, a) { return s + a.balance; }, 0)) : null, cashFloor: floor,
+      cash: (function () { var sh = accounts.filter(function (a) { return a.shared && !a.debt && (a.type === "shared" || a.type === "checking" || a.type === "savings") && a.mine != null; }), l = own.concat(sh); return l.length ? r2(own.reduce(function (s, a) { return s + a.balance; }, 0) + sh.reduce(function (s, a) { return s + a.mine; }, 0)) : null; })(), cashFloor: floor,
+      cashShared: accounts.filter(function (a) { return a.shared && !a.debt && a.mine != null; }).map(function (a) { return { name: a.name, mine: a.mine, assumed: a.shareAssumed }; }),
       loans: loans, loanDebt: debtHave.length ? r2(debtHave.reduce(function (s, a) { return s + a.balance * a.share; }, 0)) : null,
       // net worth is complete only when every account has a reading from the last F.STALE_DAYS days
       incomplete: accounts.some(function (a) { return a.stale; }), missing: accounts.filter(function (a) { return a.stale; }).map(function (a) { return (a.bank && a.bank !== "other" ? F.bankName(a.bank) + " " : "") + a.name; }),
@@ -253,7 +266,7 @@
   /* a short form for Claude: names and amounts, no ids, no account numbers */
   F.brief = function (M) {
     return { netWorth: M.netWorth, changeSinceLastMonth: M.change, cash: M.cash, cashFloor: M.cashFloor, loanDebt: M.loanDebt,
-      banks: M.banks.map(function (b) { return { bank: b.name, total: b.total, accounts: b.accounts.map(function (a) { var o = { name: a.name, type: a.typeName, balance: a.balance, asOf: a.asOf, daysOld: a.ageDays }; if (a.shared) { o.myShare = a.share; o.mine = a.mine; } if (a.debt) o.debt = true; if (a.type === "investment") { o.gainEur = num(a.details.gainEur); o.gainPct = num(a.details.gainPct); o.sparplan = num(a.details.sparplan); } if (a.stale) o.needsRefresh = true; return o; }) }; }),
+      banks: M.banks.map(function (b) { return { bank: b.name, total: b.total, accounts: b.accounts.map(function (a) { var o = { name: a.name, type: a.typeName, balance: a.balance, asOf: a.asOf, daysOld: a.ageDays }; if (a.shared) { o.myShare = a.share; o.mine = a.mine; o.share = F.shareText(a); o.shareMode = a.shareMode || "assumed"; if (a.shareMode === "amount") o.shareAmount = a.shareAmount; } if (a.debt) o.debt = true; if (a.type === "investment") { o.gainEur = num(a.details.gainEur); o.gainPct = num(a.details.gainPct); o.sparplan = num(a.details.sparplan); } if (a.stale) o.needsRefresh = true; return o; }) }; }),
       loans: M.loans.map(function (a) { return { name: a.name, balance: a.balance, ratePct: a.loan.rate, monthlyPayment: a.loan.payment, monthsLeft: a.loan.monthsLeft, futureInterest: a.loan.futureInterest, paidOffPct: a.loan.progress == null ? null : Math.round(a.loan.progress * 100) }; }),
       needsRefresh: M.needsRefresh.map(function (a) { return F.bankName(a.bank) + ": " + a.name + (a.never ? " (never read)" : " (" + a.ageDays + " days old)"); }) };
   };

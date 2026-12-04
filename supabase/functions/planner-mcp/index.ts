@@ -982,6 +982,9 @@ tool("get_finance", {
         const b = latest[a.id], l = loans[a.id];
         return {
           id: a.id, key: a.key, bank: PPFin.bankName(a.bank), name: a.name, type: a.type, currency: a.currency || "EUR", myShare: Number(a.my_share),
+          // V2.1: how the share was set (assumed until the owner confirms it; a fixed amount is capped at the balance)
+          share: a.type === "shared" || Number(a.my_share) < 1 ? (a.share_mode === "amount" && a.my_share_amount != null ? "yours: " + Number(a.my_share_amount) + " € (fixed" + (b && Number(b.balance) < Number(a.my_share_amount) ? ", capped at the balance" : "") + ")" : a.share_mode === "percent" ? "yours: " + Math.round(Number(a.my_share) * 100) + " %" : "assumed " + Math.round(Number(a.my_share) * 100) + " %") : undefined,
+          mine: (a.type === "shared" || Number(a.my_share) < 1) && b ? (a.share_mode === "amount" && a.my_share_amount != null ? Math.max(0, Math.min(Number(a.my_share_amount), Number(b.balance))) : Math.round(Number(b.balance) * Number(a.my_share) * 100) / 100) : undefined,
           balance: b ? Number(b.balance) : null, asOf: b ? b.as_of : null, archived: !!a.archived_at,
           loan: l ? { lender: l.lender, ratePct: l.rate_pct, monthlyPayment: l.monthly_payment, endDate: l.end_date, originalAmount: l.original_amount } : undefined,
         };
@@ -1359,10 +1362,30 @@ tool("categorise", {
   },
 });
 tool("update_balance", {
-  description: "Set one account's balance for a date, for a number the owner tells you (or one read from a bank page outside a full read). account is its key, name, other name or id. For loans and credit cards give what is owed. It is kept as a dated reading and logged as a manual import.",
-  inputSchema: z.object({ account: z.string().min(1).max(120), amount: z.number(), date: z.string().regex(FIN_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)") }),
+  description: "Set one account's balance for a date, for a number the owner tells you (or one read from a bank page outside a full read). account is its key, name, other name or id. For loans and credit cards give what is owed. It is kept as a dated reading and logged as a manual import. share (shared accounts only, e.g. the DKB joint account): the owner's part, as { percent: 60 } or as a fixed amount { amount: 2200 } (\"my part is 2,200 €\"; it is capped at the balance and stays a fixed amount until changed); share: null goes back to the assumed 50 %. amount and share can be given together or alone. Net worth, cash and the cash-floor check follow the share at once.",
+  inputSchema: z.object({ account: z.string().min(1).max(120), amount: z.number().optional().describe("the balance; leave out to change only the share"), date: z.string().regex(FIN_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)"),
+    share: z.object({ percent: z.number().min(0).max(100).optional(), amount: z.number().min(0).optional() }).nullable().optional().describe("shared account only: { percent } or { amount } in euros; null = back to the assumed 50 %") }),
   // deno-lint-ignore no-explicit-any
-  handler: async (a: any) => ALL_DEFS.push_finance.handler({ kind: "balance", account: a.account, amount: a.amount, date: a.date }),
+  handler: async (a: any) => {
+    if (a.amount === undefined && a.share === undefined) return fail("give amount (the balance), share, or both");
+    // deno-lint-ignore no-explicit-any
+    let bal: any = null;
+    if (a.amount !== undefined) { const r = await ALL_DEFS.push_finance.handler({ kind: "balance", account: a.account, amount: a.amount, date: a.date }); if (a.share === undefined) return r; bal = r; }
+    const acc = await owned("fin_accounts").is("archived_at", null); if (acc.error) return fail(acc.error.message + FIN2_HINT);
+    const row = finFind(acc.data || [], undefined, a.account); if (!row) return fail("no account matches '" + a.account + "'");
+    if (!(row.type === "shared" || (row.my_share != null && +row.my_share < 1))) return fail(row.name + " is not a shared account; a share only applies to a shared one");
+    if (a.share && a.share.percent === undefined && a.share.amount === undefined) return fail("share needs percent or amount (or null for the assumed 50 %)");
+    if (a.share && a.share.percent !== undefined && a.share.amount !== undefined) return fail("give the share as a percent or as an amount, not both");
+    const last = await db.from("fin_balances").select("balance,as_of").eq("user_id", OWNER).eq("account_id", row.id).order("as_of", { ascending: false }).limit(1);
+    const b = last.data && last.data[0] ? Number(last.data[0].balance) : null, now = new Date().toISOString();
+    const patch: Record<string, unknown> = !a.share ? { share_mode: null, my_share: 0.5, my_share_amount: null, share_set_at: null }
+      : a.share.percent !== undefined ? { share_mode: "percent", my_share: Math.round(a.share.percent * 100) / 10000, my_share_amount: null, share_set_at: now }
+      : { share_mode: "amount", my_share_amount: Math.round(a.share.amount * 100) / 100, my_share: b != null && b > 0 ? Math.min(1, Math.round(Math.min(a.share.amount, b) / b * 10000) / 10000) : row.my_share, share_set_at: now };
+    const up = await db.from("fin_accounts").update({ ...patch, updated_at: now }).eq("id", row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
+    const raw = await finRaw(1), M = PPFin.model(raw, berlinToday()), m = M.accounts.find((x: { id: string }) => x.id === row.id);
+    return ok({ ok: true, account: row.name, share: m ? PPFin.shareText(m) : null, mine: m ? m.mine : null, wholeBalance: m ? m.balance : null, capped: !!(m && m.shareMode === "amount" && m.balance != null && m.shareAmount > m.balance),
+      netWorth: M.netWorth, cash: M.cash, cashFloor: M.cashFloor, cashAboveFloor: M.cash == null ? null : Math.round((M.cash - M.cashFloor) * 100) / 100, balanceSaved: bal ? true : undefined });
+  },
 });
 
 // ---- Finance snapshots (the Finance page) ------------------------------------
@@ -2998,6 +3021,7 @@ tool("set_relationship", {
   inputSchema: z.object({
     person: PERSON_REF,
     closeness: z.number().int().min(0).max(100).optional().describe("0–100, the owner's number"),
+    score: z.number().int().min(0).max(100).nullable().optional().describe("V2.1: the owner's override of the connection score, 0–100 (\"Laura is 95\"); it wins over the calculated score and the band follows it unless a band pin says otherwise. null clears it, so the calculated score decides again. The same number as closeness."),
     circle: z.number().int().min(1).max(5).optional(),
     quality: z.enum(QUALITY).optional(),
     energy: z.enum(ENERGY).optional(),
@@ -3012,7 +3036,8 @@ tool("set_relationship", {
     const f = await findPerson(args.person);
     if (!f.person) return fail(f.error!);
     const patch: Record<string, unknown> = {};
-    if (args.closeness !== undefined) { patch.closeness = args.closeness; patch.closeness_source = "owner"; patch.closeness_set_at = new Date().toISOString(); }
+    if (args.score !== undefined && args.closeness === undefined) { if (args.score === null) { patch.closeness = null; patch.closeness_source = "calculated"; patch.closeness_set_at = new Date().toISOString(); } else { patch.closeness = args.score; patch.closeness_source = "owner"; patch.closeness_set_at = new Date().toISOString(); } }
+    else if (args.closeness !== undefined) { patch.closeness = args.closeness; patch.closeness_source = "owner"; patch.closeness_set_at = new Date().toISOString(); }
     else if (args.circle !== undefined) { patch.closeness = PPPeopleScore.bandMid(args.circle); patch.closeness_source = "owner"; patch.closeness_set_at = new Date().toISOString(); }
     if (args.circle !== undefined && args.closeness === undefined) patch.circle = args.circle;
     if (args.quality !== undefined) patch.quality = args.quality;
@@ -3025,7 +3050,8 @@ tool("set_relationship", {
     if (!Object.keys(patch).length) return fail("Nothing to change: pass at least one field.");
     const { data, error } = await db.from("people").update(patch).eq("id", f.person.id).eq("user_id", OWNER).select().single();
     if (error) return fail(error.message);
-    return ok({ ok: true, person: data.name, closeness: data.closeness ?? null, band: data.closeness != null ? PPPeopleScore.closeName(PPPeopleScore.closeBand(data.closeness)) : null, circle: data.circle, circleName: CIRCLE_NAMES[data.circle] || null, quality: data.quality, energy: data.energy, rhythmDays: data.rhythm_days, archived: !!data.archived_at, inMemory: !!data.in_memory });
+    return ok({ ok: true, person: data.name, closeness: data.closeness ?? null, score: data.closeness ?? null, scoreSetByYou: data.closeness != null && !!PPPeopleScore.MANUAL_SOURCES[data.closeness_source], pinnedBand: data.band_pin ? PPPeopleScore.closeName(data.band_pin) : null,
+      band: data.band_pin ? PPPeopleScore.closeName(data.band_pin) : data.closeness != null ? PPPeopleScore.closeName(PPPeopleScore.closeBand(data.closeness)) : data.closeness_source === "calculated" ? "set by the calculated score" : null, circle: data.circle, circleName: CIRCLE_NAMES[data.circle] || null, quality: data.quality, energy: data.energy, rhythmDays: data.rhythm_days, archived: !!data.archived_at, inMemory: !!data.in_memory });
   },
 });
 
@@ -6675,13 +6701,13 @@ async function peopleRaw() {
   return { today, people: pe.data || [], notes: jo.error ? [] : (jo.data || []), sits: si.error ? [] : (si.data || []) };
 }
 tool("explain_connection", {
-  description: "Why someone sits where they do on the People constellation, in one sentence, plus the numbers: their band (inner, close, good, wider), whether the owner pinned it, the connection score (0-100) and its three parts (tie, tone from mentions in notes and situation notes, contact). Never quotes notes.",
+  description: "Why someone sits where they do on the People constellation, in one sentence, plus the numbers: their band (inner, close, good, wider, outer), whether the owner pinned it, the score in use (0-100), the owner's own score if set (score_set_by_you, it wins), the calculated score and its three parts (tie, tone from mentions in notes and situation notes, contact). Never quotes notes.",
   inputSchema: z.object({ person: PERSON_REF }),
   handler: async (a: { person: string }) => {
     const f = await findPerson(a.person); if (!f.person) return fail(f.error!);
     const raw = await peopleRaw(), all = PPPeopleScore.all(raw.people, raw.notes, raw.sits, raw.today), r = all[f.person.id] || PPPeopleScore.compute(f.person, [], raw.today);
-    const p = f.person, band = p.band_pin || p.band || r.band;
-    return ok({ person: p.name, sentence: PPPeopleScore.explain(p, r), band: BAND_KEYS[band - 1], pinned: !!p.band_pin, score: r.score, score_alone_says: BAND_KEYS[r.band - 1],
+    const p = f.person, e = PPPeopleScore.effective(p, r), band = e.band || p.band_pin || p.band || r.band, BN = ["", "inner", "close", "good", "wider", "outer"];
+    return ok({ person: p.name, sentence: PPPeopleScore.explain(p, r), band: BN[band] || BAND_KEYS[band - 1], pinned: !!p.band_pin, score: e.score, score_set_by_you: e.manual ? e.score : null, score_source: e.source, calculated_score: r.score, score_alone_says: BAND_KEYS[r.band - 1],
       parts: { tie: r.parts.tie, tone: r.parts.tone, contact: r.parts.contact }, tie_type: r.tieType, tone: r.toneWord, mentions_90_days: { positive: r.pos, neutral: r.neu, strained: r.neg },
       days_since_contact_or_mention: r.daysSince, in_band_since: p.band_since || null });
   },

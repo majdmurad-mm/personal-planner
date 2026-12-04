@@ -2148,3 +2148,74 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   the row's own `display:flex` overrode `hidden`. Now the date field only appears after [ Pick a date ].
   `ddtest.js` checks this. Service worker BUILD `2026-12-04-v2-live-2`. The fix went live as its own commit after
   `v2-live`, tagged `v2-live-fix1`. `v2-live` wasn't moved, because pushed tags stay put.
+
+# Decisions: Planner V2.1, small fixes on the live version (4 Dec 2026)
+
+## Step 1: setup
+
+- **Branch and tag:** branch `v2.1` from the live `master` (`ba3820c`), with the live state tagged `live-before-v2.1`.
+- **Backup first:** `20261217016000_v21_backup` copies `fin_accounts` and `people` into `backup_20261217`. The full
+  row export from earlier today is still in `backups/production-backup-2026-12-04.json`, and the earlier backup
+  schemas are kept.
+
+## Step 2: my share of the shared account
+
+- **Model** (`_shared/fin.js`, shared by the page and the connector). A shared account's share has one of three
+  states:
+  - **Never confirmed:** the planner uses `my_share` (0.5) and says "assumed 50 %".
+  - **Percentage:** set by the owner, shown as "yours: 60 %".
+  - **Fixed amount:** "yours: … € (fixed)". It is capped at the balance (never more than the whole account, never
+    below 0) and stays a fixed amount when the balance changes, until it's changed.
+- **Stored** (`20261217016100_fin_account_share`) as `share_mode` (null, percent or amount), `my_share_amount` and
+  `share_set_at`.
+  - `my_share` also keeps the fraction in effect, so the spending maths on the shared account and the older readers
+    agree.
+  - The net worth view counts a fixed amount as `least(amount, balance)`.
+- **Cash now includes my part of the shared account** (it used to leave the shared account out). The cash-floor
+  check therefore uses the confirmed share. Considered: keeping the shared account out of cash. The brief asks for
+  cash to follow the share, so it counts.
+- **On the page:** Money › Accounts › the shared account opens a small "Your share of this account" form:
+  - [Percentage | Fixed amount], a value, [Save share], and [Back to assumed 50 %];
+  - it is undoable, like every other Money save;
+  - the row says "assumed 50 %", "yours: 60 %" or "yours: fixed amount". The amount itself only shows as the row's
+    number, so "Hide €" still hides it.
+  - The old "share %" field in Money › Settings was removed, so the share is set in one place. "Shared with" stays
+    in Settings.
+- **Connector:** `update_balance` takes `share` ({ percent } or { amount }, or null for back to assumed). Either
+  `amount` or `share` can be given, or both.
+  - It answers with the share text, my part, net worth, cash and the cash-floor check.
+  - A share on an account that isn't shared is refused.
+  - `get_finance` (summary and accounts) says how the share was set.
+  - I chose an option on `update_balance` over a new `set_account_share` tool, so there's one tool fewer for Claude
+    to choose between.
+- **Set:** the shared account now counts the fixed amount you named. Its balance is above that amount, so it isn't
+  capped.
+
+## Step 3: the People score, set by you
+
+- **What already existed:** since the data pass, the owner's own number (`closeness`, 0–100) decides the band, and
+  "X is 80" set it. "Laura is 95" was refused only because six people have "Laura" in their name.
+- **So the override is that same number,** not a second one:
+  - `set_relationship` takes `score` (0–100, or null to clear) as the brief's name for it, and `closeness` keeps
+    working.
+  - Considered: a separate `score_override` column. That would give two numbers meaning the same thing, so I didn't
+    add it.
+- **Rule** (`PPPeopleScore.effective`, shared):
+  - Your number (set by you, by voice or via Claude) wins over the calculated score.
+  - A band pin wins over both: the People page now honours a pin when it places someone.
+  - A number carried over from the old circle is a starting value and is shown as "from your old circle".
+- **Clear:** stores no number with source `calculated` (`20261217016200_people_score_calculated` allows that value).
+  The calculated score then places the person.
+  - The 33 people who never had a number keep source null and stay "not placed yet", as before. Considered: placing
+    everyone without a number by the calculated score. That would move 33 people on the map at once, which the brief
+    didn't ask for.
+- **Profile:** "Score" shows the number in use, big ("95 · set by you"), with [Save] and [Clear]. Underneath,
+  "Calculated n / 100" now shows with its tie, tone and contact bars. They used to be folded away.
+- **`explain_connection`:**
+  - `score` is the score in use;
+  - `score_set_by_you` is your number or null;
+  - `calculated_score` and the three parts as before;
+  - the sentence says "your score 95 (calculated n)".
+- **Set:** that person's score is 95, set by you, still pinned to Inner. Matched by full name: exactly one row.
+- **Tested** in `mcptest/v21.mjs` with made-up people: score, clear, both reported, `pin_band`, the old `closeness`,
+  and an ambiguous first name still refused.

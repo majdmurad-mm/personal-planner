@@ -167,7 +167,8 @@
     bits.push("tone " + r.toneWord + (r.mentions90 ? " from " + r.mentions90 + " mention" + (r.mentions90 > 1 ? "s" : "") + " in 90 days" : " (no recent mentions)"));
     bits.push(r.daysSince == null ? "no contact on record" : r.daysSince === 0 ? "in touch today" : "last in touch or mentioned " + r.daysSince + " day" + (r.daysSince > 1 ? "s" : "") + " ago");
     bits.push(/not set/.test(r.tieType) ? "no tie type set" : "a " + r.tieType + " tie");
-    var head = (p.band_pin || p.bandPin) ? "Pinned to " + S.bandName(b) + " by you (the score alone says " + S.bandName(r.band) + ", " + r.score + ")" : "In " + S.bandName(b) + " with a score of " + r.score;
+    var e = S.effective ? S.effective(p, r) : null, own = e && e.manual ? "your score " + e.score + " (calculated " + r.score + ")" : "a score of " + r.score;
+    var head = (p.band_pin || p.bandPin) ? "Pinned to " + S.bandName(b) + " by you (" + (e && e.manual ? own : "the score alone says " + S.bandName(r.band) + ", " + r.score) + ")" : "In " + S.bandName(b) + " with " + own;
     return head + ": " + bits.join(", ") + ".";
   };
 
@@ -207,6 +208,17 @@
   /* where in its band a closeness sits: 0 at the band's outer edge … 1 at its inner edge */
   S.inBand = function (c) { var b = S.closeBand(c); if (!b) return 0.5; var B = S.CLOSE[b]; return B.max === B.min ? 0.5 : (c - B.min) / (B.max - B.min); };
   S.TONES = ["positive", "neutral", "strained", "conflict"];
+  /* V2.1: the score the planner uses. The owner's own number (closeness set by you, by voice or via Claude) wins over the
+     calculated score; a number carried over from the old circle is a starting value, not a choice; with no number at
+     all the calculated score decides. The band follows that score unless a band pin says otherwise.
+     p: people row (closeness, closeness_source | closenessSource, band_pin | bandPin); r: S.compute(...) */
+  S.MANUAL_SOURCES = { owner: 1, claude: 1, voice: 1 };
+  S.effective = function (p, r) {
+    var c = p.closeness != null ? +p.closeness : null, src = p.closeness_source || p.closenessSource || null, pin = p.band_pin || p.bandPin || null;
+    var manual = c != null && !!S.MANUAL_SOURCES[src], score = c != null ? c : r ? r.score : null;
+    var band = pin || (c != null ? S.closeBand(c) : src === "calculated" && r ? S.closeBand(r.score) : null);   // never set at all: not placed yet, as before
+    return { score: score, manual: manual, source: c == null ? "calculated" : manual ? "set_by_you" : src || "set", calculated: r ? r.score : null, band: band, pinned: !!pin };
+  };
 
   /* THE SUGGESTION (one function, documented here and in DECISIONS.md "Data pass"). It only ever proposes; the owner
      applies or dismisses it on People › Needs attention. Inputs: the person (closeness, rhythm_days, last_contact_at,

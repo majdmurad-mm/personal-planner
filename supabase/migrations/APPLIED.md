@@ -184,3 +184,12 @@ Last edits before going live. Dry runs with the rollback in a rolled-back transa
 | 20261216015100_milestone_lanes | 2026-12-04 | same session (8 milestones to Spirit: 2 low, 1 high, 5 on the baseline) |
 | 20261216015200_timeline_importance_colours | 2026-12-04 | same session (importance backfilled: 6 big, 9 medium milestones; chapters medium; lane colours empty) |
 | 20261216015300_done_date_backfill | 2026-12-04 | same session (one task done_at → 2026-12-02 noon Berlin) |
+
+Planner V2.1. Dry runs with the rollback in a rolled-back transaction first.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261217016000_v21_backup | 2026-12-04 | Supabase SQL editor (backup_20261217: fin_accounts 10 rows, people 141 rows) |
+| 20261217016100_fin_account_share | 2026-12-04 | same session (share_mode, my_share_amount, share_set_at; net worth view counts a fixed amount as least(amount, balance)) |
+| 20261217016200_people_score_calculated | 2026-12-04 | same session (closeness_source may be 'calculated' after Clear) |
+| (data, owner-approved in the brief) | 2026-12-04 | the shared account's share set to the owner's fixed amount; one person's score set to the owner's number (still pinned). Values not recorded here (public repo) |

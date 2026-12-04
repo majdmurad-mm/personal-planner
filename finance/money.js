@@ -297,17 +297,26 @@
       var open = S.open === a.id, sub = (a.type === "shared" ? shareLabel(a) : a.typeName + (a.shared ? " · " + shareLabel(a) : "")) + (a.last4 ? " · …" + a.last4 : "");
       var val = a.shared ? A(a.mine) : (a.debt && a.balance != null ? '<span class="mv">−</span>' : "") + A(a.balance);
       return '<li class="acc' + (open ? " open" : "") + (a.stale ? " stale" : "") + '"><button class="row" type="button" data-acc="' + esc(a.id) + '" aria-expanded="' + open + '"><span class="ic">' + (ICON[a.type] || ICON.checking) + '</span><span class="nm"><b>' + esc(a.name) + "</b><small>" + esc(sub) + "</small></span>" +
-        '<span class="bal' + (a.debt ? " debt" : "") + '"><b>' + (a.never ? '<span class="nv">—</span>' : val) + "</b><small>" + (a.shared && !a.never ? "my share · " : "") + (a.asOf ? esc(dm(a.asOf)) + " · " + esc(ago(a.ageDays)) : "never read") + (a.stale && !a.never ? " · needs a read" : "") + "</small></span></button>" + (open ? accDetail(a) : "") + "</li>";
+        '<span class="bal' + (a.debt ? " debt" : "") + '"><b>' + (a.never ? '<span class="nv">—</span>' : val) + "</b><small>" + (a.shared && !a.never ? esc(a.shareMode === "amount" ? "yours: fixed amount" : F.shareText(a)) + " · " : "") + (a.asOf ? esc(dm(a.asOf)) + " · " + esc(ago(a.ageDays)) : "never read") + (a.stale && !a.never ? " · needs a read" : "") + "</small></span></button>" + (open ? accDetail(a) : "") + "</li>";
     }
     function accDetail(a) {
       var d = a.details || {}, rows = [];
-      if (a.shared) rows.push(["Whole account", A(a.balance)], ["My share", Math.round(a.share * 100) + " % · " + A(a.mine)]);
+      if (a.shared) rows.push(["Whole account", A(a.balance)], ["My share", esc(a.shareAssumed ? "assumed " + Math.round(a.share * 100) + " %, never confirmed" : a.shareMode === "amount" ? "yours: a fixed amount" + (a.balance != null && a.shareAmount > a.balance ? " (capped at the balance)" : "") : "yours: " + Math.round(a.share * 100) + " %") + " · " + A(a.mine)]);
       if (a.loan) rows.push(["Rate", a.loan.rate == null ? "—" : a.loan.rate.toLocaleString("de-DE") + " %"], ["Monthly payment", A(a.loan.payment)], ["Paid off by", a.loan.payoffDate ? dmy(a.loan.payoffDate) : "—"]);
       if (a.type === "investment") rows.push(["Gain", num(d.gainEur) == null ? "—" : AS(+d.gainEur) + (num(d.gainPct) != null ? " · " + d.gainPct + " %" : "")], ["Sparplan", num(d.sparplan) == null ? "—" : A(d.sparplan) + " a month"]);
       var tx = (S.raw.transactions || []).filter(function (t) { return t.account_id === a.id && !t.archived_at; }).sort(function (x, y) { return x.date < y.date ? 1 : -1; }), list = catNames();
-      return '<div class="det">' + (rows.length ? '<dl class="kv">' + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" : "") +
+      return '<div class="det">' + (rows.length ? '<dl class="kv">' + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" : "") + (a.shared && !a.debt ? shareForm(a) : "") +
         '<p class="lab">' + (a.debt ? "Owed over time" : "Balance over time") + '</p><div class="chartbox" data-chart="acc" data-id="' + esc(a.id) + '"></div>' +
         '<p class="lab">Transactions' + (tx.length ? " · " + tx.length : "") + "</p>" + (tx.length ? '<ul class="tx">' + tx.slice(0, 60).map(function (t) { return txRow(t, list); }).join("") + "</ul>" + (tx.length > 60 ? '<p class="quiet">The latest 60 of ' + tx.length + ".</p>" : "") : '<p class="none">No transactions read for this account yet.</p>') + "</div>";
+    }
+    /* V2.1: set my share of a shared account, as a percentage or a fixed amount (capped at the balance) */
+    function shareForm(a) {
+      var m = a.shareMode === "amount" ? "amount" : "percent", v = m === "amount" ? (S.hide ? "" : a.shareAmount) : Math.round(a.share * 100);
+      return '<form class="mx-share" data-form="share" data-id="' + esc(a.id) + '"><fieldset><legend>Your share of this account</legend>' +
+        '<label><input type="radio" name="mode" value="percent"' + (m === "percent" ? " checked" : "") + '> Percentage</label><label><input type="radio" name="mode" value="amount"' + (m === "amount" ? " checked" : "") + '> Fixed amount (€)</label></fieldset>' +
+        '<label class="v">Value<input class="pp-input" type="number" name="val" min="0" step="0.01" inputmode="decimal" value="' + esc(v == null ? "" : v) + '"' + (S.hide && m === "amount" ? ' placeholder="hidden"' : "") + ' aria-describedby="sh-' + esc(a.id) + '"></label>' +
+        '<button class="pp-btn br primary sm" type="submit">Save share</button>' + (a.shareAssumed ? "" : '<button class="pp-btn br sm" type="button" data-share-reset="' + esc(a.id) + '">Back to assumed 50 %</button>') +
+        '<small id="sh-' + esc(a.id) + '">A percentage of the whole balance, or a fixed amount that stays yours until you change it; it never counts more than the balance. Or tell Claude “my part of the shared account is …”.</small></form>';
     }
     function txRow(t, list, showAcc) {
       var internal = t.internal || t.kind === "internal", a = showAcc ? (S.raw.accounts || []).filter(function (x) { return x.id === t.account_id; })[0] : null, v = +t.amount;
@@ -328,7 +337,7 @@
       }).join("") + "</div>";
       var shared = M.accounts.filter(function (a) { return a.shared; });
       h += '<details class="pp-frame mx-set"><summary>Settings</summary><form data-form="settings" class="sg"><label>Cash floor (€)<input class="pp-input" type="number" min="0" step="100" name="floor" value="' + esc(S.hide ? "" : M.cashFloor) + '"' + (S.hide ? ' placeholder="hidden"' : "") + "></label>" +
-        shared.map(function (a) { return '<label>My share of ' + esc(a.name) + ' (%)<input class="pp-input" type="number" min="0" max="100" step="5" data-share="' + esc(a.id) + '" value="' + Math.round(a.share * 100) + '"></label><label>' + esc(a.name) + ' is shared with<input class="pp-input" maxlength="40" data-with="' + esc(a.id) + '" value="' + esc((a.details && a.details.sharedWith) || "") + '" placeholder="a first name"></label>'; }).join("") +
+        shared.map(function (a) { return '<label>' + esc(a.name) + ' is shared with<input class="pp-input" maxlength="40" data-with="' + esc(a.id) + '" value="' + esc((a.details && a.details.sharedWith) || "") + '" placeholder="a first name"></label>'; }).join("") +
         '<div class="end"><button class="pp-btn br primary" type="submit">Save settings</button></div></form></details>';
       return h;
     }
@@ -495,9 +504,10 @@
       else if (d.month) { S.month = d.month; S.cat = null; draw(); }
       else if (d.catc) { S.cat = S.cat === d.catc ? null : d.catc; draw(); }
       else if (d.mine) run(o.onFullyMine ? o.onFullyMine({ ids: [d.mine], value: d.val === "1" }) : null, "Saved.");
+      else if (d.shareReset) run(o.onShare ? o.onShare({ id: d.shareReset, mode: null }) : null, "Back to the assumed 50 %.");
       else if (d.mineAll) run(o.onFullyMine ? o.onFullyMine({ ids: d.mineAll.split(","), value: true }) : null, "Marked as fully mine.");
     }
-    mx.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-go],[data-hide],[data-acc],[data-month],[data-catc],[data-action-id],[data-mine],[data-mine-all],[data-arch],[data-restore]"); if (t) pick(t, e.detail === 0); });
+    mx.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-go],[data-hide],[data-acc],[data-month],[data-catc],[data-action-id],[data-mine],[data-mine-all],[data-arch],[data-restore],[data-share-reset]"); if (t) pick(t, e.detail === 0); });
     mx.addEventListener("keydown", function (e) { var t = e.target; if ((e.key === "Enter" || e.key === " ") && t.dataset && (t.dataset.month || t.dataset.catc) && /^(rect|circle)$/i.test(t.tagName)) { e.preventDefault(); pick(t, true); } });
     mx.addEventListener("change", function (e) {
       var el = e.target, d = el.dataset || {};
@@ -511,10 +521,17 @@
     mx.addEventListener("submit", function (e) {
       e.preventDefault(); var f = e.target, k = f.dataset.form;
       if (k === "action") { var v = f.querySelector("input").value.trim(); if (!v) return; run(o.onAddAction ? o.onAddAction({ title: v.slice(0, 200) }) : null, "Action added."); }
+      if (k === "share") {
+        var md = (f.querySelector('[name="mode"]:checked') || {}).value || "percent", raw0 = f.querySelector('[name="val"]').value, val = num(raw0);
+        if (md === "amount" && raw0 === "" && S.hide) { S.msg = "Show amounts (hide €) to change a fixed amount."; S.msgBad = true; draw(); return; }
+        if (val == null || val < 0 || (md === "percent" && val > 100)) { S.msg = md === "percent" ? "The share needs to be a percentage from 0 to 100." : "The amount needs to be a number of 0 or more."; S.msgBad = true; draw(); return; }
+        run(o.onShare ? o.onShare({ id: f.dataset.id, mode: md, value: val }) : null, "Share saved.");
+        return;
+      }
       if (k === "settings") {
         var raw = f.querySelector('[name="floor"]').value, fl = raw === "" && S.hide ? F.model(S.raw, S.today).cashFloor : num(raw);
         if (fl == null || fl < 0) { S.msg = "The cash floor needs to be a number of 0 or more."; S.msgBad = true; draw(); return; }
-        var shares = [].map.call(f.querySelectorAll("[data-share]"), function (i) { return { id: i.dataset.share, share: Math.max(0, Math.min(100, num(i.value) == null ? 50 : +i.value)) / 100, sharedWith: (f.querySelector('[data-with="' + i.dataset.share + '"]') || {}).value || "" }; });
+        var shares = [].map.call(f.querySelectorAll("[data-with]"), function (i) { return { id: i.dataset.with, sharedWith: i.value || "" }; });
         run(o.onSettings ? o.onSettings({ cashFloor: fl, shares: shares }) : null, "Settings saved.");
       }
     });

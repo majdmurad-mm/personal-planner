@@ -20388,7 +20388,7 @@
   }
   /* People page (constellation and list). Same pattern as Health: loaded on first open, in order, and
      versioned against the service worker's cache-first rule: bump PEOPLE_VER with each release of people/*. */
-  var PEOPLE_VER = "15", peopleLoading = null, peopleNotesMemo = null;
+  var PEOPLE_VER = "16", peopleLoading = null, peopleNotesMemo = null;
   // The 3D graph is parked: it only shows after localStorage.setItem("pp_people_3d", "1").
   function people3dEnabled(){ try{ return localStorage.getItem("pp_people_3d") === "1"; } catch(e){ return false; } }
   function peopleLoadScripts(){
@@ -20586,7 +20586,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "16", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "17", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -20676,8 +20676,23 @@
     for(var i = 0; i < (p.shares || []).length; i++){
       var sh = p.shares[i], row = ((finAcc.state && finAcc.state.accounts) || []).filter(function(a){ return a.id === sh.id; })[0] || {};
       var det = Object.assign({}, row.details || {}); if(sh.sharedWith !== undefined){ var nm = String(sh.sharedWith || "").trim().slice(0, 40); if(nm) det.sharedWith = nm; else delete det.sharedWith; }
-      var w = await sb.from("fin_accounts").update({ my_share:sh.share, details:det, updated_at:new Date().toISOString() }).eq("id", sh.id); if(w.error) throw w.error;
+      var w = await sb.from("fin_accounts").update({ details:det, updated_at:new Date().toISOString() }).eq("id", sh.id); if(w.error) throw w.error;   // V2.1: the share itself is set on the account (finMoneyShare)
     }
+    finAcc.state = await finAccFetch(); return finAcc.state;
+  }
+  /* V2.1: my share of a shared account: mode "percent" (value 0–100), "amount" (euros, capped at the balance by the
+     model) or null (back to the assumed 50 %). my_share keeps the effective fraction so older readers agree. Undoable. */
+  async function finMoneyShare(p){
+    var row = ((finAcc.state && finAcc.state.accounts) || []).filter(function(a){ return a.id === p.id; })[0]; if(!row) throw new Error("account not found");
+    var before = { share_mode:row.share_mode || null, my_share:row.my_share, my_share_amount:row.my_share_amount == null ? null : row.my_share_amount, share_set_at:row.share_set_at || null };
+    var bal = ((finAcc.state && finAcc.state.balances) || []).filter(function(b){ return b.account_id === p.id; }).sort(function(x, y){ return x.as_of < y.as_of ? 1 : -1; })[0];
+    var now = new Date().toISOString(), patch;
+    if(p.mode === "percent") patch = { share_mode:"percent", my_share:Math.max(0, Math.min(100, +p.value)) / 100, my_share_amount:null, share_set_at:now };
+    else if(p.mode === "amount"){ var b = bal ? +bal.balance : null; patch = { share_mode:"amount", my_share_amount:Math.round(+p.value * 100) / 100, my_share:b > 0 ? Math.min(1, Math.round(Math.min(+p.value, b) / b * 10000) / 10000) : row.my_share, share_set_at:now }; }
+    else patch = { share_mode:null, my_share:0.5, my_share_amount:null, share_set_at:null };
+    patch.updated_at = now;
+    var u = await sb.from("fin_accounts").update(patch).eq("id", p.id); if(u.error) throw u.error;
+    pushUndo("change your share of " + row.name, async function(){ await sb.from("fin_accounts").update(before).eq("id", p.id); finAcc.state = await finAccFetch(); if(finAcc.handle && finAcc.state) finAcc.handle.update({ data:finAcc.state }); });
     finAcc.state = await finAccFetch(); return finAcc.state;
   }
   /* Money V2: the action list, "fully mine" categories and category groups. Each is a small undoable save. */
@@ -20735,7 +20750,7 @@
       var data = { data:finAcc.state, snapshot:(financeSnaps || [])[0] || null, theme:currentTheme(), today:todayStr() };
       if(finAcc.handle) finAcc.handle.update(data);
       else finAcc.handle = window.PPMoney.mount(document.getElementById("finAccHost"), Object.assign(data, { css:"finance/money.css?v=" + FINANCE_VER, uiBase:"shared/ui/", ver:FINANCE_VER, onHistory:function(){ finAccShow("history"); },
-        onCategory:finAccCategory, onSettings:finAccSettings, onAction:finMoneyAction, onArchiveAction:finMoneyArchiveAction, onAddAction:finMoneyAddAction, onFullyMine:finMoneyFullyMine, onCategoryGroup:finMoneyCatGroup }));
+        onCategory:finAccCategory, onSettings:finAccSettings, onAction:finMoneyAction, onArchiveAction:finMoneyArchiveAction, onAddAction:finMoneyAddAction, onFullyMine:finMoneyFullyMine, onCategoryGroup:finMoneyCatGroup, onShare:finMoneyShare }));
       finAccShow(finAcc.mode);
       if(financeHandle && financeTheme !== currentTheme()){ financeTheme = currentTheme(); financeHandle.setTheme(financeTheme); }
     }).catch(function(err){ console.warn(err); });

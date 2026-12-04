@@ -293,3 +293,11 @@ svg :focus-visible{box-shadow:none;outline:2px solid var(--ui-accent);outline-of
 }
 .ppui[data-theme=dark] .bk:not(.other){box-shadow:0 0 0 1px rgba(255,255,255,.28),0 1px 2px rgba(0,0,0,.4)}
 .mx-door.pp-door-num:hover .pp-door-f.sm,.mx-door.pp-door-num:focus-visible .pp-door-f.sm{color:var(--ui-fill-ink);background:transparent}
+/* V2.1: my share of a shared account */
+.mx-share{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin:12px 0 4px;padding:12px;border:1px solid var(--ui-line);border-radius:var(--ui-r,6px);background:var(--ui-card)}
+.mx-share fieldset{display:flex;flex-wrap:wrap;gap:6px 14px;border:0;margin:0;padding:0}
+.mx-share legend{font:500 12px/1.3 var(--ui-mono);letter-spacing:var(--ui-track);text-transform:uppercase;color:var(--ui-muted);margin-bottom:6px;padding:0}
+.mx-share fieldset label{font-size:14px;display:flex;gap:6px;align-items:center}
+.mx-share .v{display:flex;flex-direction:column;gap:4px;font:500 12px/1.3 var(--ui-mono);color:var(--ui-muted)}
+.mx-share .v input{width:9em;font-size:15px}
+.mx-share small{flex-basis:100%;font-size:13px;color:var(--ui-muted)}
