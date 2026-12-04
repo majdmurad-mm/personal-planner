@@ -3196,6 +3196,7 @@
     <section id="skillsSection" style="display:none;"></section>
     <section id="planSection" style="display:none;"></section>
     <section id="numbersSection" style="display:none;"></section>
+    <section id="ledgerSection" style="display:none;"></section>
     <section id="settingsSection" style="display:none;"></section>
 
     <!-- ===== AGENT MEMORY: the memory of the Agent PgM bots =====
@@ -4568,7 +4569,7 @@
     if(activeSection === "comm") renderComm();
     if(activeSection === "day" && dayHandle) dayHandle.update({ theme:next });
     if(activeSection === "time") renderTime();
-    if(["character", "spirit", "skills", "numbers", "settings", "work", "plan"].indexOf(activeSection) >= 0) renderActiveSectionContent();
+    if(["character", "spirit", "skills", "numbers", "ledger", "settings", "work", "plan"].indexOf(activeSection) >= 0) renderActiveSectionContent();
   });
 
   // Sidebar hide/show. The data-sidebar-collapsed attribute (if saved) is already applied pre-paint
@@ -5521,6 +5522,7 @@
   if(/^health\//.test(bootHash)) bootHash = "health";
   // Money pages too (#/money/accounts …): the Money page reads the rest of the address itself
   if(/^money\//.test(bootHash)) bootHash = "finance";
+  if(/^numbers\/money/.test(bootHash)){ ledgerTab = /balances/.test(bootHash) ? "balances" : "tx"; bootHash = "ledger"; }
   window.addEventListener("hashchange", function(){ var w = dayParseHash(location.hash); if(!w || !currentUser) return; dayWant = w; if(activeSection !== "day"){ showSection("day"); } else renderDay(); });
   // Open one date's Day page from anywhere in the planner.
   // back (from Time's Year grid): { tab, zoom, year, layer, label }. The Day page then shows [← Back], and the browser's
@@ -5566,7 +5568,7 @@
     });
   }
 
-  var ALL_SECTION_IDS = ["planSection","focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection","workSection"].filter(function(id){ return id !== "inboxSection"; });
+  var ALL_SECTION_IDS = ["planSection","focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","ledgerSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection","workSection"].filter(function(id){ return id !== "inboxSection"; });
   // Sidebar dropdown groups — a parent nav item with no page of its own, bundling a set of section
   // names under one submenu. See showSection() (active/auto-open) and the sideNav click handler
   // (data-toggle-submenu, open/close).
@@ -5577,7 +5579,7 @@
   var LEGACY_ROUTES = { home:"character", focus:"character", today:"command", timeline:"time", future:"time", planner:"plan", admin:"plan", skills:"plan", tracker:"health", inbox:"command", journal:"self",
     things:"command", money:"finance", projects:"work", "my-words":"self", mywords:"self", notes:"self", "others-words":"comm", otherswords:"comm", communication:"comm", "from-claude":"memory", fromclaude:"memory" };
   // A page that sits under another one in the sidebar: the parent shows as open and marked.
-  var NAV_PARENT = { day:"time", location:"command", memory:"self" };
+  var NAV_PARENT = { day:"time", location:"command", memory:"self", ledger:"numbers" };
   function showSection(name){
     if(LEGACY_ROUTES[name]){
       var was = name; name = LEGACY_ROUTES[name];
@@ -5595,6 +5597,7 @@
     if(name !== "work" && /^#\/?(work|project\/)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "health" && /^#\/?health(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "finance" && /^#\/?money(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if(name !== "ledger" && /^#\/?numbers\/money/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     var navParent = NAV_PARENT[name] || name, navChild = !!NAV_PARENT[name];
     document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); if(!l.classList.contains("sub")) l.classList.toggle("has-active", navChild && l.dataset.section === navParent); });
     document.querySelectorAll(".nv-subs").forEach(function(g){ g.classList.toggle("open", g.dataset.for === navParent); });
@@ -20358,6 +20361,7 @@
     skills: [renderSkills],
     plan: [renderPlan],
     numbers: [renderNumbers],
+    ledger: [renderLedger],
     settings: [renderSettings],
     timeline: [renderTimeline],
     journal: [renderJournal],
@@ -20586,7 +20590,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "17", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "18", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -21855,7 +21859,7 @@
   }
   // What a plain page's rows can do.
   function pillarPageAct(act, arg){
-    if(act === "go"){ var p = String(arg || "").split("/"); if(p[0] === "time" && p[1]){ timeWant = timeWantOf(p[1], p[2]); if(timeHandle && activeSection === "time") timeHandle.update(timeWant); } showSection(p[0]); if(p[0] === "health" && p[1]) setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go(p[1]); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0); }
+    if(act === "go"){ var p = String(arg || "").split("/"); if(p[0] === "ledger"){ ledgerTab = p[1] === "balances" ? "balances" : "tx"; if(ledgerHandle && activeSection === "ledger") ledgerHandle.update({ tab:ledgerTab }); } if(p[0] === "time" && p[1]){ timeWant = timeWantOf(p[1], p[2]); if(timeHandle && activeSection === "time") timeHandle.update(timeWant); } showSection(p[0]); if(p[0] === "health" && p[1]) setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go(p[1]); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0); }
     else if(act === "note"){ showSection("self"); var n1 = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:arg }); return; } if(++n1 < 40) setTimeout(go, 150); })(); }
     else if(act === "moodmap"){ showSection("self"); var n2 = 0; (function go(){ if(selfHandle){ selfHandle.update({ view:"map" }); return; } if(++n2 < 40) setTimeout(go, 150); })(); }
     else if(act === "goal") openGoalDetailPage(arg);
@@ -21904,7 +21908,7 @@
     return { eyebrow:"Data", title:"Numbers", intro:"Measured data: what devices and banks report. The numbers stay where they are read; this page is the way to them.",
       sections:[
         { title:"Body", note:"Garmin and Hevy.", items:[{ title:"Sleep, heart, stress and energy", sub:"Health › Rest", act:"go", arg:"health/sleep" }, { title:"Workouts and sets", sub:"Health › Training", act:"go", arg:"health/workouts" }, { title:"Weight and measurements", sub:"Health › Body", act:"go", arg:"health" }] },
-        { title:"Money", note:"Balances and transactions read from the banks.", items:[{ title:"Accounts and balances", sub:"Money › Accounts", act:"go", arg:"finance" }, { title:"Transactions and what is still to check", sub:"Money › Spending", act:"go", arg:"finance" }] },
+        { title:"Money", note:"Every transaction and balance reading saved from the banks, as read (V2.1: the raw ledger).", items:[{ title:"Every transaction, day by day", sub:"The raw ledger · all banks and accounts", act:"go", arg:"ledger" }, { title:"Every balance reading per account", sub:"The raw ledger › Balances", act:"go", arg:"ledger/balances" }, { title:"The Money page", sub:"Money › net worth, spending, loans", act:"go", arg:"finance" }] },
         { title:"Trackers", note:"Lines ticked or filled in day by day.", items:[{ title:"Daily log", sub:"Health › Daily log", meta:vars + (vars === 1 ? " line" : " lines") + " · " + entries + " entries", act:"go", arg:"health/dailylog" }] },
         { title:"Time", note:"Hours counted from tasks, events, habits and workouts.", items:[{ title:"Hours per area and per week", sub:"Time › Past", act:"go", arg:"time/past" }, { title:"One day, with every number of that day", sub:"Day and trends", act:"go", arg:"day" }] }
       ] };
@@ -22048,6 +22052,47 @@
     });
   }
   function renderNumbers(){ renderPillarPage("numbers", numbersModel); }
+  /* Data › Numbers › Money: the raw ledger (V2.1, finance/ledger.js). Read-only: every transaction from every bank and
+     account, by day, and every dated balance reading. It reads its own copy (all dates, archived accounts too). */
+  var ledgerHandle = null, ledgerTab = "tx", ledgerLoading = null;
+  function ledgerScripts(){
+    if(window.PPLedger && window.PPFin) return Promise.resolve();
+    if(ledgerLoading) return ledgerLoading;
+    ledgerLoading = finAccScripts().then(function(){ return window.PPLedger ? null : new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = "finance/ledger.js?v=" + FINANCE_VER; el.onload = resolve; el.onerror = reject; document.head.appendChild(el); }); });
+    ledgerLoading.catch(function(){ ledgerLoading = null; });
+    return ledgerLoading;
+  }
+  async function ledgerFetch(){
+    var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
+    var tx = [], page = 0, size = 1000;
+    while(page < 30){   // up to 30,000 transactions, in pages
+      var r = await sb.from("fin_transactions").select("id,account_id,date,amount,counterparty,purpose,category,kind,internal,source,import_id,archived_at").is("archived_at", null).order("date", { ascending:false }).order("id").range(page * size, page * size + size - 1);
+      if(r.error){ if(page === 0){ r = await sb.from("fin_transactions").select("id,account_id,date,amount,counterparty,purpose,category,kind,internal,archived_at").is("archived_at", null).order("date", { ascending:false }).limit(size * 5); tx = r.data || []; } break; }
+      tx = tx.concat(r.data || []); if(!r.data || r.data.length < size) break; page++;
+    }
+    var got = await Promise.all([
+      rows(sb.from("fin_accounts").select("*").order("position")), rows(sb.from("fin_balances").select("account_id,as_of,balance,details,source,import_id").order("as_of")),
+      rows(sb.from("fin_imports").select("id,source,kind").limit(5000)), rows(sb.from("fin_categories").select("id,name,category_group,fully_mine,archived_at").is("archived_at", null)),
+      rows(sb.from("fin_loans").select("*")), rows(sb.from("fin_settings").select("cash_floor").limit(1))
+    ]);
+    return { accounts:got[0], balances:got[1], transactions:tx, imports:got[2], categories:got[3], loans:got[4], settings:got[5][0] || null, rules:[] };
+  }
+  function renderLedger(){
+    if(activeSection !== "ledger") return;
+    var host = document.getElementById("ledgerSection");
+    var h = ledgerTab === "balances" ? "#numbers/money/balances" : "#numbers/money"; if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h);
+    Promise.all([ledgerScripts(), ledgerFetch()]).then(function(got){
+      if(activeSection !== "ledger") return;
+      var d = { data:got[1], theme:currentTheme(), today:todayStr(), tab:ledgerTab };
+      if(ledgerHandle){ ledgerHandle.update(d); return; }
+      ledgerHandle = window.PPLedger.mount(host, Object.assign(d, { css:"finance/ledger.css?v=" + FINANCE_VER, uiBase:"shared/ui/", ver:FINANCE_VER,
+        onMoney:function(){ showSection("finance"); renderAll(); },
+        onTab:function(t){ ledgerTab = t; var hh = t === "balances" ? "#numbers/money/balances" : "#numbers/money"; history.replaceState(null, "", location.pathname + location.search + hh); } }));
+    }).catch(function(err){
+      if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The ledger couldn’t load. Check your connection and open it again.</div>';
+      console.warn(err);
+    });
+  }
   function renderSettings(){ renderPillarPage("settings", settingsModel); }
   // The Data part of the sidebar can be folded away; the choice is remembered on this device.
   (function(){

@@ -2282,3 +2282,32 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Checked on real data:** all seven tiles show a value, and none is cut off. Work and Admin match their pages,
   Time matches the Time page's "free hours left", and the rest use the same functions as their pages.
 - HOME_VER is now 15.
+
+## Step 7: Data › Numbers › Money, the raw ledger
+
+- **A page of its own** (`finance/ledger.js`, `#numbers/money`, under Numbers in the sidebar). Numbers › Money now
+  opens it: "Every transaction, day by day" and "Every balance reading per account", with "The Money page" kept as a
+  third link.
+- **Transactions:**
+  - Every saved transaction from every bank and account, archived accounts too. They load in pages of 1,000, up to
+    30,000.
+  - Grouped by day, newest first. Each day's header gives the money in, the money out and the count.
+  - Columns: date, bank and account, counterparty, purpose, signed amount, category ("Between my accounts" for
+    internal moves), source. Source is "bank read" for what Claude pushed, "manual" for what you said, "import" for
+    a file or the old snapshot. For a shared account, the amount counted as mine is shown too: amount × the share in
+    effect, or in full for a category marked "fully mine", the same rule as Spending.
+  - The first 40 days show, then [Show 40 more days].
+- **Balances tab:** every dated reading per account (each push or manual entry), newest first, with its source. A
+  shared account also says how its share is set.
+- **Filters:** bank or account (whole bank or one account), category (or "Not categorised"), in or out, from and to
+  dates, and search across counterparty, purpose, category and account. The date range applies to the Balances tab
+  too.
+  - "Hide €" is the same switch as on Money and Home: it blurs every amount and tells screen readers "amount hidden".
+- **Read-only:** nothing on the page writes. Account numbers show only as their last 4 characters, and counterparty
+  and purpose go through `PPFin.scrub` once more on display (`scrub` is the part of the shared finance code that
+  cuts anything that looks like a full IBAN or card number to its last 4). On the real data: 0 IBAN-like and 0
+  card-like strings on the page.
+- **Phones** (under 700 px): one day at a time as cards, with [‹ Older] and [Newer ›].
+- **Considered:** putting the ledger inside the Money page as a new tab. The brief puts it under Data › Numbers, and
+  Money stays the summary.
+- FINANCE_VER is now 18.
