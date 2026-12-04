@@ -156,3 +156,13 @@ rollback in a rolled-back transaction first.
 |---|---|---|
 | 20261213012000_life_backup | 2026-12-04 | Supabase SQL editor (backup_20261213: milestones, life_chapters) |
 | 20261213012100_life_spirit | 2026-12-04 | same run (new kinds money and spirit; direction, strength; no rows changed) |
+
+Data pass step 1 (pillar links on habits and day summaries, person moments + aliases, closeness). Dry run with all
+three rollbacks in a rolled-back transaction first.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261214013000_datapass_backup | 2026-12-04 | Supabase SQL editor (backup_20261214, 7 tables) |
+| 20261214013100_pillar_links_more | 2026-12-04 | same run (16 of 16 habits linked through their goal; 0 day summaries exist) |
+| 20261214013200_person_moments | 2026-12-04 | same run (table empty, aliases empty) |
+| 20261214013300_closeness | 2026-12-04 | same run (108 of 141 people from circle; 33 without a circle left empty) |
