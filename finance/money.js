@@ -67,11 +67,28 @@
       return '<span class="tr ' + dir + '">' + (dir === "up" ? UP : dir === "dn" ? DN : FLAT) + "<span>" + (dir === "flat" ? "no change" : (dir === "up" ? "up " : "down ") + A(Math.abs(d))) + "</span>" + (what ? "<small>" + esc(what) + "</small>" : "") + "</span>";
     }
 
+    /* Bank marks (Dec): a monogram in each bank's own colour. Official logo files were not downloaded (fetching files
+       from the web needs the owner's yes); see DECISIONS.md. Other banks get a neutral monogram from their name. */
+    var BANK_MARK = { volksbank: ["VB", "#0066B3"], scalable: ["SC", "#14161C"], dkb: ["DKB", "#148DEA"], consors: ["CF", "#00589B"] };
+    var BANK_LOGIN = { volksbank: ["Berliner Volksbank online banking", "https://www.berliner-volksbank.de"], scalable: ["Scalable Capital", "https://de.scalable.capital"], dkb: ["DKB banking", "https://banking.dkb.de"], consors: ["Consors Finanz", "https://www.consorsfinanz.de"] };
+    function bankMark(id, name) {
+      var m = BANK_MARK[id], txt = m ? m[0] : String(name || "?").split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2).toUpperCase();
+      return '<span class="bk' + (m ? "" : " other") + '"' + (m ? ' style="--bk:' + m[1] + '"' : "") + ' aria-hidden="true">' + esc(txt) + "</span>";
+    }
+    /* Spending categories (Dec): each category name keeps one colour everywhere (circles, chips, lists), from a calm,
+       colour-blind-checked palette with no red (red means bad). The order is the alphabetical list of every known
+       category, so a colour never moves when a month has fewer categories. */
+    var CAT_N = 8;
+    function catColor(name) {
+      var base = String(name || "").replace(/ \(one-off\)$/, ""), list = catNames(), i = list.indexOf(base);
+      if (i < 0) { var h = 0; for (var k = 0; k < base.length; k++) h = (h * 31 + base.charCodeAt(k)) >>> 0; i = h; }
+      return "var(--mc-" + (i % CAT_N) + ")";
+    }
     /* My actions: the order is fixed when the page loads and kept while you click (re-sorted on the next load only);
        a status click changes only its own card, at once, and stays until its own save comes back */
-    var actOrder = null, actPend = {};
+    var actOrder = null, actPend = {}, actGone = {}, actBack = {};
     function actionList() {
-      var acts = (S.raw.actions || []).filter(function (a) { return !a.archived_at; }).map(function (a) { return actPend[a.id] ? Object.assign({}, a, { status: actPend[a.id] }) : a; }), ord = { open: 0, waiting: 1, done: 2 };
+      var acts = (S.raw.actions || []).filter(function (a) { return (!a.archived_at || actBack[a.id]) && !actGone[a.id]; }).map(function (a) { return actPend[a.id] ? Object.assign({}, a, { status: actPend[a.id] }) : a; }), ord = { open: 0, waiting: 1, done: 2 };
       if (!actOrder) actOrder = acts.slice().sort(function (a, b) { return (ord[a.status] - ord[b.status]) || ((a.rank == null ? 99 : a.rank) - (b.rank == null ? 99 : b.rank)) || String(a.title).localeCompare(b.title); }).map(function (a) { return a.id; });
       acts.forEach(function (a) { if (actOrder.indexOf(a.id) < 0) actOrder.push(a.id); });
       return actOrder.map(function (id) { return acts.filter(function (a) { return a.id === id; })[0]; }).filter(Boolean);
@@ -174,7 +191,7 @@
     }
     /* categories as circles (area = amount), two overlapping clusters: fixed costs and flexible spending */
     function pack(items, R) {
-      var placed = [], ov = 0.86;
+      var placed = [], ov = 1.05;   // circles touch with a small gap now that each category has its own fill colour (Dec)
       items.forEach(function (it, n) {
         if (!n) { placed.push({ it: it, x: 0, y: 0, r: it.r }); return; }
         var best = null;
@@ -200,7 +217,7 @@
         pl.forEach(function (p) {
           var x = cx0 + (p.x - mxp) * sc, yy = cy0 + (p.y - myp) * sc, r = p.r * sc, c = p.it.c, on = S.cat === c.name;
           var t = c.name + ": " + T(c.amount) + (c.oneOff ? ", one-off, not a fixed cost" : "") + (c.mixed ? ", rent and deposit together" : "");
-          g += '<circle class="cc ' + grp[0] + (on ? " on" : "") + '" cx="' + x.toFixed(1) + '" cy="' + yy.toFixed(1) + '" r="' + r.toFixed(1) + '" tabindex="0" role="button" aria-pressed="' + on + '" data-catc="' + esc(c.name) + '" aria-label="' + esc(t + ". List its transactions") + '" data-tip="' + esc(t) + '"/>';
+          g += '<circle class="cc ' + grp[0] + (on ? " on" : "") + '" style="--cc:' + catColor(c.name) + '" cx="' + x.toFixed(1) + '" cy="' + yy.toFixed(1) + '" r="' + r.toFixed(1) + '" tabindex="0" role="button" aria-pressed="' + on + '" data-catc="' + esc(c.name) + '" aria-label="' + esc(t + ". List its transactions") + '" data-tip="' + esc(t) + '"/>';
           if (r >= 24) { var nm = c.name.length > Math.floor(r / 4.2) ? c.name.slice(0, Math.max(3, Math.floor(r / 4.2) - 1)) + "…" : c.name; g += '<text class="cl" x="' + x.toFixed(1) + '" y="' + (yy - 2).toFixed(1) + '" text-anchor="middle">' + esc(nm) + '</text><text class="cl v mv" x="' + x.toFixed(1) + '" y="' + (yy + 13).toFixed(1) + '" text-anchor="middle">' + esc(fmt(c.amount, 1)) + "</text>"; }
         });
       });
@@ -224,15 +241,34 @@
         '<div class="mx-bars" data-chart="hero"></div>' +
         (D.hist.length ? '<p class="mx-leg">' + (D.hist.some(function (p) { return !p.snapshot; }) ? '<span><i class="k net"></i>net worth</span><span><i class="k ownl"></i>what you own</span>' : "") + (D.hist.some(function (p) { return p.snapshot; }) ? '<span><i class="k own"></i>what you owned (older snapshot, no debts)</span>' : "") + '</p>' : "") +
         '<p class="mx-line"><span>' + cashBit + "</span><span>debt " + A(M.debts, 1) + "</span><span>this month " + (tm && tm.net != null ? AS(tm.net, 1) : '<span class="nv" title="Shows once transactions are read">—</span>') + "</span></p>" +
-        (M.incomplete ? '<button type="button" class="mx-miss" data-go="accounts" data-need="1">' + M.missing.length + (M.missing.length === 1 ? " account" : " accounts") + " not read yet: " + esc(M.missing.slice(0, 3).join(", ") + (M.missing.length > 3 ? " and " + (M.missing.length - 3) + " more" : "")) + " <span aria-hidden=\"true\">→</span></button>" : "") + "</section>";
+        (M.incomplete ? unread(M) : "") + "</section>";
       var acts = actionList(), openN = acts.filter(function (a) { return a.status !== "done"; }).length;
       var actsH = '<section class="pp-frame mx-acts" aria-label="My actions"><span class="pp-frame-l">My actions · ' + openN + " open or waiting</span>" +
         (acts.length ? '<ul class="mx-actl">' + acts.map(function (a) {
           return '<li class="mx-act ' + a.status + '" data-action-card><p class="at">' + AT(a.title) + (a.note ? "<small>" + AT(a.note) + "</small>" : "") + '</p><span class="seg" role="group" aria-label="Status of ' + esc(S.hide ? String(a.title).replace(AMT_RE, "an amount") : a.title) + '">' +
-            ["open", "waiting", "done"].map(function (st) { return '<button type="button" class="pp-btn sm" data-action-id="' + esc(a.id) + '" data-status="' + st + '" aria-pressed="' + (a.status === st) + '">' + st[0].toUpperCase() + st.slice(1) + "</button>"; }).join("") + "</span></li>";
+            ["open", "waiting", "done"].map(function (st) { return '<button type="button" class="pp-btn sm" data-action-id="' + esc(a.id) + '" data-status="' + st + '" aria-pressed="' + (a.status === st) + '">' + st[0].toUpperCase() + st.slice(1) + "</button>"; }).join("") + "</span>" +
+            (a.status === "done" ? '<button type="button" class="pp-btn br sm mx-arch" data-arch="' + esc(a.id) + '" aria-label="Archive ' + esc(S.hide ? String(a.title).replace(AMT_RE, "an amount") : a.title) + '">Archive</button>' : "") + "</li>";
         }).join("") + "</ul>" : '<p class="none">No actions yet.</p>') +
-        '<form class="mx-add" data-form="action"><label class="sr" for="mxAct">New action</label><input id="mxAct" class="pp-input" maxlength="200" placeholder="Add an action from a finance review"><button class="pp-btn br sm" type="submit">Add</button></form></section>';
+        archivedList() + '<form class="mx-add" data-form="action"><label class="sr" for="mxAct">New action</label><input id="mxAct" class="pp-input" maxlength="200" placeholder="Add an action from a finance review"><button class="pp-btn br sm" type="submit">Add</button></form></section>';
       return '<div class="mx-home">' + hero + actsH + '<nav class="pp-frame mx-doorsframe" aria-label="Money pages"><span class="pp-frame-l" aria-hidden="true">Areas</span><div class="pp-doors mx-doors">' + doors(D) + "</div></nav></div>";
+    }
+    /* the accounts that make net worth incomplete: each with its last read, and what to open to refresh it (read-only) */
+    /* done actions that were archived: kept, folded, each with Restore */
+    function archivedList() {
+      var arch = (S.raw.actions || []).filter(function (a) { return (a.archived_at || actGone[a.id]) && !actBack[a.id] && (a.status === "done" || actGone[a.id]); });
+      if (!arch.length) return "";
+      return '<details class="mx-archd"' + (S.archOpen ? " open" : "") + '><summary>Archived (' + arch.length + ')</summary><ul>' + arch.map(function (a) {
+        return '<li><span class="at">' + AT(a.title) + '</span><button type="button" class="pp-btn br sm" data-restore="' + esc(a.id) + '">Restore</button></li>';
+      }).join("") + "</ul></details>";
+    }
+    function unread(M) {
+      var st = M.accounts.filter(function (a) { return a.stale; });
+      return '<div class="mx-unread"><p class="mx-ul">Not read recently · ' + st.length + '</p><ul>' + st.slice(0, 4).map(function (a) {
+        var lg = BANK_LOGIN[a.bank];
+        return "<li><span>" + esc((a.bank && a.bank !== "other" ? F.bankName(a.bank) + " " : "") + a.name) + ' · <span class="when">' + (a.never ? "never read" : "last read " + esc(dm(a.asOf))) + "</span></span>" +
+          (lg ? '<a class="mx-open" href="' + esc(lg[1]) + '" target="_blank" rel="noopener noreferrer" title="Sign in there, then ask Claude to read it">Open ' + esc(lg[0]) + "</a>" : '<button type="button" class="mx-open" data-go="accounts" data-need="1">How to refresh</button>') + "</li>";
+      }).join("") + "</ul>" + '<button type="button" class="mx-miss" data-go="accounts" data-need="1">' + (st.length > 4 ? 'and ' + (st.length - 4) + ' more in Accounts' : 'See them in Accounts') + ' <span aria-hidden="true">→</span></button>' +
+        '<p class="mx-uh">Sign in to the bank in Chrome, then tell Claude “read my ' + esc(st[0] && BANK_LOGIN[st[0].bank] ? F.bankName(st[0].bank) : "bank") + ' accounts”. Nothing is changed at the bank.</p></div>';
     }
     function doors(D) {
       var M = D.M, need = M.needsRefresh.length;
@@ -240,14 +276,16 @@
       var spend = D.thisM ? [A(D.thisM.spend, 1) + " this month", T(D.thisM.spend, 1) + " this month"] : last && SM.snap ? [A(last.spend, 1) + " · " + esc(monS(last.month)) + " from snapshot", T(last.spend, 1) + " in " + monL(last.month) + ", from the older snapshot"] : last ? [A(last.spend, 1) + " in " + esc(monS(last.month)), T(last.spend, 1) + " in " + monL(last.month)] : ["—", "no spending read yet"];
       var nextPay = M.loans.map(function (a) { return a.loan.payoffDate; }).filter(Boolean).sort()[0];
       var sav = M.accounts.filter(function (a) { return !a.debt && (a.type === "savings" || a.type === "investment" || a.type === "share" || a.type === "building_savings") && a.mine != null; }), savT = sav.length ? r2(sav.reduce(function (s, a) { return s + a.mine; }, 0)) : null;
+      // number first (Dec): the figure leads, the icon is small beside it; amounts stay blurrable (A)
+      var sfig = D.thisM ? [A(D.thisM.spend, 1) + "<small>· " + esc(monS(S.today.slice(0, 7))) + "</small>", "this month so far"] : last ? [A(last.spend, 1) + "<small>· " + esc(monS(last.month)) + "</small>", SM.snap ? "from the older snapshot" : "the last month read"] : ['<span class="nv">—</span>', "no spending read yet"];
       var list = [
-        ["accounts", "01", "Accounts", M.accounts.length + (M.accounts.length === 1 ? " account" : " accounts") + (need ? " · " + need + (need === 1 ? " needs" : " need") + " a read" : " · all read"), null],
-        ["spending", "02", "Spending", spend[0], spend[1]],
-        ["loans", "03", "Loans", M.loans.length ? A(M.loanDebt, 1) + " owed" + (nextPay ? " · next payoff " + esc(monY(nextPay)) : "") : "no loans", M.loans.length ? T(M.loanDebt, 1) + " owed" + (nextPay ? ", next paid off " + monY(nextPay) : "") : "no loans"],
-        ["savings", "04", "Savings", savT == null ? "—" : A(savT, 1) + " together", savT == null ? "none read yet" : T(savT, 1) + " together"]
+        ["accounts", "01", "Accounts", M.accounts.length + "<small>" + (M.accounts.length === 1 ? "account" : "accounts") + "</small>", need ? need + (need === 1 ? " needs" : " need") + " a read" : "all read", M.accounts.length + " accounts, " + (need ? need + " need a read" : "all read")],
+        ["spending", "02", "Spending", sfig[0], sfig[1], spend[1]],
+        ["loans", "03", "Loans", M.loans.length ? A(M.loanDebt, 1) + "<small>owed</small>" : "None", M.loans.length ? (nextPay ? "payoff " + esc(monY(nextPay)) : "no payoff date yet") : "no loans", M.loans.length ? T(M.loanDebt, 1) + " owed" + (nextPay ? ", paid off " + monY(nextPay) : "") : "no loans"],
+        ["savings", "04", "Savings", savT == null ? '<span class="nv">—</span>' : A(savT, 1) + "<small>together</small>", savT == null ? "none read yet" : "savings and investments", savT == null ? "none read yet" : T(savT, 1) + " together"]
       ];
       return list.map(function (d) {
-        return '<button type="button" class="pp-door mx-door" data-go="' + d[0] + '" aria-label="' + esc(d[2] + ": " + (d[4] || d[3])) + '"><span class="pp-door-h"><b>' + d[1] + "</b><span>" + d[2] + '</span></span><span class="pp-door-i"><span class="pp-door-f pp-crop">' + crop() + DOOR_ICON[d[0]] + '</span></span><span class="pp-door-s">' + d[3] + "</span></button>";
+        return '<button type="button" class="pp-door pp-door-num mx-door" data-go="' + d[0] + '" aria-label="' + esc(d[2] + ": " + d[5]) + '"><span class="pp-door-h"><b>' + d[1] + "</b><span>" + d[2] + '</span></span><span class="pp-door-b"><span class="pp-door-f pp-crop sm">' + DOOR_ICON[d[0]] + '</span><span class="pp-door-fig">' + d[3] + '<small class="pp-door-sub2" aria-hidden="true">' + d[4] + '</small></span></span><span class="pp-door-s">' + d[4] + "</span></button>";
       }).join("");
     }
 
@@ -271,7 +309,7 @@
     function txRow(t, list, showAcc) {
       var internal = t.internal || t.kind === "internal", a = showAcc ? (S.raw.accounts || []).filter(function (x) { return x.id === t.account_id; })[0] : null, v = +t.amount;
       return '<li><span class="d">' + esc(dm(t.date)) + '</span><span class="w"><b>' + esc(t.counterparty || "—") + "</b>" + (t.purpose || a ? "<small>" + esc([a ? a.name : "", t.purpose].filter(Boolean).join(" · ")) + "</small>" : "") + '</span><span class="c">' +
-        (internal ? '<i class="pp-chip">Between my accounts</i>' : t.category ? '<i class="pp-chip">' + esc(t.category) + "</i>" : list ? catPick(t, list) : "") + '</span><span class="amt ' + (v > 0 ? "in" : "out") + '">' + AS(v) + "</span></li>";
+        (internal ? '<i class="pp-chip">Between my accounts</i>' : t.category ? '<i class="pp-chip cat" style="--cc:' + catColor(t.category) + '">' + esc(t.category) + "</i>" : list ? catPick(t, list) : "") + '</span><span class="amt ' + (v > 0 ? "in" : "out") + '">' + AS(v) + "</span></li>";
     }
     function catPick(t, list) {
       return '<span class="pick"><select class="pp-input" data-cat="' + esc(t.id) + '" aria-label="Category for ' + esc(t.counterparty || "this transaction") + '"><option value="">Choose a category…</option>' + list.map(function (c) { return "<option>" + esc(c) + "</option>"; }).join("") + "</select>" +
@@ -283,7 +321,7 @@
       if (M.needsRefresh.length) h += '<section class="mx-need" aria-label="Needs a read"><p class="lab">Needs a read · ' + M.needsRefresh.length + '</p><p class="quiet">Not updated in the last ' + F.STALE_DAYS + " days, or never read. Net worth leaves them out or uses their last reading until then. Sign in to the bank, then ask Claude to read it.</p><ul>" +
         M.needsRefresh.map(function (a) { return "<li>" + (a.bank && a.bank !== "other" ? "<b>" + esc(F.bankName(a.bank)) + "</b> " : "") + esc(a.name) + ' <span class="quiet">' + (a.never ? "never read" : "last read " + esc(dmy(a.asOf)) + " · " + esc(ago(a.ageDays))) + "</span></li>"; }).join("") + "</ul></section>";
       h += '<div class="banks">' + M.banks.map(function (b) {
-        return '<section class="mx-panel bank" aria-label="' + esc(b.name) + '"><header class="sh"><h2>' + esc(b.name) + '</h2><p class="tot">' + A(b.total) + "<small>" + (b.shared ? "my share" : "total") + '</small></p></header><ul class="accs">' + b.accounts.map(accRow).join("") + "</ul></section>";
+        return '<section class="mx-panel bank" aria-label="' + esc(b.name) + '"><header class="sh"><h2>' + bankMark(b.id, b.name) + esc(b.name) + '</h2><p class="tot">' + A(b.total) + "<small>" + (b.shared ? "my share" : "total") + '</small></p></header><ul class="accs">' + b.accounts.map(accRow).join("") + "</ul></section>";
       }).join("") + "</div>";
       var shared = M.accounts.filter(function (a) { return a.shared; });
       h += '<details class="pp-frame mx-set"><summary>Settings</summary><form data-form="settings" class="sg"><label>Cash floor (€)<input class="pp-input" type="number" min="0" step="100" name="floor" value="' + esc(S.hide ? "" : M.cashFloor) + '"' + (S.hide ? ' placeholder="hidden"' : "") + "></label>" +
@@ -416,6 +454,18 @@
     /* one card's status: shown at once and saved by its id. One card's saves run one after another, in click order, so the
        database ends on the last click; the page shows the last click until that card's saves are done and agree. */
     var actChain = {}, actQueued = {};
+    /* archive a done action (it moves into "Archived (n)") or restore it; nothing is deleted; saved by its id */
+    function archiveAction(id, archive) {
+      if (archive) { actGone[id] = 1; delete actBack[id]; } else { actBack[id] = 1; delete actGone[id]; S.archOpen = true; }
+      if (!archive) { actOrder = actOrder || []; if (actOrder.indexOf(id) < 0) actOrder.push(id); }
+      draw();
+      var next = archive ? root.querySelector(".mx-archd summary") || root.querySelector("[data-action-id]") : root.querySelector('[data-action-id="' + id + '"][data-status="done"]'); if (next) next.focus();
+      Promise.resolve(o.onArchiveAction ? o.onArchiveAction({ id: id, archived: archive }) : null).then(function (d) {
+        if (d) { S.raw = d; delete actGone[id]; delete actBack[id]; }
+        else (S.raw.actions || []).forEach(function (a) { if (a.id === id) a.archived_at = archive ? new Date().toISOString() : null; });
+        S.msg = archive ? "Archived. It is under Archived, with Restore." : "Restored."; S.msgBad = false; draw();
+      }, function (er) { delete actGone[id]; delete actBack[id]; S.msg = "Couldn’t save. Check your connection and try again."; S.msgBad = true; if (window.console) console.warn(er); draw(); });
+    }
     function setAction(id, status) {
       actPend[id] = status; actQueued[id] = (actQueued[id] || 0) + 1;
       draw();
@@ -434,6 +484,7 @@
     function pick(t, kb) {
       var d = t.dataset;
       if (d.actionId) { setAction(d.actionId, d.status); return; }
+      if (d.arch || d.restore) { archiveAction(d.arch || d.restore, !!d.arch); return; }
       if (d.hide != null) { S.hide = !S.hide; try { localStorage.setItem(HIDE_KEY, S.hide ? "1" : "0"); } catch (x) { /* private window */ } draw(); return; }
       if (S.busy) return;
       if (d.go) { go(d.go, kb); return; }
@@ -443,7 +494,7 @@
       else if (d.mine) run(o.onFullyMine ? o.onFullyMine({ ids: [d.mine], value: d.val === "1" }) : null, "Saved.");
       else if (d.mineAll) run(o.onFullyMine ? o.onFullyMine({ ids: d.mineAll.split(","), value: true }) : null, "Marked as fully mine.");
     }
-    mx.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-go],[data-hide],[data-acc],[data-month],[data-catc],[data-action-id],[data-mine],[data-mine-all]"); if (t) pick(t, e.detail === 0); });
+    mx.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-go],[data-hide],[data-acc],[data-month],[data-catc],[data-action-id],[data-mine],[data-mine-all],[data-arch],[data-restore]"); if (t) pick(t, e.detail === 0); });
     mx.addEventListener("keydown", function (e) { var t = e.target; if ((e.key === "Enter" || e.key === " ") && t.dataset && (t.dataset.month || t.dataset.catc) && /^(rect|circle)$/i.test(t.tagName)) { e.preventDefault(); pick(t, true); } });
     mx.addEventListener("change", function (e) {
       var el = e.target, d = el.dataset || {};

@@ -1454,3 +1454,49 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Food:** this week's logged meals, for example "3 meals" with "this week · last: lunch, 13:00 · 1,100 kcal today".
   With nothing logged it says "No meals yet" with "Tell Claude what you ate".
 - HEALTH_VER is now 30. The Health suite passes, after one check was updated for the band word.
+
+## Step 3: Money
+
+- **Bank marks are monograms, not logos.**
+  - Fetching the official logo files from the banks' brand pages means downloading files from the web, which needs
+    your explicit yes. Bank logos are also trademarks. So, as the brief allows, each bank gets a neat monogram in its
+    own colour:
+    - Berliner Volksbank: "VB" on blue `#0066B3`
+    - Scalable Capital: "SC" on near-black `#14161C`
+    - DKB: "DKB" on blue `#148DEA`
+    - Consors Finanz: "CF" on blue `#00589B`
+  - Any other bank gets a neutral monogram from its name.
+  - They sit in front of each bank's name in Accounts.
+  - Say the word and I'll fetch the official SVGs (file names and sources listed before downloading) and swap them
+    in. The marks are in one place (`BANK_MARK` in `finance/money.js`).
+- **A colour per spending category.**
+  - Eight calm colours (`--mc-0` … `--mc-7`, light and dark), with no red, because red means bad.
+  - The first six are the colour-blind-checked palette from People; olive and slate are added.
+  - Each category keeps one colour everywhere: the circles, its chip in transaction lists, and the To check list. The
+    colour comes from the category's place in the alphabetical list of every known category, so it never moves when
+    a month has fewer categories. A 9th category reuses a colour, and its name is always written.
+  - Flexible circles are dashed and lighter, so the fixed/flexible split doesn't depend on colour.
+  - With their own fills the circles used to overlap visibly, so the packing now leaves a small gap (it used to
+    overlap them by 14%).
+  - The monthly income/spending bars keep their fixed/flexible colours, because those are groups, not categories.
+- **Archiving done actions.**
+  - A done action shows `[ Archive ]`. Archiving sets `archived_at` (the column already existed, so no migration was
+    needed) and moves the action into a folded "Archived (n)" list under My actions, where each item has
+    `[ Restore ]`.
+  - Both can be undone, and nothing is deleted.
+  - The page now also reads archived done actions (`archived_at is null or status = done`), so the list survives a
+    reload.
+- **Number-first cards:**
+  - Accounts: "10 accounts", with "all read" or "n need a read".
+  - Spending: the amount with the month.
+  - Loans: the amount owed, with the payoff date.
+  - Savings: the total, "together".
+  - The icon is small beside the figure. Amounts still blur with Hide €, and the card's accessible name says "amount
+    hidden".
+- **Unread accounts:** when net worth says "incomplete", the yellow card lists each unread account with its last read
+  ("Consors Finanz Sample Instalment Credit · never read").
+  - Each has a link to that bank's sign-in page. The tooltip says to sign in, then ask Claude to read it.
+  - A line explains the same in words, and "See them in Accounts →" opens the Needs a read list.
+  - The page stays read-only.
+- FINANCE_VER is now 15. The Money suites pass (`mx6test`, `moneyactions`), after two checks were updated for the new
+  wording.

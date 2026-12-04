@@ -254,3 +254,41 @@ svg :focus-visible{box-shadow:none;outline:2px solid var(--ui-accent);outline-of
 .ch .nd{filter:var(--icon-glow)}
 .tip{background:var(--surface-2);border-color:var(--frame-line);box-shadow:var(--elev-3)}
 .wm-more{box-shadow:none}
+
+/* ---------- Money improvements (Dec) ---------- */
+/* spending categories: one calm colour each, no red (red means bad); checked for colour-blind separation */
+.mx.ppui,.ppui{--mc-0:#2F6DB5;--mc-1:#A87B00;--mc-2:#8E52B8;--mc-3:#2E8B57;--mc-4:#0088A8;--mc-5:#8A5A2B;--mc-6:#5B6B7A;--mc-7:#6B7A1E}
+.ppui[data-theme=dark]{--mc-0:#5A8BD0;--mc-1:#B88C22;--mc-2:#9C76CB;--mc-3:#3FA27F;--mc-4:#2A9CB3;--mc-5:#B9895A;--mc-6:#8C99A6;--mc-7:#9AA84A}
+.bub .cc.fixed,.bub .cc.flexible{fill:color-mix(in srgb,var(--cc) 34%,transparent);stroke:var(--cc)}
+.bub .cc.flexible{fill:color-mix(in srgb,var(--cc) 18%,transparent);stroke-dasharray:4 2}
+.pp-chip.cat{border-color:color-mix(in srgb,var(--cc) 70%,transparent);background:color-mix(in srgb,var(--cc) 12%,var(--ui-card))}
+.pp-chip.cat::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--cc);margin-right:2px}
+/* bank marks */
+.bk{display:inline-grid;place-items:center;min-width:30px;height:22px;padding:0 5px;margin-right:8px;border-radius:4px;background:var(--bk,var(--ui-sunk));color:#fff;font:700 11px/1 var(--ui-sans);letter-spacing:.02em;vertical-align:2px;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(0,0,0,.25)}
+.bk.other{color:var(--ui-ink);border:1px solid var(--ui-line-strong);box-shadow:var(--inset,none)}
+/* archive done actions */
+.mx-arch{justify-self:start}
+.mx-archd{margin:6px 2px 8px}.mx-archd summary{cursor:pointer;font:500 12px var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted);padding:4px 0}
+.mx-archd ul{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:6px}
+.mx-archd li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border:1px dashed var(--ui-line-strong);border-radius:var(--ui-radius);background:var(--surface-1,var(--ui-paper))}
+.mx-archd .at{font-size:14px;color:var(--ui-muted)}
+/* unread accounts in the net-worth card */
+.mx-unread{margin-top:8px;padding:8px 10px;border-radius:var(--ui-radius);background:rgba(27,27,25,.08);box-shadow:inset 0 1px 2px rgba(0,0,0,.15)}
+.mx-ul{font:500 12px var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--mx-ymuted)}
+.mx-unread ul{list-style:none;padding:0;margin:4px 0;display:grid;gap:3px}
+.mx-unread li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font:500 14px/1.35 var(--ui-mono);color:var(--mx-yink)}
+.mx-unread .when{color:var(--mx-ymuted)}
+.mx-open{font:500 13px var(--ui-mono);color:var(--mx-yink);text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0;cursor:pointer}
+.mx-uh{font:400 13px/1.4 var(--ui-sans);color:var(--mx-ymuted)}
+/* number-first doors */
+.mx-door.pp-door-num .pp-door-f.sm{color:var(--mx-icon)}
+.mx-door.pp-door-num .pp-door-f.sm svg{width:72%;height:72%}
+.mx-door .pp-door-fig small{font-size:14px}
+@media (max-height:700px){
+  .mx-doors .pp-door.pp-door-num{grid-template-rows:auto minmax(0,1fr)}
+  .mx-doors .pp-door-num .pp-door-s{display:none}
+  .mx-doors .pp-door-num .pp-door-fig{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:22px}
+  .mx-doors .pp-door-num .pp-door-sub2{display:block}
+}
+.ppui[data-theme=dark] .bk:not(.other){box-shadow:0 0 0 1px rgba(255,255,255,.28),0 1px 2px rgba(0,0,0,.4)}
+.mx-door.pp-door-num:hover .pp-door-f.sm,.mx-door.pp-door-num:focus-visible .pp-door-f.sm{color:var(--ui-fill-ink);background:transparent}
