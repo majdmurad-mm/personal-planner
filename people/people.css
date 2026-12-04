@@ -242,3 +242,33 @@ th[aria-sort=ascending] .sorth,th[aria-sort=descending] .sorth{color:var(--ui-in
 .pp[data-narrow] .rail.person .panel{padding-bottom:calc(22px + env(safe-area-inset-bottom,0px))}
 
 @media (prefers-reduced-motion:reduce){svg .nd,.nd .dotg{transition:none}}
+/* ---------- Data pass (Dec): search shows the names it matches; strain lines from You; closeness, moments, Who's this? ---------- */
+svg.dimq .nd:not(.miss) .nm.hov{display:block}
+.mtie{fill:none;stroke:var(--tone-strain);stroke-width:1.6px;stroke-dasharray:1.5 4;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.mtie.m-conflict{stroke:var(--tone-conflict);stroke-width:2.4px;stroke-dasharray:7 4;stroke-linecap:butt}
+.mtie.lit{stroke-width:3px}
+.pp{--tone-pos:#0B6B33;--tone-neu:#58564F;--tone-strain:#7A5B00;--tone-conflict:#8A2E1E}
+.pp[data-theme=dark]{--tone-pos:#5CCB89;--tone-neu:#B7B2A8;--tone-strain:#E2B53E;--tone-conflict:#F0806A}
+.closeb{display:grid;gap:6px;padding:10px 0;border-top:1px solid var(--ui-line)}
+.cl-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cl-row .num{width:5.5em;font:500 20px/1.2 var(--ui-mono);text-align:right;padding:4px 8px}
+.cl-of{font:400 14px/1 var(--ui-mono);color:var(--ui-muted)}
+.cl-band{font-size:13px;color:var(--ui-muted)}
+.cl-sugg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;background:var(--ui-accent-soft);border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);padding:6px 8px}
+.cl-more summary{cursor:pointer;font-size:13px;color:var(--ui-muted)}
+.cl-more .conn{margin-top:6px}
+.tone{display:inline-flex;align-items:center;gap:4px;font:500 12px/1.2 var(--ui-mono);text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border:1px solid currentColor;border-radius:2px;white-space:nowrap}
+.tone i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.tone.t-positive{color:var(--tone-pos)}.tone.t-neutral{color:var(--tone-neu)}.tone.t-strained{color:var(--tone-strain)}.tone.t-strained i{background:transparent;border:1.5px solid currentColor}
+.tone.t-conflict{color:var(--tone-conflict)}.tone.t-conflict i{border-radius:0;transform:rotate(45deg)}
+.mlist{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:6px}
+.mlist li{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start;font-size:14px}
+.mlist small{display:block;color:var(--ui-muted);font-size:12px}
+.item.sugg{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start}
+.item.sugg .acts{display:flex;gap:6px;margin-top:4px}
+.item.sugg .nmb{padding:0}
+.who-q{display:grid;gap:4px;padding:8px 0;border-bottom:1px dotted var(--ui-line)}
+.who-q p{margin:0;font-size:14px}.who-q .acts{display:flex;flex-wrap:wrap;gap:6px}
+.lg-ml{display:inline-block;width:18px;height:0;border-top:2px dotted var(--tone-strain);vertical-align:middle;margin-right:6px}
+.lg-ml.c{border-top:2.5px dashed var(--tone-conflict)}
+.nd.kin:not(.hv):not(:focus-visible):not(:hover) .nm.hov{display:none}   /* names on hover or focus only: linked people stay quiet until pointed at */

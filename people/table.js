@@ -9,8 +9,8 @@
     { k: "photo", t: "", sort: null },
     { k: "name", t: "Name", sort: function (p) { return p.name.toLowerCase(); } },
     { k: "group", t: "Group", sort: function (p) { return (p.gLabel || "~").toLowerCase(); } },
-    { k: "band", t: "Band", sort: function (p) { return p.band; } },
-    { k: "score", t: "Score", sort: function (p) { return -p.score; } },
+    { k: "band", t: "Closeness", sort: function (p) { return p.close == null ? 1e9 : -p.close; } },   // Data pass: the owner's number
+    { k: "score", t: "Computed", sort: function (p) { return -p.score; } },
     { k: "last", t: "Last mention or contact", sort: function (p) { return p.daysSince == null ? 1e9 : p.daysSince; } },
     { k: "threads", t: "Open threads", sort: function (p) { return -p.threads.length; } },
     { k: "bday", t: "Birthday", sort: function (p) { return p.bday == null ? 1e9 : p.bday; } }
@@ -18,7 +18,7 @@
   function trend(p) { return p.arrow === "in" ? '<span class="tr in" title="Moved in a band in the last 30 days"><i aria-hidden="true">↑</i><span class="pp-sr">moved in</span></span>' : p.arrow === "out" ? '<span class="tr out" title="Drifted out a band in the last 30 days"><i aria-hidden="true">↓</i><span class="pp-sr">drifted out</span></span>' : '<span class="tr flat" aria-hidden="true">·</span>'; }
   function last(p) { return p.daysSince == null ? '<span class="soft">—</span>' : esc(C.ago(p.daysSince)); }
   function chip(p) { return '<span class="gchip" style="--gc:' + esc(p.color) + '">' + esc(p.gLabel || "No group") + "</span>"; }
-  function band(p) { return esc(BANDS[p.band]) + (p.pinned ? ' <span class="pinned" title="Pinned by you">pinned</span>' : ""); }
+  function band(p) { return p.close == null ? '<span class="soft">—</span>' : "<b>" + p.close + '</b> <span class="soft">' + esc(BANDS[p.band].toLowerCase()) + "</span>" + (p.strain ? ' <span class="tone t-' + p.strain + '"><i aria-hidden="true"></i>' + p.strain + "</span>" : ""); }
   function bday(p) { return p.bdayText ? esc(p.bdayText) + (p.bday != null && p.bday <= 30 ? ' <span class="soft">· ' + esc(C.inDays(p.bday)) + "</span>" : "") : '<span class="soft">—</span>'; }
 
   function rows(M, st) {
@@ -36,7 +36,7 @@
     var head = COLS.map(function (c) {
       if (!c.sort) return '<th scope="col"><span class="pp-sr">Photo</span></th>';
       var on = st.sort.k === c.k, as = on ? (st.sort.dir === -1 ? "descending" : "ascending") : "none";
-      return '<th scope="col" aria-sort="' + as + '"' + (c.k === "score" || c.k === "threads" ? ' class="num"' : "") + '><button class="sorth" data-sort="' + c.k + '">' + esc(c.t) + '<i aria-hidden="true">' + (on ? (st.sort.dir === -1 ? "▾" : "▴") : "") + "</i></button></th>";
+      return '<th scope="col" aria-sort="' + as + '"' + (c.k === "score" || c.k === "threads" || c.k === "band" ? ' class="num"' : "") + '><button class="sorth" data-sort="' + c.k + '">' + esc(c.t) + '<i aria-hidden="true">' + (on ? (st.sort.dir === -1 ? "▾" : "▴") : "") + "</i></button></th>";
     }).join("");
     return '<table class="ptable"><caption class="pp-sr">People, ' + list.length + ' rows. Sort with the column headers.</caption><thead><tr>' + head + "</tr></thead><tbody>" + list.map(function (p) {
       return '<tr data-id="' + p.id + '" class="' + (st.sel === p.id ? "on" : "") + (p.off ? " off" : "") + '" style="--gc:' + esc(p.color) + '"><td class="ph">' + av(p) + '</td><th scope="row"><button class="nmb" data-id="' + p.id + '">' + esc(p.name) + "</button>" + (p.off ? ' <span class="soft">' + (p.archived ? "archived" : p.inMemory ? "in memory" : "cut off") + "</span>" : "") + "</th><td>" + chip(p) + "</td><td>" + band(p) + '</td><td class="num">' + p.score + " " + trend(p) + "</td><td>" + last(p) + '</td><td class="num">' + (p.threads.length || '<span class="soft">—</span>') + "</td><td>" + bday(p) + "</td></tr>";

@@ -1,7 +1,10 @@
 /* People page, part 2: drawing the live constellation (an SVG string), its paint pass (focus, filters, ties)
    and the label layout. Everything here returns markup or toggles classes; state lives in people.js.
-   Four fixed bands around You (Inner, Close, Good, Wider), thin ink rings, one coloured arc per group.
-   Every dot is the same size: brightness and the band say how close someone is, the colour says their group. */
+   Five bands around You (Inner, Close, Good, Wider, Outer), decided by the owner's closeness number, thin ink rings,
+   one coloured arc per group. Every dot is the same size: brightness, the band and the place in it say how close
+   someone is, the colour says their group. Names show on hover or focus only (dots plus "You"), with the number;
+   a search shows the names of the people it matches. A recent strained or conflict moment draws a marked line from
+   You to that person (dotted for strained, dashed and heavier for conflict, never colour alone). */
 (function () {
   "use strict";
   var C = window.PPPeopleCore, BANDS = C.BANDS, QL = C.QL, NS = "http://www.w3.org/2000/svg";
@@ -24,9 +27,9 @@
     return true;
   }
   function filtering(st) { return !!(st.q || st.flt.thread || st.flt.drift || st.flt.tense || st.group || st.band || st.quality); }
-  function bandsShown(st) { return st.narrow && !st.all ? 2 : 4; }
+  function bandsShown(st) { return st.narrow && !st.all ? 2 : 5; }
   function label(p) {
-    return p.name + ", " + BANDS[p.band] + (p.pinned ? " (pinned)" : "") + ", " + (p.gLabel || "no group") + (p.arrow === "in" ? ", moved in recently" : p.arrow === "out" ? ", drifted out recently" : "") +
+    return p.name + ", " + (p.close != null ? "closeness " + p.close + ", " + BANDS[p.band] : "not placed yet") + ", " + (p.gLabel || "no group") + (p.strain ? ", " + p.strain + " lately" : "") + (p.arrow === "in" ? ", moved in recently" : p.arrow === "out" ? ", drifted out recently" : "") +
       (p.threads.length ? ", open thread" : "") + (p.tense ? ", strained" : "") + (p.bday != null && p.bday <= 14 ? ", birthday " + C.inDays(p.bday) : "");
   }
 
@@ -55,7 +58,7 @@
     h += '<g id="links"></g>';
     var vis = M.on.filter(function (p) { return p.x != null; });
     vis.forEach(function (p) {
-      var r = p.r, always = p.band <= 2;
+      var r = p.r, always = false;   // names on hover or focus only
       h += '<g class="nd b' + p.band + (p.photo ? " ph" : "") + '" style="--gc:' + esc(p.color) + ";--al:" + p.alpha + '" data-id="' + p.id + '" tabindex="-1" role="button" aria-label="' + esc(label(p)) + '" transform="translate(' + p.x.toFixed(1) + "," + p.y.toFixed(1) + ')">';
       h += '<title>' + esc(p.name) + "</title>";
       h += '<circle class="hit" r="' + (r + 5 * K).toFixed(1) + '"/>';
@@ -64,12 +67,12 @@
       else h += '<text class="ini" style="font-size:' + (r * .78).toFixed(1) + 'px">' + esc(p.ini) + "</text>";
       h += "</g>";
       if (p.threads.length) h += '<circle class="thr" cx="' + (-r * .78).toFixed(1) + '" cy="' + (-r * .78).toFixed(1) + '" r="' + (r * .3).toFixed(1) + '"/>';
-      if (p.pinned) h += '<path class="pin" d="M' + (r * .8).toFixed(1) + "," + (-r * 1.12).toFixed(1) + "l" + (r * .32).toFixed(1) + "," + (r * .32).toFixed(1) + "l" + (-r * .32).toFixed(1) + "," + (r * .32).toFixed(1) + "l" + (-r * .32).toFixed(1) + "," + (-r * .32).toFixed(1) + 'z"/>';
-      if (p.arrow) {
+      if (false && p.pinned) h += '<path class="pin" d="M' + (r * .8).toFixed(1) + "," + (-r * 1.12).toFixed(1) + "l" + (r * .32).toFixed(1) + "," + (r * .32).toFixed(1) + "l" + (-r * .32).toFixed(1) + "," + (r * .32).toFixed(1) + "l" + (-r * .32).toFixed(1) + "," + (-r * .32).toFixed(1) + 'z"/>';
+      if (false && p.arrow) {   // Data pass: the band follows the owner's number now, so no pins or band-move arrows on the map
         var ux = Math.cos(p.ang), uy = Math.sin(p.ang), d = p.arrow === "in" ? -1 : 1, cx = ux * d * (r + 5 * K), cy = uy * d * (r + 5 * K), s = 3.2 * K, nx = -uy, ny = ux;
         h += '<path class="arw" d="M' + (cx - ux * d * s + nx * s).toFixed(1) + "," + (cy - uy * d * s + ny * s).toFixed(1) + "L" + (cx + ux * d * s * .3).toFixed(1) + "," + (cy + uy * d * s * .3).toFixed(1) + "L" + (cx - ux * d * s - nx * s).toFixed(1) + "," + (cy - uy * d * s - ny * s).toFixed(1) + '"/>';
       }
-      h += '<text class="nm' + (always ? " lab" : " hov") + '" style="font-size:' + fs(always ? 12.5 : 12) + 'px" x="0" y="' + (r + 13 * K).toFixed(1) + '">' + esc(always ? p.first : p.name) + "</text></g>";
+      h += '<text class="nm' + (always ? " lab" : " hov") + '" style="font-size:' + fs(always ? 12.5 : 12) + 'px" x="0" y="' + (r + 13 * K).toFixed(1) + '">' + esc(p.name + " · " + (p.close != null ? p.close : "—")) + "</text></g>";
     });
     h += '<g class="me" tabindex="-1" aria-hidden="true"><circle class="disc" r="' + ME.toFixed(1) + '"/><text style="font-size:' + fs(12) + 'px">YOU</text></g>';
     svg.innerHTML = h; declutter(svg, K, ME); paint(svg, M, st);
@@ -113,7 +116,7 @@
         });
     };
     run("text.nm.lab", placed, true);
-    run("text.nm.hov", placed.slice(), false);
+    run("text.nm.hov", placed.slice(), true);   // Data pass: every name is a hover name now, so it may search further for room
   }
 
   /* focus, filters and ties: cheap, runs on every selection, hover or keystroke */
@@ -126,6 +129,9 @@
       e.classList.toggle("on", !!sel && p.id === sel.id); e.classList.toggle("kin", !!kin[p.id]); e.classList.toggle("miss", !match(p, st)); e.classList.toggle("hv", !!hov && p.id === hov.id);
     });
     var L = "", pairs = [], seen = {}, src = sel || hov;
+    /* You → person: a recent strained or conflict moment */
+    M.on.forEach(function (p) { if (!p.strain || p.x == null || !match(p, st)) return; var d = Math.hypot(p.x, p.y) || 1, ux = p.x / d, uy = p.y / d, k = svg._K || 1, a = 24 * k, b = d - (p.r || 9) - 3 * k;
+      L += '<path class="mtie m-' + p.strain + (src && src.id === p.id ? " lit" : "") + '" d="M' + (ux * a).toFixed(1) + "," + (uy * a).toFixed(1) + "L" + (ux * b).toFixed(1) + "," + (uy * b).toFixed(1) + '"><title>' + esc(p.name + ": " + p.strain + " in the last 30 days") + "</title></path>"; });
     if (src) src.links.forEach(function (l) { pairs.push([src, M.byId[l.id]]); });
     if (st.showConn) M.on.forEach(function (a) { a.links.forEach(function (l) { var b = M.byId[l.id]; if (b && !b.off && a.id < b.id) pairs.push([a, b]); }); });
     pairs.forEach(function (pr) {

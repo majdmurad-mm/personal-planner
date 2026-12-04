@@ -8,7 +8,7 @@
   "use strict";
   var SRC = document.currentScript && document.currentScript.src || "", BASE = SRC.replace(/[^\/]*$/, ""), VER = (SRC.match(/[?&]v=([^&]+)/) || [])[1] || "1";
   var C = window.PPPeopleCore, K = window.PPPeopleSky, T = window.PPPeopleTree, TB = window.PPPeopleTable, SC = window.PPPeopleScore, esc = K.esc, av = K.av, BANDS = C.BANDS, QL = C.QL, EN = C.EN;
-  var S = { opts: null, root: null, pp: null, M: null, raw: null, sits: [], links: [], profile: [], history: [], photos: {}, photoFor: {}, profReady: null, loadedFor: null, sitsReady: false, sample: false, view: "sky", persisted: {},
+  var S = { opts: null, root: null, pp: null, M: null, raw: null, sits: [], links: [], profile: [], history: [], moments: [], photos: {}, photoFor: {}, profReady: null, loadedFor: null, sitsReady: false, sample: false, view: "sky", persisted: {},
     st: { sel: null, hov: null, showConn: false, flt: {}, group: "", band: "", quality: "", q: "", narrow: false, all: false, sort: { k: "band", dir: 1 } }, open: null, crop: null };
   var Z = { box: { sky: null, tree: null }, ptrs: {}, n: 0, moved: false };   // zoom: the current viewBox per view (null = fit)
   function $(sel) { return S.root.querySelector(sel); }
@@ -35,8 +35,8 @@
       '<div class="tbl" id="tbl" hidden></div>' +
       '<aside class="rail" id="rail" aria-label="Signals and person details"><div class="pulse" id="pulse"></div><div class="panel" id="panel"></div></aside></main>' +
       '<div class="famshade" id="fam" hidden></div><div class="famshade" id="crop" hidden></div><input type="file" id="photoIn" accept="image/*" hidden>';
-    $("#legend").innerHTML = '<span><i class="lg-dot"></i>Same size for everyone: brighter = closer</span><span><i class="lg-arw" aria-hidden="true">↑↓</i>Moved a band in the last 30 days</span><span><i class="lg-pin"></i>Pinned by you</span><span><i class="lg-thr"></i>Open thread</span>';
-    $("#fBand").innerHTML = '<option value="">Band</option>' + [1, 2, 3, 4].map(function (c) { return '<option value="' + c + '">' + BANDS[c] + "</option>"; }).join("");
+    $("#legend").innerHTML = '<span><i class="lg-dot"></i>Nearer and brighter = closer</span><span><i class="lg-ml"></i>Strained lately</span><span><i class="lg-ml c"></i>Conflict lately</span><span><i class="lg-thr"></i>Open thread</span><span class="soft">Hover or focus a dot for the name and number</span>';
+    $("#fBand").innerHTML = '<option value="">Band</option>' + [1, 2, 3, 4, 5].map(function (c) { return '<option value="' + c + '">' + BANDS[c] + "</option>"; }).join("");
     $("#fQual").innerHTML = '<option value="">Tie</option>' + Object.keys(QL).map(function (q) { return '<option value="' + q + '">' + QL[q] + "</option>"; }).join("");
     S.root.addEventListener("click", onClick); zoomWire($("#sky"));
     var sky = $("#sky");
@@ -44,6 +44,7 @@
     sky.addEventListener("pointerleave", function () { hover(null); });
     sky.addEventListener("focusin", function (e) { var n = e.target.closest && e.target.closest(".nd"); if (n) hover(n.getAttribute("data-id")); });
     S.root.addEventListener("submit", function (e) {
+      if (e.target.dataset && e.target.dataset.closeform) { e.preventDefault(); return saveClose(S.st.sel); }
       var f = e.target, kind = f.dataset && f.dataset.pform; if (!kind) return; e.preventDefault();
       var fd = new FormData(f), who = String(fd.get("who") || "").trim().toLowerCase(), msg = f.querySelector(".msg");
       var hits = S.M.P.filter(function (p) { return !p.archived && p.name.toLowerCase() === who; });
@@ -103,7 +104,7 @@
       if (!S.raw || !S.raw.isSample) { S.raw = C.sample(today); S.raw.isSample = true; S.raw.notesRaw = S.raw.notes.map(function (n) { return { date: n.date, text: n.text, linked_objects: n.people.map(function (id) { return { kind: "person", id: id }; }) }; }); }
       S.raw.photos = S.photos; return S.raw;
     }
-    S.raw = { people: o.people, actions: ctx.actions, events: ctx.events, notes: ctx.notes, notesRaw: ctx.notesRaw || [], sits: S.sits, links: S.links, profile: S.profile, history: S.history, photos: S.photos, today: today };
+    S.raw = { people: o.people, actions: ctx.actions, events: ctx.events, notes: ctx.notes, notesRaw: ctx.notesRaw || [], sits: S.sits, links: S.links, profile: S.profile, history: S.history, moments: S.moments, photos: S.photos, today: today };
     return S.raw;
   }
   function load() {
@@ -116,6 +117,8 @@
         if (r[0].error || r[1].error) { console.warn(r[0].error || r[1].error); say("Some People details could not be loaded."); }
         S.sits = r[0].data || []; S.links = r[1].data || []; S.history = r[2].error ? [] : (r[2].data || []); S.sitsReady = !r[0].error; refresh(); photos();
       }).catch(function (e) { console.warn(e); S.loadedFor = null; });
+    // person moments (Data pass): private like notes, owner-only rows
+    o.sb.from("person_moments").select("*").is("archived_at", null).order("date", { ascending: false }).limit(5000).then(function (r) { if (!r.error) { S.moments = r.data || []; refresh(); } }, function () {});
     // profile notes (your view, research)
     o.sb.from("person_profile_notes").select("*").is("archived_at", null).order("noted_on", { ascending: false }).limit(5000).then(function (r) {
       if (r.error) { S.profReady = false; if (S.st && S.st.sel) panel(); return; }
@@ -142,21 +145,21 @@
     var o = S.opts, M = S.M; if (S.sample || !o.sb || !S.sitsReady || !M) return;
     var today = M.today, todo = M.P.filter(function (p) {
       if (p.archived) return false;
-      var key = p.id + "|" + p.band + "|" + p.score + "|" + today; if (S.persisted[key]) return false;
-      return p.saved.scoreOn !== today || p.saved.band !== p.band || p.saved.bandSince !== p.bandSince || p.saved.score !== p.score;
+      var key = p.id + "|" + p.sband + "|" + p.score + "|" + today; if (S.persisted[key]) return false;
+      return p.saved.scoreOn !== today || p.saved.band !== p.sband || p.saved.bandSince !== p.bandSince || p.saved.score !== p.score;
     });
     if (!todo.length) return;
-    todo.forEach(function (p) { S.persisted[p.id + "|" + p.band + "|" + p.score + "|" + today] = 1; });   // marked before any save, so an overlapping refresh never writes twice
+    todo.forEach(function (p) { S.persisted[p.id + "|" + p.sband + "|" + p.score + "|" + today] = 1; });   // marked before any save, so an overlapping refresh never writes twice
     var chunk = function (i) {
       var part = todo.slice(i, i + 8); if (!part.length) { if (o.onScored) o.onScored(); return; }
       Promise.all(part.map(function (p) {
-        var sc = p.sc, row = { connection_score: p.score, score_on: today, band: p.band, band_since: p.bandSince,
+        var sc = p.sc, row = { connection_score: p.score, score_on: today, band: p.sband, band_since: p.bandSince,
           connection_parts: { tie: sc.parts.tie, tone: sc.parts.tone, contact: sc.parts.contact, tie_type: sc.tieType, mentions_90: sc.mentions90, positive: sc.pos, neutral: sc.neu, strained: sc.neg, days_since: sc.daysSince, v: sc.v } };
         return o.sb.from("people").update(row).eq("id", p.id).then(function (r) {
           if (r.error) throw r.error;
-          var rp = rawPerson(p.id); if (rp) { rp.connectionScore = p.score; rp.scoreOn = today; rp.band = p.band; rp.bandSince = p.bandSince; rp.connectionParts = row.connection_parts; }
-          if (o.onScored) o.onScored(p.id, { connectionScore: p.score, scoreOn: today, band: p.band, bandSince: p.bandSince, connectionParts: row.connection_parts });
-          if (p.moved && p.saved.band !== p.band) {   // the database did not have this move yet: log it once
+          var rp = rawPerson(p.id); if (rp) { rp.connectionScore = p.score; rp.scoreOn = today; rp.band = p.sband; rp.bandSince = p.bandSince; rp.connectionParts = row.connection_parts; }
+          if (o.onScored) o.onScored(p.id, { connectionScore: p.score, scoreOn: today, band: p.sband, bandSince: p.bandSince, connectionParts: row.connection_parts });
+          if (p.moved && p.saved.band !== p.sband) {   // the database did not have this move yet: log it once
             var h = { user_id: o.userId, person_id: p.id, from_band: p.moved.from, to_band: p.moved.to, reason: p.moved.reason, changed_on: today, score: p.score };
             return o.sb.from("person_band_history").insert(h).select().single().then(function (x) { if (!x.error && x.data) S.history.unshift(x.data); });
           }
@@ -273,7 +276,13 @@
     var more = function (n) { return n > 0 ? '<p class="more">and ' + n + " more</p>" : ""; };
     var anyBday = S.M.P.some(function (p) { return !p.archived && p.bm && p.bd; });
     $("#pulse").innerHTML =
-      '<section><h2 class="pp-rule">Needs attention <small>' + (D.need.length || "") + "</small></h2>" + (D.need.length ? D.need.slice(0, 10).map(function (n) { return it(n.p, "<b>" + esc(n.p.name) + "</b>" + (n.tag ? '<span class="tag">' + esc(n.tag) + "</span>" : "") + '<span class="why">' + esc(n.why) + "</span>"); }).join("") + more(D.need.length - 10) : '<p class="empty">Nothing needs you right now.</p>') + "</section>" +
+      (D.who.length ? '<section class="whos"><h2 class="pp-rule">Who\u2019s this? <small>' + D.who.length + "</small></h2>" + D.who.slice(0, 6).map(function (w) {
+          return '<div class="who-q"><p><b>\u201c' + esc(w.said) + '\u201d</b> <span class="soft">· ' + C.fmtDay(w.date) + "</span></p><p class=\"why\">" + esc(w.summary) + ' <span class="tone t-' + esc(w.tone) + '">' + esc(w.tone) + "</span></p><div class=\"acts\">" +
+            w.candidates.map(function (c) { return '<button class="pp-btn sm" data-whopick="' + esc(w.id) + ":" + esc(c.id) + '">' + esc(c.name) + "</button>"; }).join("") + '<button class="pp-link" data-whono="' + esc(w.id) + '">None of them</button></div></div>';
+        }).join("") + '<p class="tell">A name that fits more than one person, or nobody, waits here. It is never guessed.</p></section>' : "") +
+      '<section><h2 class="pp-rule">Needs attention <small>' + (D.need.length || "") + "</small></h2>" + (D.need.length ? D.need.slice(0, 10).map(function (n) {
+        if (n.kind === "suggest") return '<div class="item sugg">' + av(n.p) + '<span><button class="pp-link nmb" data-id="' + n.p.id + '"><b>' + esc(n.p.name) + '</b></button><span class="tag">' + esc(n.tag) + '</span><span class="why">' + esc(n.why) + '</span><span class="acts"><button class="pp-btn br primary sm" data-sapply="' + n.p.id + '">Apply</button><button class="pp-btn br sm" data-sdismiss="' + n.p.id + '">Dismiss</button></span></span></div>';
+        return it(n.p, "<b>" + esc(n.p.name) + "</b>" + (n.tag ? '<span class="tag">' + esc(n.tag) + "</span>" : "") + '<span class="why">' + esc(n.why) + "</span>"); }).join("") + more(D.need.length - 10) : '<p class="empty">Nothing needs you right now.</p>') + "</section>" +
       '<section><h2 class="pp-rule">Coming up <small>30 days</small></h2>' + (D.soon.length ? D.soon.map(function (n) { return it(n.p, "<b>" + esc(n.p.name) + '</b><span class="why">' + esc(n.why) + "</span>"); }).join("") : '<p class="empty">No birthdays or events in the next 30 days.</p>') +
         '<p class="tell">' + (anyBday ? "" : "No birthdays saved yet. ") + 'Tell Claude a birthday (“Sam’s birthday is 4 May”) and it shows up here.</p>' + bdayForm() + "</section>" +
       '<section><h2 class="pp-rule">Recently updated</h2>' + (D.rec.length ? D.rec.map(function (n) {
@@ -285,6 +294,22 @@
   function chip(key, label, extra) { return '<button class="pp-chip" data-open="' + key + '" aria-expanded="' + (S.open === key) + '">' + (extra || "") + esc(label) + "</button>"; }
   function opts(key, title, items, cur) { return S.open !== key ? "" : '<div class="opts"><div class="pp-label">' + title + "</div>" + items.map(function (i) { return '<button class="pp-chip" data-set="' + key + ":" + i[0] + '" aria-pressed="' + (String(cur) === String(i[0])) + '">' + (i[2] || "") + esc(i[1]) + "</button>"; }).join("") + "</div>"; }
   function bar(label, v, note) { return '<li><span>' + esc(label) + '</span><span class="cbar" role="img" aria-label="' + esc(label) + " " + v + ' of 100"><i style="width:' + v + '%"></i></span><span class="cv">' + v + "</span><small>" + esc(note) + "</small></li>"; }
+  /* Data pass: the owner's closeness number decides the band; the computed score is shown below it, folded */
+  function closeHtml(p) {
+    var from = p.closeFrom === "from_circle" ? "from your old circle" : p.closeFrom === "owner" ? "set by you" : p.closeFrom === "claude" ? "set via Claude" : "";
+    return '<div class="closeb"><div class="pp-label">Closeness</div><form class="cl-row" data-closeform="1"><input class="field num" id="closeIn" type="number" min="0" max="100" step="1" inputmode="numeric" value="' + (p.close == null ? "" : p.close) + '" aria-label="Closeness for ' + esc(p.name) + ', 0 to 100" placeholder="—"><span class="cl-of">/ 100</span><button type="button" class="pp-btn br sm" id="closeSave">Save</button>' +
+      '<span class="cl-band">' + (p.close == null ? "not placed yet" : esc(BANDS[p.band]) + " band") + (from ? " · " + from : "") + "</span></form>" +
+      (p.suggest ? '<p class="cl-sugg">' + (p.suggest.dir === "lower" ? "Lower from " : "Raise from ") + p.suggest.from + " to " + p.suggest.to + "? " + esc(p.suggest.why.charAt(0).toUpperCase() + p.suggest.why.slice(1)) + '. <button class="pp-btn br primary sm" data-sapply="' + p.id + '">Apply</button><button class="pp-btn br sm" data-sdismiss="' + p.id + '">Dismiss</button></p>' : "") +
+      '<p class="hint">Inner 85+, Close 65–84, Good 40–64, Wider 15–39, Outer under 15. Only you change it; or tell Claude \u201c' + esc(p.first) + ' is 80\u201d.</p>' +
+      '<details class="cl-more"><summary>How the planner reads it (computed ' + p.score + ")</summary>" + connHtml(p) + "</details></div>";
+  }
+  function momentsHtml(p) {
+    if (!p.moments.length) return "";
+    var TW = { positive: "positive", neutral: "neutral", strained: "strained", conflict: "conflict" };
+    return '<div class="row moments"><div class="pp-label">Moments</div><ul class="mlist">' + p.moments.slice(0, 8).map(function (m) {
+      return '<li><span class="tone t-' + esc(m.tone) + '"><i aria-hidden="true"></i>' + TW[m.tone] + "</span><span>" + esc(m.t) + '<small>' + C.fmtDay(m.date) + (m.contact ? " · in touch" : "") + (m.src === "day_summary" ? " · from a day summary" : m.src === "voice" ? " · by voice" : "") + "</small></span></li>";
+    }).join("") + "</ul>" + (p.moments.length > 8 ? '<p class="soft">and ' + (p.moments.length - 8) + " earlier</p>" : "") + "</div>";
+  }
   function connHtml(p) {
     var sc = p.sc, tieNote = "their circle and " + (/not set/.test(sc.tieType) ? "a steady tie (not set yet; set it below)" : "a " + sc.tieType + " tie");
     var toneNote = sc.mentions90 ? sc.toneWord + " · " + sc.pos + " positive, " + sc.neu + " neutral, " + sc.neg + " strained in 90 days" : "no recent mentions, so neutral";
@@ -292,8 +317,7 @@
     return '<div class="conn"><div class="pp-label">Connection</div><div class="ch"><b>' + esc(BANDS[p.band]) + "</b>" + (p.pinned ? '<span class="pinned">pinned by you</span>' : "") + (p.arrow ? '<span class="arwt">' + (p.arrow === "in" ? "↑ moved in" : "↓ drifted out") + "</span>" : "") + '<span class="cs">' + p.score + "<small>/100</small></span></div>" +
       '<ul class="cparts">' + bar("Tie", sc.parts.tie, tieNote) + bar("Tone", sc.parts.tone, toneNote) + bar("Contact", sc.parts.contact, conNote) + "</ul>" +
       '<p class="explain">' + esc(p.explain) + "</p>" +
-      '<div class="pinrow"><span class="pp-label">Pin to</span>' + [1, 2, 3, 4].map(function (b) { return '<button class="pp-chip" data-pin="' + b + '" aria-pressed="' + (p.pin === b) + '">' + BANDS[b] + "</button>"; }).join("") + (p.pinned ? '<button class="pp-link" data-pin="0">Unpin</button>' : "") + "</div>" +
-      '<p class="hint">Or tell Claude: “keep ' + esc(p.first) + " in my inner circle”. A pin always wins over the score.</p></div>";
+      "</div>";
   }
   function panel() {
     var p = person(S.st.sel), rail = $("#rail"); rail.classList.toggle("person", !!p); if (!p) { $("#panel").innerHTML = ""; return; }
@@ -304,11 +328,12 @@
     if (p.archived) h += '<p class="state">Archived. Hidden from the map and the rest of the planner; nothing was deleted.</p>';
     else if (p.inMemory) h += '<p class="state">In memory. Kept here quietly, off the map.</p>';
     else if (p.quality === "cut_off") h += '<p class="state">Cut off. Kept off the map; change the tie below if that shifts.</p>';
-    if (!p.off) h += connHtml(p);
+    if (!p.off) h += closeHtml(p);
     h += '<div class="sit"><div class="pp-label">Current situation</div>';
     if (S.open === "sit") h += '<textarea id="sitText" aria-label="How things are with ' + esc(first) + '" placeholder="How are things with ' + esc(first) + ' right now?"></textarea><div class="acts"><button class="pp-btn br primary sm" id="sitSave">Save note</button><button class="pp-btn br sm" data-open="">Cancel</button></div>';
     else h += (s ? "<p>" + esc(s.t) + '</p><span class="by">' + by(s) + '<button class="pp-link" data-hide="' + s.id + '">Hide</button></span>' : '<p class="empty">Nothing written yet. Write a line here, or tell Claude how things are with ' + esc(first) + ".</p>") + '<div class="acts"><button class="pp-btn br sm" data-open="sit">' + (s ? "Write an update" : "Write a note") + "</button></div>";
     if (p.sits.length > 1) h += '<details class="hist"><summary>Earlier notes (' + (p.sits.length - 1) + ")</summary><ul>" + p.sits.slice(1).map(function (x) { return "<li>" + esc(x.t) + '<span class="by">' + by(x) + '<button class="pp-link" data-hide="' + x.id + '">Hide</button></span></li>'; }).join("") + "</ul></details>";
+    h += momentsHtml(p);
     h += profileHtml(p, first);
     h += '</div><div class="chips">' + chip("quality", "Tie · " + QL[p.quality]) + chip("energy", p.energy === "neutral" ? "Energy" : (p.energy === "nourishing" ? "← " : "→ ") + EN[p.energy]) + chip("rhythm", p.rhythm ? "Rhythm · " + C.rhythmText(p.rhythm) : "No rhythm") + (p.rel === "Family" || p.rel === "Partner" || p.kinRole ? chip("kin", p.kinRole ? C.KIN[p.kinRole] + (p.kinSide ? " · " + C.SIDE[p.kinSide].toLowerCase() : "") : "Family role") : "") + "</div>" +
       opts("quality", "What kind of tie", Object.keys(QL).map(function (q) { return [q, QL[q]]; }), p.qualitySet ? p.quality : "") +
@@ -462,6 +487,31 @@
     S.opts.sb.from("person_situations").insert({ user_id: S.opts.userId, person_id: id, text: text, noted_on: S.raw.today, author: "me" }).select().single()
       .then(function (r) { if (r.error) return fail(r.error); S.sits.push(r.data); refresh(); }, fail);
   }
+  /* ---------- closeness and moments (Data pass) ---------- */
+  function setClose(id, n, src) {
+    var p = person(id); if (!p) return;
+    patch(id, { closeness: n, closenessSource: src || "owner", closenessSetAt: new Date().toISOString(), circle: n == null ? p.circle : (n >= 85 ? 1 : n >= 65 ? 2 : n >= 40 ? 3 : n >= 15 ? 4 : 5) });
+    say(p.first + (n == null ? " is not placed now." : " is " + n + ", in the " + BANDS[n >= 85 ? 1 : n >= 65 ? 2 : n >= 40 ? 3 : n >= 15 ? 4 : 5] + " band."));
+  }
+  function saveClose(id) {
+    var el = $("#closeIn"), v = el ? el.value.trim() : ""; if (v === "") return setClose(id, null);
+    var n = Math.round(+v); if (!(n >= 0 && n <= 100)) { say("Closeness is a number from 0 to 100."); if (el) el.focus(); return; }
+    setClose(id, n, "owner");
+  }
+  function applySuggest(id) { var p = person(id); if (p && p.suggest) setClose(id, p.suggest.to, "owner"); }
+  function dismissSuggest(id) { var p = person(id); if (!p || !p.suggest) return; patch(id, { closenessDismissed: { dir: p.suggest.dir, from: p.suggest.from, on: S.raw.today } }); say("Dismissed. It won't be suggested again for 30 days."); }
+  function resolveMoment(mid, pid) {
+    var arr = S.sample ? S.raw.moments : S.moments, m = arr.filter(function (x) { return x.id === mid; })[0]; if (!m) return;
+    var was = { person_id: m.person_id, status: m.status }, fields = pid ? { person_id: pid, status: "matched", updated_at: new Date().toISOString() } : { status: "dismissed", updated_at: new Date().toISOString() };
+    Object.assign(m, fields); refresh();
+    var who = pid && person(pid); say(pid ? "Kept as a moment with " + (who ? who.first : "them") + "." : "Set aside.");
+    if (pid && m.is_contact) { var p = person(pid); if (p && (!p.lastDate || p.lastDate <= String(m.date).slice(0, 10))) patch(pid, { lastContactAt: String(m.date).slice(0, 10), lastContactKind: "other" }); }
+    if (S.sample) return;
+    S.opts.sb.from("person_moments").update(fields).eq("id", mid).then(function (r) {
+      if (r.error) { Object.assign(m, was); refresh(); return fail(r.error); }
+      if (S.opts.undo) S.opts.undo("sort out a name", function () { return S.opts.sb.from("person_moments").update(was).eq("id", mid).then(function (u) { if (!u.error) { Object.assign(m, was); refresh(); } }); });
+    }, fail);
+  }
   function hideRow(table, arr, id, label) {
     var i = arr.map(function (x) { return x.id; }).indexOf(id); if (i < 0) return; var row = arr[i];
     arr.splice(i, 1); refresh();
@@ -507,6 +557,10 @@
     if (b.id === "showAll") { S.st.all = !S.st.all; Z.box.sky = null; return body(true); }
     if (b.id === "pill") { var on = S.pp.classList.toggle("pulse-open"); b.setAttribute("aria-expanded", on); return pulse(); }
     if (b.id === "back") { var was = S.st.sel; select(null); return refocus(was); }
+    if (d("data-sapply")) return applySuggest(d("data-sapply"));
+    if (d("data-sdismiss")) return dismissSuggest(d("data-sdismiss"));
+    if (d("data-whopick")) { var wp = d("data-whopick").split(":"); return resolveMoment(wp[0], wp[1]); }
+    if (d("data-whono")) return resolveMoment(d("data-whono"), null);
     if (d("data-id")) return select(d("data-id"));
     if (!p) return;
     if (b.id === "photoAdd") return S.sample && !S.opts.userId ? ($("#photoIn").click()) : $("#photoIn").click();
@@ -524,6 +578,7 @@
     if (d("data-hide")) return hideRow("person_situations", S.sample ? S.raw.sits : S.sits, d("data-hide"), "hide a note about " + p.name);
     if (d("data-unlink")) return hideRow("person_links", S.sample ? S.raw.links : S.links, d("data-unlink"), "remove a link from " + p.name);
     if (d("data-phide")) return hideRow("person_profile_notes", S.sample ? S.raw.profile : S.profile, d("data-phide"), "hide a note about " + p.name);
+    if (b.id === "closeSave") return saveClose(id);
     if (b.id === "aboutSave") { S.open = null; return patch(id, { job: $("#pJob").value.trim() || null, about: $("#pAbout").value.trim() || null }); }
     if (b.id === "opSave") { var ot = $("#opText").value.trim(); if (!ot) return; S.open = null; return addProfile(id, "opinion", ot); }
     if (b.id === "resSave") { var rt = $("#resText").value.trim(), ru = $("#resUrl").value.trim(); if (!rt) return; if (ru && !/^https?:\/\/\S+$/i.test(ru)) return say("The source link should start with https://"); S.open = null; return addProfile(id, "research", rt, ru); }

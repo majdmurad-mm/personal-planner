@@ -8461,7 +8461,8 @@
       circle:nn(r.circle), quality:r.quality||null, energy:r.energy||null, lastContactAt:r.last_contact_at||null, lastContactKind:r.last_contact_kind||null,
       rhythmDays:nn(r.rhythm_days), birthdayMonth:nn(r.birthday_month), birthdayDay:nn(r.birthday_day), birthdayYear:nn(r.birthday_year),
       archivedAt:r.archived_at||null, inMemory:!!r.in_memory, kinRole:r.kin_role||"", kinSide:r.kin_side||"", job:r.job||"", about:r.about||"",
-      photoPath:r.photo_path||null, connectionScore:nn(r.connection_score), connectionParts:r.connection_parts||null, scoreOn:r.score_on||null, band:nn(r.band), bandSince:r.band_since||null, bandPin:nn(r.band_pin), bandPinnedAt:r.band_pinned_at||null };
+      photoPath:r.photo_path||null, connectionScore:nn(r.connection_score), connectionParts:r.connection_parts||null, scoreOn:r.score_on||null, band:nn(r.band), bandSince:r.band_since||null, bandPin:nn(r.band_pin), bandPinnedAt:r.band_pinned_at||null,
+      closeness:nn(r.closeness), closenessSource:r.closeness_source||null, closenessSetAt:r.closeness_set_at||null, closenessDismissed:r.closeness_dismissed||null, aliases:r.aliases||[] };
   }
   function personPayload(snapshot){
     return { id:snapshot.id, name:snapshot.name, relationship:snapshot.relationship, contact:snapshot.contact, notes:snapshot.notes, position:snapshot.position,
@@ -20318,7 +20319,7 @@
   }
   /* People page (constellation and list). Same pattern as Health: loaded on first open, in order, and
      versioned against the service worker's cache-first rule: bump PEOPLE_VER with each release of people/*. */
-  var PEOPLE_VER = "14", peopleLoading = null, peopleNotesMemo = null;
+  var PEOPLE_VER = "15", peopleLoading = null, peopleNotesMemo = null;
   // The 3D graph is parked: it only shows after localStorage.setItem("pp_people_3d", "1").
   function people3dEnabled(){ try{ return localStorage.getItem("pp_people_3d") === "1"; } catch(e){ return false; } }
   function peopleLoadScripts(){
@@ -20359,7 +20360,7 @@
   async function peopleSavePerson(id, patch){
     var p = state.people.concat(state.peopleArchived || []).find(function(x){ return x.id === id; });
     if(!p) throw new Error("person not found");
-    var cols = { quality:"quality", energy:"energy", circle:"circle", rhythmDays:"rhythm_days", lastContactAt:"last_contact_at", lastContactKind:"last_contact_kind", birthdayMonth:"birthday_month", birthdayDay:"birthday_day", kinRole:"kin_role", kinSide:"kin_side", job:"job", about:"about", photoPath:"photo_path", bandPin:"band_pin", bandPinnedAt:"band_pinned_at" };
+    var cols = { closeness:"closeness", closenessSource:"closeness_source", closenessSetAt:"closeness_set_at", closenessDismissed:"closeness_dismissed", quality:"quality", energy:"energy", circle:"circle", rhythmDays:"rhythm_days", lastContactAt:"last_contact_at", lastContactKind:"last_contact_kind", birthdayMonth:"birthday_month", birthdayDay:"birthday_day", kinRole:"kin_role", kinSide:"kin_side", job:"job", about:"about", photoPath:"photo_path", bandPin:"band_pin", bandPinnedAt:"band_pinned_at" };
     var payload = {}, prev = {};
     Object.keys(patch).forEach(function(k){ if(cols[k]){ payload[cols[k]] = patch[k]; prev[k] = p[k]; } });
     var r = await sb.from("people").update(payload).eq("id", id);

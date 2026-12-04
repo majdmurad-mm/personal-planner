@@ -7,7 +7,7 @@
   "use strict";
   var SC = window.PPPeopleScore;
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  var BANDS = ["", "Inner", "Close", "Good", "Wider"], RINGS = BANDS;
+  var BANDS = ["", "Inner", "Close", "Good", "Wider", "Outer"], RINGS = BANDS;   // Data pass: five bands, decided by closeness
   var QL = { strong: "Strong", ok: "Steady", weak: "Faint", strained: "Strained", conflict: "In conflict", cut_off: "Cut off" };
   var EN = { nourishing: "Gives energy", neutral: "Even", draining: "Takes energy" };
   var KIND = { call: "Talked", met: "Met", message: "Messaged", other: "In touch" };
@@ -57,15 +57,34 @@
         first: shortName(r.name), kinRole: KIN[r.kinRole] ? r.kinRole : "", kinSide: SIDE[r.kinSide] ? r.kinSide : "",
         job: r.job || "", about: r.about || "", opinions: [], research: [],
         /* the live constellation */
-        score: sc.score, parts: sc.parts, sc: sc, band: st.band || 4, bandSince: st.since, pinned: !!r.bandPin, pin: r.bandPin || null,
+        /* Data pass: closeness (the owner's 0–100) decides the band, the place in it and the brightness; the computed
+           score keeps its own band (sband) only as history and as an input to the suggestions */
+        close: r.closeness != null ? +r.closeness : null, closeFrom: r.closenessSource || null, unplaced: r.closeness == null, dismissed: r.closenessDismissed || null, aliases: r.aliases || [],
+        band: r.closeness != null ? SC.closeBand(+r.closeness) : 4, sband: st.band || 4, moments: [], strain: null,
+        score: sc.score, parts: sc.parts, sc: sc, bandSince: st.since, pinned: !!r.bandPin, pin: r.bandPin || null,
         moved: st.moved, saved: { band: r.band || null, bandSince: r.bandSince || null, score: r.connectionScore, scoreOn: r.scoreOn || null },
         hist: hh, arrow: SC.arrow(hh, today), photoPath: r.photoPath || null, photo: (raw.photos || {})[r.id] || null,
         daysSince: sc.daysSince, lastMention: sc.lastMention, toneWord: sc.toneWord
       };
       p.explain = SC.explain({ band_pin: p.pin, band: p.band }, sc);
       p.off = p.archived || p.inMemory || p.quality === "cut_off";       // not on the map
-      p.alpha = [0, 1, .86, .64, .46][p.band] || .46;                     // brightness follows closeness; the band is the other cue
+      p.alpha = p.close != null ? +(0.36 + 0.64 * p.close / 100).toFixed(2) : 0.4;   // brightness follows closeness; the band is the other cue
       P.push(p); byId[p.id] = p;
+    });
+    /* person moments (Data pass): history with tones; the last 30 days decide a strain mark on the tie line */
+    var unmatched = [];
+    (raw.moments || []).forEach(function (m) {
+      if (m.archived_at) return;
+      if (m.status === "unmatched") { unmatched.push({ id: m.id, date: m.date, said: m.name_said || "?", summary: m.summary, tone: m.tone, candidates: (m.candidates || []).map(function (id) { return byId[id]; }).filter(Boolean) }); return; }
+      var p = m.status === "matched" && byId[m.person_id]; if (p) p.moments.push({ id: m.id, date: String(m.date).slice(0, 10), t: m.summary, tone: m.tone || "neutral", contact: !!m.is_contact, src: m.source });
+    });
+    unmatched.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    P.forEach(function (p) {
+      p.moments.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+      var rec = p.moments.filter(function (m) { var d = t0 - dayNum(m.date); return d >= 0 && d <= 30; });
+      p.strain = rec.some(function (m) { return m.tone === "conflict"; }) ? "conflict" : rec.some(function (m) { return m.tone === "strained"; }) ? "strained" : null;
+      var rp = (raw.people || []).filter(function (x) { return x.id === p.id; })[0] || {};
+      p.suggest = SC.suggestCloseness({ closeness: p.close, rhythm_days: p.rhythm, last_contact_at: p.lastDate, closeness_dismissed: rp.closenessDismissed || null }, p.moments.map(function (m) { return { date: m.date, tone: m.tone, is_contact: m.contact }; }), today);
     });
     (raw.sits || []).forEach(function (s) { var p = byId[s.person_id]; if (p && !s.archived_at) p.sits.push({ id: s.id, t: s.text, date: s.noted_on, by: s.author === "claude" ? "claude" : "me", at: s.created_at || "" }); });
     P.forEach(function (p) { p.sits.sort(function (a, b) { return a.date === b.date ? (a.at < b.at ? 1 : -1) : (a.date < b.date ? 1 : -1); }); });
@@ -89,7 +108,7 @@
       p.up.sort(function (a, b) { return a.n - b.n; });
       p.overdue = !!(p.rhythm && p.last != null && p.last > p.rhythm);
       p.drift = p.arrow === "out" || p.overdue;
-      p.tense = p.quality === "strained" || p.quality === "conflict" || p.toneWord === "strained";
+      p.tense = p.quality === "strained" || p.quality === "conflict" || p.toneWord === "strained" || !!p.strain;
       p.quiet = !p.off && ((p.band === 1 && (p.daysSince == null || p.daysSince > SC.QUIET[1])) || (p.band === 2 && p.daysSince != null && p.daysSince > SC.QUIET[2]));
     });
     /* sectors: every group with two or more people on the map gets its own slice (the seven biggest), the rest share "Other" */
@@ -102,7 +121,7 @@
     var allGroups = Object.keys(P.reduce(function (o, p) { if (p.group) o[p.group] = 1; return o; }, {})).sort();
     var colors = {}; groups.forEach(function (g) { colors[g.id] = g.color; });
     P.forEach(function (p) { p.color = colors[p.g] || "var(--grp-o)"; p.gLabel = p.g === "~other" ? (p.group || "No group") : p.group; });
-    return { today: today, P: P, byId: byId, groups: groups, allGroups: allGroups, on: on, colors: colors };
+    return { today: today, P: P, byId: byId, groups: groups, allGroups: allGroups, on: on, colors: colors, unmatched: unmatched };
   }
 
   /* the right panel: real signals, gentle words, no scores */
@@ -110,7 +129,9 @@
     var need = [], today = M.today;
     M.on.forEach(function (p) {
       var recentMention = p.lastMention && SC.days(p.lastMention, today) <= 30;
-      if (p.threads.length) need.push({ p: p, w: 0, why: p.threads[0].t, tag: p.threads[0].date ? fmtDay(p.threads[0].date) : "open thread" });
+      if (p.suggest) need.push({ p: p, w: -1, kind: "suggest", s: p.suggest, why: (p.suggest.dir === "lower" ? "Lower from " : "Raise from ") + p.suggest.from + "? " + p.suggest.why.charAt(0).toUpperCase() + p.suggest.why.slice(1) + ".", tag: p.suggest.from + " → " + p.suggest.to });
+      else if (p.threads.length) need.push({ p: p, w: 0, why: p.threads[0].t, tag: p.threads[0].date ? fmtDay(p.threads[0].date) : "open thread" });
+      else if (p.strain) need.push({ p: p, w: 1, why: p.strain === "conflict" ? "A conflict in the last 30 days." : "Something strained in the last 30 days.", tag: p.strain });
       else if (p.tense && recentMention) need.push({ p: p, w: 1, why: "Things sound strained, and they came up recently.", tag: "strained" });
       else if (p.arrow === "out") need.push({ p: p, w: 2, why: "Drifted out to " + BANDS[p.band] + " in the last month.", tag: "drifted" });
       else if (p.quiet) need.push({ p: p, w: 3, why: p.daysSince == null ? "Not mentioned or in touch on record yet." : "Not mentioned or in touch for " + ago(p.daysSince).replace(" ago", "") + ".", tag: BANDS[p.band].toLowerCase() });
@@ -127,16 +148,16 @@
       p.hist.forEach(function (h) { if (h.from_band && h.reason !== "first" && SC.days(String(h.changed_on).slice(0, 10), today) <= 30) rec.push({ p: p, date: String(h.changed_on).slice(0, 10), at: "", kind: "band", h: h }); });
     });
     rec.sort(function (a, b) { return a.date === b.date ? (a.at < b.at ? 1 : -1) : (a.date < b.date ? 1 : -1); });
-    return { need: need, soon: soon.slice(0, 10), rec: rec.slice(0, 6) };
+    return { need: need, soon: soon.slice(0, 10), rec: rec.slice(0, 6), who: M.unmatched || [] };
   }
 
   /* ---------- geometry (viewBox units; K = units per CSS pixel) ----------
      Four fixed bands around You. Rings are the lines between bands; each band holds its people in rows, the
      highest scores on the inside row. Groups are sectors, sized by how many people they hold. */
-  var BAND = { 1: [84, 150], 2: [168, 262], 3: [280, 372], 4: [390, 468] }, RLINE = [0, 159, 271, 381, 478], SECR = 492;
+  var BAND = { 1: [82, 136], 2: [154, 228], 3: [246, 318], 4: [336, 402], 5: [420, 470] }, RLINE = [0, 145, 237, 327, 411, 480], SECR = 492;
   function dotR(K) { return Math.max(9, 9.5 * K); }
   function layout(M, K, bands) {
-    bands = bands || 4;
+    bands = bands || 5;
     var on = M.on.filter(function (p) { return p.band <= bands; }), r = dotR(K);
     var secs = M.groups.map(function (g) { var m = on.filter(function (p) { return p.g === g.id; }); return { g: g, m: m, w: Math.pow(Math.max(m.length, 4), .8) }; }).filter(function (s) { return s.m.length; });
     var gap = secs.length > 1 ? 2.6 : 0, top = secs.length > 1 ? 16 : 0, tot = 360 - top - gap * (secs.length - 1), sum = secs.reduce(function (a, s) { return a + s.w; }, 0), a = -90 + top / 2;
@@ -145,7 +166,7 @@
       s.a0 = a; s.a1 = a + tot * s.w / sum; a = s.a1 + gap;
       for (var c = 1; c <= bands; c++) {
         var m = s.m.filter(function (p) { return p.band === c; }); if (!m.length) continue;
-        m.sort(function (x, y) { return y.score - x.score || (x.name < y.name ? -1 : 1); });
+        m.sort(function (x, y) { return (y.close == null ? -1 : y.close) - (x.close == null ? -1 : x.close) || y.score - x.score || (x.name < y.name ? -1 : 1); });   // closeness: higher sits further in
         /* the band's name sits at the top, in the gap between the first and last sector: dots next to that gap keep clear of it */
         var b = BAND[c], pad = Math.min(2.4, (s.a1 - s.a0) * .12), clear = ((BANDS[c].length * .66 * 12 * K) / 2 + r + 9 * K) / ((b[0] + b[1]) / 2) * 180 / Math.PI - top / 2,
           padA = s === secs[0] ? Math.max(pad, Math.min(clear, (s.a1 - s.a0) * .7)) : pad, padB = s === secs[secs.length - 1] ? Math.max(pad, Math.min(clear, (s.a1 - s.a0) * .7)) : pad,
@@ -169,7 +190,7 @@
   function sample(today) {
     var seed = 90217, rnd = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }, pick = function (a) { return a[Math.floor(rnd() * a.length)]; };
     var people = [], sits = [], links = [], actions = [], events = [], notes = [], profile = [], d = function (n) { return isoAdd(today, -n); };
-    function add(o) { o.id = "s" + people.length; if (o.circle) { o.band = Math.min(o.circle, 4); } people.push(o); return o; }
+    function add(o) { o.id = "s" + people.length; if (o.circle) { o.band = Math.min(o.circle, 4); o.closeness = SC.FROM_CIRCLE[o.circle]; o.closenessSource = "from_circle"; } people.push(o); return o; }
     function sit(p, n, by, t) { sits.push({ id: "t" + sits.length, person_id: p.id, text: t, noted_on: d(n), author: by, created_at: d(n) }); }
     function link(a, b, q) { if (a === b) return; var x = a.id < b.id ? a : b, y = x === a ? b : a; if (links.some(function (l) { return l.person_a === x.id && l.person_b === y.id; })) return; links.push({ id: "l" + links.length, person_a: x.id, person_b: y.id, quality: q || "ok" }); }
     var lena = add({ name: "Lena Hartwig", group: "Partner", relationship: "Partner", kinRole: "partner", circle: 1, quality: "strong", energy: "nourishing", location: "Leipzig", yearMet: 2023, lastContactAt: d(0), lastContactKind: "met" });
@@ -208,7 +229,12 @@
     [lena, mira, omar, ada].forEach(function (x) { link(jonas, x, "strong"); }); link(lena, mira); link(nadia, tomas); link(nadia, mira, "strained");
     var history = [{ id: "h1", person_id: jonas.id, from_band: 1, to_band: 2, reason: "score", changed_on: d(9) }, { id: "h2", person_id: ada.id, from_band: 3, to_band: 2, reason: "score", changed_on: d(4) }];
     jonas.band = 2; jonas.bandSince = d(9); ada.band = 2; ada.bandSince = d(4); omar.bandPin = 1;
-    return { history: history, people: people, sits: sits, links: links, actions: actions, events: events, notes: notes, profile: profile, today: today };
+    jonas.closeness = 95; jonas.closenessSource = "owner";
+    var moments = [{ id: "m1", person_id: nadia.id, status: "matched", date: d(3), summary: "An argument about plans (invented)", tone: "conflict", is_contact: true },
+      { id: "m2", person_id: lena.id, status: "matched", date: d(2), summary: "A long walk together (invented)", tone: "positive", is_contact: true },
+      { id: "m3", person_id: tomas.id, status: "matched", date: d(12), summary: "A tense message (invented)", tone: "strained" },
+      { id: "m4", person_id: null, status: "unmatched", name_said: "Mira", date: d(1), summary: "Mentioned in a conversation (invented)", tone: "neutral", candidates: [mira.id, lena.id] }];
+    return { history: history, people: people, sits: sits, links: links, actions: actions, events: events, notes: notes, profile: profile, moments: moments, today: today };
   }
 
 
