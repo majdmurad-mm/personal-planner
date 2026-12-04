@@ -54,6 +54,43 @@
     return { nodes: nodes, edges: edges, cols: cols, w: Math.max(bx, 400), h: Math.max(by, 400) };
   };
 
+  /* Follow-up (one screen): goals are columns side by side across the width (wrapping only when a column would be
+     narrower than 240 px); in each, the goal at the top, its projects listed down as compact cards on a spine, and under
+     each project its first tasks (indented), then "+ n more". How many tasks show per project is the largest number
+     (3 at most) that lets the tallest column fit the height; "+ n more" opens one list in place. Text stays 12 px+. */
+  var CG = { gh: 44, ph: 46, ch: 42, gap: 5, pgap: 6, indent: 18, more: 22, done: 28, colGap: 22, minCol: 240, maxCol: 440, pad: 4 };
+  M.layoutCols = function (model, expanded, W, H) {
+    var goals = model.goals, n = Math.max(1, goals.length);
+    var perRow = Math.max(1, Math.min(n, Math.floor((W + CG.colGap) / (CG.minCol + CG.colGap))));
+    var colW = Math.min(CG.maxCol, Math.floor((W - CG.colGap * (perRow - 1)) / perRow));
+    var lists = function (g) { var out = g.projects.map(function (p) { return { kind: "project", p: p, list: p.open, id: p.id }; }); if (g.tasks.length) out.push({ kind: "goaltasks", list: g.tasks, id: "goaltasks:" + g.id }); return out; };
+    var colH = function (g, cap) { var h = CG.gh + CG.pgap; lists(g).forEach(function (r) { var show = expanded[r.id] ? r.list.length : Math.min(cap, r.list.length); h += (r.kind === "goaltasks" ? 26 : CG.ph) + CG.gap + show * (CG.ch + CG.gap) + (r.list.length > show || expanded[r.id] ? CG.more + CG.gap : 0) + CG.pgap - CG.gap; }); if (g.done.length) h += CG.done; return h; };
+    var rows = Math.ceil(n / perRow), cap = 3;
+    for (; cap > 0; cap--) { var tall = 0; for (var r = 0; r < rows; r++) { var mx = 0; goals.slice(r * perRow, (r + 1) * perRow).forEach(function (g) { mx = Math.max(mx, colH(g, cap)); }); tall += mx + (r ? 40 : 0); } if (tall <= H) break; }
+    var nodes = [], edges = [], cols = [], y0 = 0, rowMax = 0;
+    goals.forEach(function (g, i) {
+      var r = Math.floor(i / perRow), c = i % perRow; if (c === 0 && i) { y0 += rowMax + 40; rowMax = 0; }
+      var x = c * (colW + CG.colGap), y = y0;
+      var gn = { kind: "goal", id: g.id, g: g, x: x, y: y, w: colW, h: CG.gh }; nodes.push(gn); y += CG.gh + CG.pgap;
+      lists(g).forEach(function (rw) {
+        var isP = rw.kind === "project", nh = isP ? CG.ph : 26;
+        var nd = { kind: rw.kind, id: rw.id, p: rw.p, g: g, x: x + CG.indent, y: y, w: colW - CG.indent, h: nh }; nodes.push(nd); edges.push({ from: gn, to: nd, goal: g.id, project: isP ? rw.p.id : null, col: true });
+        y += nh + CG.gap;
+        var open = !!expanded[rw.id], show = open ? rw.list : rw.list.slice(0, cap);
+        var cards = show.map(function (t, k) { return { t: t, x: x + CG.indent * 2, y: y + k * (CG.ch + CG.gap), w: colW - CG.indent * 2 }; });
+        y += show.length * (CG.ch + CG.gap);
+        var more = rw.list.length - show.length, moreY = y;
+        if (more > 0 || open) y += CG.more + CG.gap;
+        cols.push({ node: nd, goal: g, cards: cards, more: more, expanded: open, moreY: moreY, moreX: x + CG.indent * 2, moreW: colW - CG.indent * 2, done: [], doneY: y });
+        y += CG.pgap - CG.gap;
+      });
+      if (g.done.length) { var dn = { kind: "done", id: "done:" + g.id, g: g, x: x + CG.indent, y: y, w: Math.min(160, colW - CG.indent), h: 24 }; nodes.push(dn); edges.push({ from: gn, to: dn, goal: g.id, project: null, col: true }); y += CG.done; }
+      rowMax = Math.max(rowMax, y - y0);
+    });
+    var w = perRow * colW + (perRow - 1) * CG.colGap, h = y0 + rowMax;
+    return { nodes: nodes, edges: edges, cols: cols, w: Math.max(w, 300), h: Math.max(h, 200), mode: "cols", cap: cap, colW: colW };
+  };
+
   M.mount = function (el, o) {
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var S = { model: null, urls: {}, colours: {}, theme: o.theme || "light", tx: 40, ty: 40, k: 1, expanded: {}, doneOpen: {}, hover: null, focus: null, drag: null, pointers: {}, panel: null, picker: null, phone: false, fitted: false, doneGoal: null };
@@ -85,21 +122,22 @@
         '<button type="button" class="wm-nb" data-nav="1" data-open-project="' + esc(p.id) + '" aria-label="' + esc("Project: " + p.title + ", " + ST[p.status] + (p.deadline && !quiet ? ", next " + dm(p.deadline.date) : "") + ", " + p.open.length + " open tasks. Enter opens the project") + '">' +
         '<span class="wm-pi"><svg class="wm-ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="r-' + p.status + '"/></svg>' + I.projectIcon(p, S.urls) + '</span><span class="wm-pt"><b>' + esc(p.title) + '</b><span class="wm-ps">' + ST[p.status] + " · " + p.open.length + " open</span>" + dl + "</span></button></div>";
     }
-    function edgeD(e) { var a = e.from, b = e.to, x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y, my = y1 + (y2 - y1) / 2; return "M" + x1 + " " + y1 + "V" + my + "H" + x2 + "V" + y2; }
+    function edgeD(e) { if (e.col) { var sx = e.from.x + 9, sy = e.from.y + e.from.h; return "M" + sx + " " + sy + "V" + (e.to.y + e.to.h / 2) + "H" + e.to.x; } var a = e.from, b = e.to, x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y, my = y1 + (y2 - y1) / 2; return "M" + x1 + " " + y1 + "V" + my + "H" + x2 + "V" + y2; }
     function draw() {
       if (!S.model) return;
       S.phone = el.clientWidth < 700;
       root.classList.toggle("phone", S.phone);
       if (S.phone) { drawOutline(); drawTray(); return; }
-      /* goals wrap into rows so the tree fits the width at full size (text stays at least 12 px); a tall tree scrolls down */
-      var vr = view.getBoundingClientRect(), vw = Math.max(320, vr.width - 24);
-      L = M.layout(S.model, S.expanded, vw);
+      /* one screen: the column layout fills the view's width and fits its height (see layoutCols) */
+      var vr = view.getBoundingClientRect(), vw = Math.max(320, vr.width - 24), vh = Math.max(200, vr.height - 24);
+      L = M.layoutCols(S.model, S.expanded, vw, vh);
+      root.classList.add("cols");
       var svg = '<svg class="wm-lines" width="' + (L.w + 200) + '" height="' + (L.h + 200) + '" aria-hidden="true">' + L.edges.map(function (e) { return '<path d="' + edgeD(e) + '" style="--g:' + colour(e.to.g) + '" data-edge-goal="' + esc(e.goal) + '"' + (e.project ? ' data-edge-project="' + esc(e.project) + '"' : "") + "/>"; }).join("") +
-        L.cols.map(function (c) { if (!c.cards.length) return ""; var x = c.node.x + c.node.w / 2, y1 = c.node.y + (c.node.kind === "goaltasks" ? 28 : c.node.h), y2 = c.cards[c.cards.length - 1].y + 10; return '<path class="spine" d="M' + x + " " + y1 + "V" + y2 + '" style="--g:' + colour(c.goal) + '" data-edge-goal="' + esc(c.goal.id) + '"' + (c.node.p ? ' data-edge-project="' + esc(c.node.p.id) + '"' : "") + "/>"; }).join("") + "</svg>";
+        L.cols.map(function (c) { if (!c.cards.length) return ""; var x = L.mode === "cols" ? c.node.x + 9 : c.node.x + c.node.w / 2, y1 = c.node.y + (c.node.kind === "goaltasks" ? (L.mode === "cols" ? 26 : 28) : c.node.h), y2 = c.cards[c.cards.length - 1].y + (L.mode === "cols" ? 22 : 10); return '<path class="spine" d="M' + x + " " + y1 + "V" + y2 + '" style="--g:' + colour(c.goal) + '" data-edge-goal="' + esc(c.goal.id) + '"' + (c.node.p ? ' data-edge-project="' + esc(c.node.p.id) + '"' : "") + "/>"; }).join("") + "</svg>";
       var html = svg + L.nodes.map(nodeHTML).join("");
       L.cols.forEach(function (c) {
-        html += c.cards.map(function (cd) { return '<div class="wm-cwrap" style="left:' + cd.x + "px;top:" + cd.y + "px;width:" + CW + 'px"' + (c.node.p ? ' data-in-project="' + esc(c.node.p.id) + '"' : ' data-in-goal="' + esc(c.goal.id) + '"') + ">" + cardHTML(cd.t, c.goal) + "</div>"; }).join("");
-        if (c.more > 0 || c.expanded) html += '<button type="button" class="wm-more" data-nav="1" data-expand="' + esc(c.node.id) + '" style="left:' + c.node.x + "px;top:" + c.moreY + "px;width:" + CW + 'px">' + (c.expanded ? "Show fewer" : "+ " + c.more + " more") + "</button>";
+        html += c.cards.map(function (cd) { return '<div class="wm-cwrap" style="left:' + cd.x + "px;top:" + cd.y + "px;width:" + (cd.w || CW) + 'px"' + (c.node.p ? ' data-in-project="' + esc(c.node.p.id) + '"' : ' data-in-goal="' + esc(c.goal.id) + '"') + ">" + cardHTML(cd.t, c.goal) + "</div>"; }).join("");
+        if (c.more > 0 || c.expanded) html += '<button type="button" class="wm-more" data-nav="1" data-expand="' + esc(c.node.id) + '" style="left:' + (c.moreX != null ? c.moreX : c.node.x) + "px;top:" + c.moreY + "px;width:" + (c.moreW || CW) + 'px">' + (c.expanded ? "Show fewer" : "+ " + c.more + " more") + "</button>";
         if (c.done.length) {
           var open = !!S.doneOpen[c.node.id];
           html += '<button type="button" class="wm-doneline" data-nav="1" data-done-tasks="' + esc(c.node.id) + '" aria-expanded="' + open + '" style="left:' + c.node.x + "px;top:" + c.doneY + "px;width:" + CW + 'px">done (' + c.done.length + ")</button>";

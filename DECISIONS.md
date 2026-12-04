@@ -1945,3 +1945,28 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Unchanged:** Consors Finanz and other banks keep their monograms.
 - The bank name is still written beside each logo, so the image is decorative (`alt=""`).
 - FINANCE_VER is now 16. The Money suite passes.
+
+## Step 4: the Work tree fits one screen
+
+- **The problem:** the tree (3 goals, 8 projects in your data) was laid out 1,864 px wide. At full size it wrapped
+  into rows, so the third goal fell below the screen and the page scrolled.
+- **A column tree** (`PPWorkMap.layoutCols`):
+  - Each goal is a column, side by side across the width. Columns wrap only if one would be narrower than 240 px.
+  - Each column has the goal at the top, its projects listed down as compact cards on a spine, and each project's
+    first tasks indented under it.
+  - How many tasks show per project is the largest number (at most 3) that lets the tallest column fit the height,
+    followed by "+ n more", which opens that list in place. In the test data that's 3 at 1440×900 and 2 at 1570×585.
+- **Compact sizes:**
+  - goal 44 px, project 46 px, task card 42 px, on one line each, plus the meta line;
+  - text at least 12 px (titles 13.5–14 px);
+  - the loose-tasks panel is 210 px (was 272);
+  - the [Tree] [Timeline] switch moved into the header row.
+- **No page scroll.**
+  - The Work page dropped its full-screen minimum height on the tree view.
+  - The map's height now subtracts the app's own bottom padding. That padding was why your page scrolled even when
+    the tree fit.
+  - Checked in the real app: all three goals are visible, nothing is cut off, and the page doesn't scroll.
+- **Kept:** no zoom, no pan; the shades by priority; dragging a task onto a project; the keyboard moves.
+- **Fallback:** if a tree can't fit even with no tasks shown, the view scrolls down inside itself, never sideways and
+  never the page. I chose this over shrinking text below 12 px.
+- WORK_VER is now 14.

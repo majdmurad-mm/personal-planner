@@ -33,8 +33,8 @@
       var hours = S.raw.workHoursSet && h ? '<b>' + String(h.done).replace(".", ",") + ' h</b><small>' + (h.planned ? String(h.planned).replace(".", ",") + " h more planned" : "nothing more planned") + "</small>" : '<b>—</b><button type="button" class="pp-btn br sm" data-act="myweek">Set work hours</button>';
       var chips = d14.length ? d14.map(function (d) { return '<button type="button" class="pp-chip wk-dchip" data-fly="' + esc(d.project_id) + '" title="' + esc(wdm(d.date) + ": " + (d.kind === "project due" ? d.project + " due" : d.title + " (" + d.project + ")")) + '"><time>' + esc(dm(d.date)) + "</time> " + esc(d.kind === "project due" ? d.project : d.title) + "</button>"; }).join("") : '<span class="none">none</span>';
       var money = m ? '<b class="' + (m.earned == null || S.unblur ? "" : "blur") + '"' + (m.earned == null ? "" : ' data-blur="1" tabindex="0" role="button" aria-label="Income hidden: show"') + ">" + esc(m.earned == null ? "—" : Math.round(m.earned).toLocaleString("de-DE") + " €") + "</b><small>" + (m.open_invoices.length ? m.open_invoices.length + (m.open_invoices.length === 1 ? " open invoice" : " open invoices") + (m.open_invoices[0].due_on ? ", next " + (m.open_invoices[0].due_about ? "~" : "") + esc(dm(m.open_invoices[0].due_on)) : "") : "no open invoice") + "</small>" : '<b>—</b>';
-      return '<header class="wk-strip"><h1 class="wk-t" tabindex="-1">Work</h1><div class="wk-s"><span class="lab">Hours on work this week</span>' + hours + '</div><div class="wk-s wk-dl"><span class="lab">Deadlines, next 14 days</span><div class="wk-chips">' + chips + '</div></div><div class="wk-s"><span class="lab">' + esc((ov.sides[1] && ov.sides[1].name) || "Side work") + ' income · from Money</span>' + money + '</div><button type="button" class="pp-btn br sm" data-act="new-project" data-side="">+ Project</button></header>' +
-        (S.form ? formHTML() : "") + '<div class="pp-tabs wk-views" role="group" aria-label="View"><button type="button" class="pp-tab" data-wview="tree" aria-pressed="' + (S.wview !== "timeline") + '">Tree</button><button type="button" class="pp-tab" data-wview="timeline" aria-pressed="' + (S.wview === "timeline") + '">Timeline</button></div>' +
+      return '<header class="wk-strip"><h1 class="wk-t" tabindex="-1">Work</h1>' + '<div class="pp-tabs wk-views" role="group" aria-label="View"><button type="button" class="pp-tab" data-wview="tree" aria-pressed="' + (S.wview !== "timeline") + '">Tree</button><button type="button" class="pp-tab" data-wview="timeline" aria-pressed="' + (S.wview === "timeline") + '">Timeline</button></div>' + '<div class="wk-s"><span class="lab">Hours on work this week</span>' + hours + '</div><div class="wk-s wk-dl"><span class="lab">Deadlines, next 14 days</span><div class="wk-chips">' + chips + '</div></div><div class="wk-s"><span class="lab">' + esc((ov.sides[1] && ov.sides[1].name) || "Side work") + ' income · from Money</span>' + money + '</div><button type="button" class="pp-btn br sm" data-act="new-project" data-side="">+ Project</button></header>' +
+        (S.form ? formHTML() : "") +
         '<div id="wmap" class="wk-map' + (S.wview === "timeline" ? " is-gantt" : "") + '"></div>';
     }
     function overview() {
@@ -142,7 +142,7 @@
     function render(keepMap) {
       wk.dataset.theme = theme;
       if (!S.raw) { wk.innerHTML = '<div class="wrap">' + (S.err ? '<section class="card"><h2>Work could not be read</h2><p class="none">' + esc(S.err) + '</p><button class="btn" data-act="reload">Try again</button></section>' : '<p class="none" style="padding:40px 0">Reading your work…</p>') + "</div>"; return; }
-      if (S.view !== "project" && keepMap && S.wview === "timeline" && root.querySelector("#wmap")) { var st0 = root.querySelector(".wk-strip"); if (st0) st0.outerHTML = mapPage().split('<div class="pp-tabs wk-views"')[0]; drawGantt(); return; }
+      if (S.view !== "project" && keepMap && S.wview === "timeline" && root.querySelector("#wmap")) { var st0 = root.querySelector(".wk-strip"); if (st0) st0.outerHTML = mapPage().split('<div id="wmap"')[0]; drawGantt(); return; }
       if (S.view !== "project" && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); return; }
       if (map) { map.destroy(); map = null; }
       wk.classList.toggle("onmap", S.view !== "project");
@@ -158,7 +158,10 @@
       var I = window.PPWorkIcons, col = function (g) { var c = I.colourOf(g, g.index); return theme === "dark" ? I.darkOf(c) : c; };
       el.style.height = "auto"; el.innerHTML = window.PPWorkGantt.html(W.map(S.raw, S.raw.today), S.gwin, S.raw.today, col);
     }
-    function fitMap() { var m = root.querySelector("#wmap"); if (!m) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY); m.style.height = Math.max(420, (document.documentElement.clientHeight || window.innerHeight) - top - 12) + "px"; }
+    function fitMap() { var m = root.querySelector("#wmap"); if (!m || m.classList.contains("is-gantt")) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY), outer = 0;
+      for (var e = host; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { var cs = getComputedStyle(e); outer += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.marginBottom) || 0); }   /* the app around the page: one screen, no page scroll */
+      var wrapPad = parseFloat(getComputedStyle(root.querySelector(".wrap") || m).paddingBottom) || 0;
+      m.style.height = Math.max(300, (document.documentElement.clientHeight || window.innerHeight) - top - outer - wrapPad - 8) + "px"; }
     window.addEventListener("resize", fitMap);
     [].forEach.call(root.querySelectorAll("link"), function (l) { l.addEventListener("load", function () { fitMap(); }); });
     function mountMap() {

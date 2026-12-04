@@ -413,3 +413,34 @@ h1[tabindex="-1"]:focus{outline:none}
 .gt-legend .lg-td{width:2px;height:12px;background:var(--p-time,#C2620A)}
 .gt-legend .lg-cut{width:14px;height:10px;border-right:3px dotted var(--ui-ink)}
 @container wk (max-width:700px){ .gt{--lab:120px} }
+/* ---------- Follow-up: the column tree fits one screen (compact nodes; text 12 px and up) ---------- */
+.wm.cols{grid-template-columns:minmax(0,1fr) 210px}
+.wm.cols .wm-node .wm-nb{gap:8px;padding:5px 8px}
+.wm.cols .wm-goal .wm-nb{border-top-width:4px;padding-top:4px}
+.wm.cols .wm-badge,.wm.cols .wm-badge .wi{width:30px;height:30px}
+.wm.cols .wm-badge .wmono text{font-size:13px}
+.wm.cols .wm-gt b{font-size:14px;-webkit-line-clamp:1}
+.wm.cols .wm-gt small{font-size:12px}
+.wm.cols .wm-gt .lab{display:none}
+.wm.cols .wm-ico{top:4px;right:4px}
+.wm.cols .wm-pi,.wm.cols .wm-ring{width:30px;height:30px}
+.wm.cols .wm-pi .wi,.wm.cols .wm-pi svg:not(.wm-ring){max-width:18px;max-height:18px}
+.wm.cols .wm-pt b{font-size:14px;-webkit-line-clamp:1}
+.wm.cols .wm-pt{grid-template-columns:auto 1fr;column-gap:8px;align-items:baseline}
+.wm.cols .wm-pt b{grid-column:1/3}
+.wm.cols .wm-ps,.wm.cols .wm-dl{font-size:12px}
+.wm.cols .wm-gtasks{display:flex;align-items:center;padding:0 8px}
+.wm.cols .wm-card{min-height:0;height:42px;border-top-width:3px}
+.wk-strip .wk-views{margin:0;padding:2px}
+.wk-strip .wk-views .pp-tab{min-height:32px;padding:4px 10px}
+.wm.cols .wm-cmain{padding:3px 4px 3px 8px;gap:1px;grid-template-columns:auto 1fr;column-gap:6px;align-items:baseline}
+.wm.cols .wm-code{font-size:12px}
+.wm.cols .wm-ct{font-size:13.5px;-webkit-line-clamp:1}
+.wm.cols .wm-cm{grid-column:1/3;font-size:12px}
+.wm.cols .wm-st{width:26px}
+.wm.cols .wm-more,.wm.cols .wm-doneline{height:22px;font-size:12px;padding:0 8px}
+.wm.cols .wm-lines path{stroke-width:1.5}
+.wm.cols .wm-tray{padding:10px 8px}
+.wm.cols .wm-tray .wm-card{height:auto;min-height:44px}
+.wm.cols .wm-tn{font-size:12.5px}
+.wk.onmap{min-height:0}   /* the tree fits one screen: no forced full height under it */
