@@ -22053,7 +22053,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "15", workLoading = null, workHandle = null;
+  var WORK_VER = "16", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap) return Promise.resolve();
     if(workLoading) return workLoading;
@@ -22066,11 +22066,11 @@
     var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
     var got = await Promise.all([
       rows(sb.from("projects").select("*").is("archived_at", null)),
-      rows(sb.from("goals").select("id,title,category,pillar,side,archived_at,colour,map_icon,map_pos,created_at")),
+      rows(sb.from("goals").select("*")),   // V2.1: the goal page shows due, score and the goal's notes too
       rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority").is("archived_at", null)),
       rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
       rows(sb.from("project_stats").select("*")),
-      rows(sb.from("links").select("id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
+      rows(sb.from("links").select("id,from_kind,from_id,to_kind,to_id,archived_at").in("from_kind", ["project", "goal"]).is("archived_at", null)),
       rows(sb.from("milestones").select("id,title,date,year,month,sort_date,project_id,archived_at").not("project_id", "is", null).is("archived_at", null)),
       rows(sb.from("fin_invoices").select("id,project_id,title,client,due_on,due_precision,amount,status,archived_at").is("archived_at", null)),
       rows(sb.from("comm_accounts").select("id,provider,label,status,last_error,last_sync_at,archived_at"))
@@ -22090,7 +22090,7 @@
     var upl = got[0].concat(got[1]).map(function(r){ return /^upload:/.test(r.map_icon || "") ? r.map_icon.slice(7) : null; }).filter(Boolean), iconUrls = {};
     if(upl.length){ try { var su = await sb.storage.from("work-icons").createSignedUrls(upl, 3600); (su.data || []).forEach(function(x){ if(x.signedUrl) iconUrls[x.path] = x.signedUrl; }); } catch(e){} }
     return { today:today, iconUrls:iconUrls, workHoursSet:workHoursSet, projects:got[0], goals:got[1], actions:got[2], events:got[3], stats:got[4], links:links, milestones:got[6], invoices:got[7], accounts:got[8],
-      messages:more[0], documents:more[1], notes:(state.journal || []).filter(function(n){ return nIds.indexOf(n.id) >= 0 || (n.linkedObjects || []).some(function(o){ return o && o.kind === "project"; }); }).map(function(n){ return { id:n.id, title:n.title, text:n.text, date:n.date, note_type:n.noteType, linked_objects:n.linkedObjects || [], archived_at:null }; }),
+      messages:more[0], documents:more[1], notes:(state.journal || []).filter(function(n){ return nIds.indexOf(n.id) >= 0 || (n.linkedObjects || []).some(function(o){ return o && (o.kind === "project" || o.kind === "goal"); }); }).map(function(n){ return { id:n.id, title:n.title, text:n.text, date:n.date, note_type:n.noteType, linked_objects:n.linkedObjects || [], archived_at:null }; }),
       hoursWeek:hoursWeek };
   }
   async function workSaveProject(id, patch){
@@ -22118,6 +22118,12 @@
   }
   async function workAddTask(pid, t){
     var res = await safeInsert("actions", { title:t.title, date:t.date || null, parent_type:"project", parent_id:pid, priority:"P2", category:"Career", pillar:"work", kind:"task", source:"me" }, state.actions);
+    if(res.error){ dbErrorToast(res.error, "Couldn't add"); throw new Error("That task could not be added."); }
+    pushUndo("add a task", async function(){ await sb.from("actions").update({ archived_at:new Date().toISOString() }).eq("id", res.data.id); if(workHandle) workHandle.update({ refresh:true }); loadAll().then(renderAll); });
+    await loadAll(); renderStats();
+  }
+  async function workAddGoalTask(gid, t){
+    var res = await safeInsert("actions", { title:t.title, date:t.date || null, parent_type:"goal", parent_id:gid, priority:"P2", category:"Career", pillar:"work", kind:"task", source:"me" }, state.actions);
     if(res.error){ dbErrorToast(res.error, "Couldn't add"); throw new Error("That task could not be added."); }
     pushUndo("add a task", async function(){ await sb.from("actions").update({ archived_at:new Date().toISOString() }).eq("id", res.data.id); if(workHandle) workHandle.update({ refresh:true }); loadAll().then(renderAll); });
     await loadAll(); renderStats();
@@ -22216,7 +22222,9 @@
         onLink:workLink, onUnlink:workUnlink, onSearch:workSearch,
         onOpenTask:function(id){ homeOpenItem(id); }, onOpenEmail:workOpenEmail, onOpenDoc:workOpenDoc,
         onOpenNote:function(id){ showSection("self"); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
-        onOpenGoal:function(id){ openGoalDetailPage(id); }
+        onOpenGoal:function(id){ openGoalDetailPage(id); },
+        // V2.1: the goal page lives in Work; its fields are edited in the planner's goal form, its plan (Gantt) keeps its page
+        onEditGoal:function(id){ editGoal(id); }, onGoalPlan:function(id){ openGoalDetailPage(id); }, onAddGoalTask:workAddGoalTask
       });
       setHash(want && want.project ? "project" : "overview", want && want.project);
     }).catch(function(err){

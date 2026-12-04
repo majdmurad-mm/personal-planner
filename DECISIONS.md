@@ -2240,3 +2240,28 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
     itself, never sideways.
   - The old "at most 3 tasks, then + n more" cut-off is gone. An open project shows all its open tasks.
 - WORK_VER is now 15.
+
+## Step 5: the goal page
+
+- **Where it lives:** a goal opens inside Work, in the project template's look (paper and orange, depth tokens),
+  instead of the old goal page. Clicking a goal on the tree, or a goal link on a project page, opens it.
+  [ ← Back ] returns to the tree.
+- **What's on it:**
+  - A header with the goal's badge, name, pillar chip, and a progress bar (tasks done out of all tasks under the
+    goal and its projects). The score shows next to it when the goal has one.
+  - An info bar: due (or "Ongoing"), status (with the next deadline), projects (and how many are done), and open
+    tasks (and how many are overdue).
+  - Its projects as cards (status, next due, open count), each with its open tasks underneath on a branch line in the
+    goal's colour. Done projects are folded into "done (n)".
+  - Tasks under the goal with no project, with an add field. A task added there goes to Things under the goal.
+  - Linked notes and documents: the goal's own, and its projects' ("via project"). They're read-only, and nothing
+    writes to the journal.
+  - The goal's own notes (`notes_md`), read-only here.
+- **Every existing field and action is kept:**
+  - [ Edit goal ] opens the planner's goal form, with every field: title, priority, area, due or ongoing, score and
+    its mode, health, icon, linked people, secondary goals, delete.
+  - [ Plan ] opens the goal's plan (the Gantt with dependencies) and the notes editor, which keep their full page.
+  - Considered: moving the Gantt and the notes editor into this page too. That would mean rebuilding two working
+    editors, which the brief didn't ask for, so I linked to them instead.
+- **Data:** Work now reads every goal column and the links made from goals, as well as those made from projects.
+- WORK_VER is now 16.

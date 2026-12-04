@@ -463,3 +463,24 @@ h1[tabindex="-1"]:focus{outline:none}
 .wo-done summary{font:500 12px/1.4 var(--ui-mono);color:var(--ui-muted);cursor:pointer;padding:4px 0}
 .wo-done .faded{opacity:.6;text-decoration:line-through}
 .wm.cols .wm-cwrap.faded{opacity:.72}
+/* V2.1: the goal page, in the project template's look */
+.gp-head .gp-badge{cursor:default}
+.gp-head .gp-badge .wm-badge,.gp-head .gp-badge svg,.gp-head .gp-badge .wi,.gp-head .gp-badge img{width:40px;height:40px}
+.gp-prog{display:inline-flex;align-items:center;gap:8px;font-size:13px}
+.gp-bar{display:inline-block;width:140px;height:8px;border-radius:4px;background:var(--ui-inset,var(--inset));box-shadow:var(--inset-1,none);overflow:hidden}
+.gp-bar i{display:block;height:100%;background:var(--g);border-radius:4px}
+.gp-prog b{font:600 14px/1 var(--ui-mono)}
+.gp-prog small{color:var(--ui-muted);font-size:12.5px}
+.gp-sec{margin-top:14px}
+.gp-sec .sh{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gp-cards{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));align-items:start}
+.gp-p{display:grid;gap:6px}
+.gp-p .pcard b{display:flex;align-items:center;gap:8px}
+.gp-pi{display:inline-grid;place-items:center;width:24px;height:24px;color:var(--g)}
+.gp-pi .wi,.gp-pi svg,.gp-pi img{width:20px;height:20px}
+.gp-tasks{margin:0 0 0 14px;padding-left:10px;border-left:2px solid color-mix(in srgb,var(--g) 55%,transparent)}
+.gp-done{margin-top:12px}
+.gp-done summary{cursor:pointer;font:500 13px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.gp-md{white-space:pre-wrap;font-size:14.5px;line-height:1.55;max-width:75ch}
+.rows b.dn{text-decoration:line-through;color:var(--ui-muted)}
+.gp .info{margin-top:14px}

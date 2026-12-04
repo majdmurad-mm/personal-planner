@@ -92,6 +92,50 @@
       var inv = M.invoices.length ? '<h3>Invoices</h3><ul class="rows">' + M.invoices.map(function (i) { return '<li><div class="row"><time>' + esc(i.due_on ? (i.due_about ? "~" : "") + dm(i.due_on) : "—") + "</time><span><b>" + esc(i.title) + "</b><small>" + esc(i.status) + '</small></span><em class="' + (i.amount == null ? "" : "blur") + '"' + (i.amount == null ? "" : ' data-blur="1"') + ">" + esc(i.amount == null ? "amount not entered" : Math.round(i.amount).toLocaleString("de-DE") + " €") + "</em></div></li>"; }).join("") + "</ul>" : "";
       return '<div class="two"><div><h3>Goal</h3><p class="' + (O.aim ? "" : "none") + '">' + esc(O.aim || "Not written yet.") + '</p><h3>Description</h3><p class="' + (O.summary ? "" : "none") + '">' + esc(O.summary || "Not written yet.") + "</p>" + inv + "</div><div><h3>Key links</h3>" + links + "</div></div><h3>Milestones</h3>" + line;
     }
+    /* ---------------- the goal page (V2.1): the project template's look for a goal ----------------
+       Header (badge, name, pillar, progress), an info bar (due, status, projects, open tasks), its projects as cards with
+       their open tasks underneath, tasks under the goal with no project, linked notes and documents, the goal's own notes.
+       Every field stays editable through [ Edit goal ] (the planner's goal form); the plan (Gantt) keeps its own page. */
+    function goalPage() {
+      var Mp = W.map(S.raw, S.raw.today), g = Mp.goals.filter(function (x) { return x.id === S.id; })[0], graw = (S.raw.goals || []).filter(function (x) { return x.id === S.id; })[0];
+      if (!g || !graw) return '<p class="none">That goal is not here any more. <button class="link" data-act="back">Back to Work</button></p>';
+      var I = window.PPWorkIcons, T = S.raw.today, col = I.colourOf(graw, Math.max(0, g.index)), colT = theme === "dark" ? I.darkOf(col) : col;
+      var all = g.projects.concat(g.done), openN = g.tasks.length + g.projects.reduce(function (s, p) { return s + p.open.length; }, 0);
+      var doneN = g.doneTasks + all.reduce(function (s, p) { return s + p.doneTasks.length; }, 0), total = openN + doneN, pct = total ? Math.round(100 * doneN / total) : null;
+      var late = g.tasks.concat([].concat.apply([], g.projects.map(function (p) { return p.open; }))).filter(function (t) { return t.overdue; }).length;
+      var next = g.projects.map(function (p) { return p.deadline ? Object.assign({ project: p.title, pid: p.id }, p.deadline) : null; }).filter(Boolean).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
+      var stName = !g.projects.length && g.done.length ? "Done" : g.projects.some(function (p) { return p.status === "active"; }) ? "Active" : g.projects.length ? "Waiting" : "No projects yet";
+      var pillar = graw.pillar || (g.side ? "work" : null);
+      var head = '<header class="phead wk-ph gp-head" style="--g:' + colT + '"><span class="wk-band" aria-hidden="true"></span><button class="pp-btn br sm back" data-act="back">← Back</button><div class="wk-phrow"><span class="wk-picon gp-badge" aria-hidden="true">' + I.badge(g, S.raw.iconUrls) + '</span><div class="ptitle"><p class="eyebrow ar">Goal' + (g.side ? " · " + esc(W.sideName(g.side) || "Work") : "") + '</p><h1 tabindex="-1">' + esc(g.title) + '</h1><p class="subt">' + (pillar ? chip(pillar) : "") +
+        '<span class="gp-prog" role="img" aria-label="' + esc(pct == null ? "No tasks yet" : "Progress " + pct + " %, " + doneN + " of " + total + " tasks done") + '"><span class="gp-bar"><i style="width:' + (pct || 0) + '%"></i></span><b>' + (pct == null ? "no tasks yet" : pct + " %") + "</b>" + (total ? "<small>" + doneN + " of " + total + " tasks done</small>" : "") + "</span>" + (graw.score != null ? "<span>score " + esc(graw.score) + "</span>" : "") + "</p></div>" +
+        '<div class="acts"><button class="pp-btn br" data-act="edit-goal">Edit goal</button><button class="pp-btn br" data-act="goal-plan">Plan</button></div></div></header>';
+      var info = '<section class="info" aria-label="Info bar">' +
+        '<div class="f"><span class="lab">Due</span><b>' + esc(graw.ongoing ? "Ongoing" : graw.due ? dmy(graw.due) : "—") + "</b>" + (graw.due && !graw.ongoing ? "<small>" + esc(rel(graw.due, T) || "") + "</small>" : "") + "</div>" +
+        '<div class="f"><span class="lab">Status</span><b>' + esc(stName) + "</b><small>" + esc(next ? "next: " + dm(next.date) + " · " + (next.kind === "project due" ? next.project + " due" : next.title) : "no deadline ahead") + "</small></div>" +
+        '<div class="f"><span class="lab">Projects</span><b>' + g.projects.length + "</b><small>" + (g.done.length ? g.done.length + " done" : "none done yet") + "</small></div>" +
+        '<div class="f"><span class="lab">Open tasks</span><b>' + openN + "</b><small>" + (late ? late + " overdue" : "none overdue") + "</small></div></section>";
+      var trow = function (t, done) { return '<li><button data-task="' + esc(t.id) + '"><time>' + esc(done ? "done" : t.date ? wdm(t.date) : "no date") + "</time><span><b" + (done ? ' class="dn"' : "") + ">" + esc(t.title) + "</b><small>" + esc(t.code + (t.status === "waiting" ? " · waiting" : "") + (t.minutes ? " · " + t.minutes + " min" : "")) + "</small></span>" + (t.overdue ? '<em class="late">overdue</em>' : "") + "</button></li>"; };
+      var pcard = function (p) {
+        var quiet = p.status !== "active";
+        return '<li class="gp-p"><button class="pcard" data-project="' + esc(p.id) + '"><span class="ph">' + status(p.status) + (p.open.some(function (t) { return t.overdue; }) ? '<span class="late">overdue</span>' : "") + '</span><b><span class="gp-pi" aria-hidden="true">' + I.projectIcon(p, S.raw.iconUrls) + "</span>" + esc(p.title) + '</b><span class="pm"><span>' + (p.deadline && !quiet ? "Next: " + esc(dm(p.deadline.date)) + (p.deadline.kind === "project due" ? " (due)" : " · " + esc(p.deadline.title)) : quiet ? esc(W.STATUS_NAME[p.status] || p.status) : "No deadline set") + "</span><span>" + (p.open.length ? p.open.length + (p.open.length === 1 ? " open task" : " open tasks") : "no open tasks") + "</span></span></button>" +
+          (p.open.length ? '<ul class="rows gp-tasks">' + p.open.map(function (t) { return trow(t); }).join("") + "</ul>" : "") + "</li>";
+      };
+      var projects = '<section class="card gp-sec" aria-label="Projects"><div class="sh"><h3>Projects <i>' + g.projects.length + "</i></h3>" + (g.side ? '<button class="btn sm" data-act="new-project" data-side="' + esc(g.side) + '">+ Project</button>' : "") + "</div>" + (S.form ? formHTML() : "") +
+        (g.projects.length ? '<ul class="cards gp-cards">' + g.projects.map(pcard).join("") + "</ul>" : '<p class="none">No open project under this goal.</p>') +
+        (g.done.length ? '<details class="gp-done"><summary>done (' + g.done.length + ")</summary>" + '<ul class="rows">' + g.done.map(function (p) { return '<li><button data-project="' + esc(p.id) + '"><time>done</time><span><b class="dn">' + esc(p.title) + "</b><small>" + p.doneTasks.length + " tasks done</small></span></button></li>"; }).join("") + "</ul></details>" : "") + "</section>";
+      var loose = '<section class="card gp-sec" aria-label="Tasks under the goal"><div class="sh"><h3>Under the goal, no project <i>' + g.tasks.length + '</i></h3></div><form class="addrow" data-form="goaltask"><label class="grow"><span class="sr">New task under this goal</span><input name="title" placeholder="Add a task under this goal" maxlength="200" required></label><label><span class="sr">Date</span><input type="date" name="date"></label><button class="btn pri">Add</button></form>' +
+        (g.tasks.length ? '<ul class="rows">' + g.tasks.map(function (t) { return trow(t); }).join("") + "</ul>" : '<p class="none">Nothing open directly under the goal.</p>') + "</section>";
+      // linked notes and documents: the goal's own, then its projects'
+      var pIds = all.map(function (p) { return p.id; }), pName = {}; all.forEach(function (p) { pName[p.id] = p.title; });
+      var lk = (S.raw.links || []).filter(function (l) { return !l.archived_at && ((l.from_kind === "goal" && l.from_id === g.id) || (l.from_kind === "project" && pIds.indexOf(l.from_id) >= 0)); });
+      var docs = []; lk.filter(function (l) { return l.to_kind === "document"; }).forEach(function (l) { var d = (S.raw.documents || []).filter(function (x) { return x.id === l.to_id && !x.archived_at; })[0]; if (d && !docs.some(function (x) { return x.d.id === d.id; })) docs.push({ d: d, via: l.from_kind === "goal" ? null : pName[l.from_id] }); });
+      var nIds = lk.filter(function (l) { return l.to_kind === "note"; }).map(function (l) { return l.to_id; });
+      var notes = (S.raw.notes || []).filter(function (n) { return nIds.indexOf(n.id) >= 0 || (n.linked_objects || []).some(function (o) { return o && (o.id === g.id || pIds.indexOf(o.id) >= 0); }); }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+      var linked = '<section class="card gp-sec two" aria-label="Linked notes and documents"><div><h3>Notes <i>' + notes.length + "</i></h3>" + (notes.length ? '<ul class="rows">' + notes.slice(0, 20).map(function (n) { var via = (n.linked_objects || []).filter(function (o) { return o && pIds.indexOf(o.id) >= 0; })[0]; return '<li><button data-note="' + esc(n.id) + '"><time>' + esc(dm(n.date)) + "</time><span><b>" + esc(n.title || String(n.text || "").split("\n")[0].slice(0, 80) || "Note") + "</b><small>" + esc(via ? "via " + pName[via.id] : "linked to the goal") + "</small></span></button></li>"; }).join("") + "</ul>" : '<p class="none">No note is linked to this goal or its projects.</p>') +
+        '</div><div><h3>Documents <i>' + docs.length + "</i></h3>" + (docs.length ? '<ul class="rows">' + docs.map(function (x) { return '<li><button data-doc="' + esc(x.d.id) + '"><time>' + esc(dm(String(x.d.remote_modified_at || x.d.created_at || "").slice(0, 10))) + "</time><span><b>" + esc(x.d.title) + "</b><small>" + esc((x.d.type || "document") + (x.via ? " · via " + x.via : "")) + "</small></span></button></li>"; }).join("") + "</ul>" : '<p class="none">No document is linked to this goal or its projects.</p>') + "</div></section>";
+      var own = graw.notes_md ? '<section class="card gp-sec" aria-label="The goal’s notes"><div class="sh"><h3>The goal’s notes</h3><button class="btn sm" data-act="goal-plan">Edit on the plan page</button></div><div class="gp-md">' + esc(String(graw.notes_md).slice(0, 1500)) + (String(graw.notes_md).length > 1500 ? "…" : "") + "</div></section>" : "";
+      return '<div class="gp" style="--g:' + colT + '">' + head + (S.msg ? '<p class="msg" role="status">' + esc(S.msg) + "</p>" : "") + info + projects + loose + linked + own + "</div>";
+    }
     function taskRow(t, done) { return '<li><button data-task="' + esc(t.id) + '"><time>' + esc(done && t.done_at ? "done " + dm(t.done_at) : t.date ? wdm(t.date) : "no date") + "</time><span><b" + (done ? ' class="dn"' : "") + ">" + esc(t.title) + "</b><small>" + esc((t.kind !== "task" ? t.kind + " · " : "") + (t.duration_minutes ? t.duration_minutes + " min" + (t.default_duration ? " (default)" : "") : "")) + "</small></span></button></li>"; }
     function tasksTab(M) {
       var T = M.tasks, grp = function (title, list, done, empty) { return "<h3>" + title + " <i>" + list.length + "</i></h3>" + (list.length ? '<ul class="rows">' + list.map(function (t) { return taskRow(t, done); }).join("") + "</ul>" : '<p class="none">' + empty + "</p>"); };
@@ -142,14 +186,15 @@
     function render(keepMap) {
       wk.dataset.theme = theme;
       if (!S.raw) { wk.innerHTML = '<div class="wrap">' + (S.err ? '<section class="card"><h2>Work could not be read</h2><p class="none">' + esc(S.err) + '</p><button class="btn" data-act="reload">Try again</button></section>' : '<p class="none" style="padding:40px 0">Reading your work…</p>') + "</div>"; return; }
-      if (S.view !== "project" && keepMap && S.wview === "timeline" && root.querySelector("#wmap")) { var st0 = root.querySelector(".wk-strip"); if (st0) st0.outerHTML = mapPage().split('<div id="wmap"')[0]; drawGantt(); return; }
-      if (S.view !== "project" && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); return; }
+      var isPage = S.view === "project" || S.view === "goal";
+      if (!isPage && keepMap && S.wview === "timeline" && root.querySelector("#wmap")) { var st0 = root.querySelector(".wk-strip"); if (st0) st0.outerHTML = mapPage().split('<div id="wmap"')[0]; drawGantt(); return; }
+      if (!isPage && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); return; }
       if (map) { map.destroy(); map = null; }
-      wk.classList.toggle("onmap", S.view !== "project");
+      wk.classList.toggle("onmap", !isPage);
       S.isPlanner = false;
-      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : mapPage()) + "</div>";
+      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : S.view === "goal" ? goalPage() : mapPage()) + "</div>";
       wk.classList.toggle("is-planner", S.view === "project" && !!S.isPlanner);
-      if (S.view !== "project") { if (S.wview === "timeline") drawGantt(); else mountMap(); }
+      if (!isPage) { if (S.wview === "timeline") drawGantt(); else mountMap(); }
     }
     /* the Timeline (work/gantt.js): the same model, one window (a month or a quarter) at a time */
     function drawGantt() {
@@ -167,7 +212,7 @@
     function mountMap() {
       fitMap(); requestAnimationFrame(fitMap);
       map = window.PPWorkMap.mount(root.querySelector("#wmap"), { theme: theme,
-        onOpenProject: function (id) { go("project", id); }, onOpenGoal: function (id) { call("onOpenGoal", id); }, onOpenTask: function (id) { call("onOpenTask", id); },
+        onOpenProject: function (id) { go("project", id); }, onOpenGoal: function (id) { go("goal", id); }, onOpenTask: function (id) { call("onOpenTask", id); },
         onSavePos: function (kind, id, pos) { return call("onSavePos", kind, id, pos); },
         onTidy: function () { return refresh(call("onTidy"), "Back to the automatic layout.", true); },
         onMoveTask: function (id, to) { return refresh(call("onMoveTask", id, to), to.none ? "Unlinked from its project." : to.goal ? "Filed under the goal." : "Linked to the project.", to.none); },
@@ -202,12 +247,14 @@
       if (d.mail != null && d.mailid) return void call("onOpenEmail", d.mail, d.mailid);
       if (d.doc) return void call("onOpenDoc", d.doc);
       if (d.note) return void call("onOpenNote", d.note);
-      if (d.goal) return void call("onOpenGoal", d.goal);
+      if (d.goal) return go("goal", d.goal);
       if (d.link) { var already = S.finder && S.finder.results && S.finder.results.filter(function (r) { return r.id === d.link; })[0]; if (already && already.linked) return; return void saved(call("onLink", S.id, d.kind, d.link), "Linked."); }
       if (d.unlink) return void saved(call("onUnlink", S.id, d.kind, d.unlink), "Unlinked. The link is archived, nothing is deleted.");
       var a = d.act;
       if (a === "back") go("overview");
       if (a === "back-planner") return call("onGo", "plan");
+      else if (a === "edit-goal") call("onEditGoal", S.id);
+      else if (a === "goal-plan") call("onGoalPlan", S.id);
       else if (a === "edit") { S.edit = !S.edit; S.fields = false; render(); }
       else if (a === "fields") { S.fields = !S.fields; S.edit = false; render(); }
       else if (a === "find") { S.finder = { kind: d.kind, q: "" }; render(); var i = root.querySelector(".finder input"); if (i) i.focus(); }
@@ -224,6 +271,7 @@
     root.addEventListener("keydown", function (e) { var t = e.target; if (t.dataset && t.dataset.blur && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); t.click(); } });
     root.addEventListener("submit", function (e) {
       var f = e.target.closest("form"); if (!f) return; e.preventDefault(); var k = f.dataset.form, val = function (n) { return f.elements[n] ? String(f.elements[n].value || "").trim() : ""; };
+      if (k === "goaltask") { if (!val("title")) return; return void saved(call("onAddGoalTask", S.id, { title: val("title"), date: val("date") || null }), "Added to Things, under the goal."); }
       if (k === "task") { if (!val("title")) return; return void saved(call("onAddTask", S.id, { title: val("title"), date: val("date") || null }), "Added to Things."); }
       if (k === "fields") { var fs = [].map.call(f.querySelectorAll('input[name="f"]:checked'), function (x) { return x.value; }); S.fields = false; return void saved(call("onSaveProject", S.id, { info_fields: fs }), "Info bar saved."); }
       if (k === "find") { var q = val("q"); S.finder = { kind: f.dataset.kind, q: q, busy: true }; render(); call("onSearch", f.dataset.kind, q, S.id).then(function (r) { if (!S.finder) return; S.finder.busy = false; S.finder.results = r || []; render(); }); return; }
