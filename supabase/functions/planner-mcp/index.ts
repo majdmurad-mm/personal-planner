@@ -2269,13 +2269,13 @@ tool("create_goal", {
 });
 
 tool("edit_goal", {
-  description: "Edit an existing goal by id: title, priority, area, secondary areas, due date, its score (score_mode manual | sleep | workout | net_zero | tasks; score for manual), or its Work map badge (icon) and identity colour (colour). Only the fields you pass are changed.",
+  description: "Edit an existing goal by id (or its exact title, which suits voice: \"give the fitness goal a date: end of June\"): title, priority, area, secondary areas, due date, its score (score_mode manual | sleep | workout | net_zero | tasks; score for manual), or its Work map badge (icon) and identity colour (colour). Only the fields you pass are changed.",
   inputSchema: z.object({
     id: z.string(),
     title: z.string().optional(),
     priority: z.enum(PRIORITIES).optional(),
     area: z.enum(AREA_INPUT).optional().describe(AREA_GUIDE),
-    due: z.string().optional(),
+    due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").or(z.literal("")).nullable().optional().describe("YYYY-MM-DD; a date also ends 'ongoing', so the goal becomes a bar on Time › Future. Empty or null clears it"),
     ongoing: z.boolean().optional(),
     score_mode: z.enum(SCORE_MODES).optional().describe("manual | sleep | workout | net_zero | tasks"),
     score: z.number().min(0).max(100).nullable().optional().describe("sets a manual score (8.5/10 = 85); switches the goal to manual"),
@@ -2284,12 +2284,20 @@ tool("edit_goal", {
   }),
   handler: async (args: any) => {
     const patch: Record<string, unknown> = {};
+    if (!/^[0-9a-f-]{36}$/i.test(String(args.id))) {   // a title instead of an id (voice): exactly one live goal may match
+      const all = ((await owned("goals").is("archived_at", null)).data || []) as any[];
+      const want = String(args.id).trim().toLowerCase(), hit = all.filter((g) => String(g.title || "").trim().toLowerCase() === want);
+      const near = hit.length ? hit : all.filter((g) => String(g.title || "").toLowerCase().includes(want));
+      if (near.length !== 1) return fail(near.length ? "more than one goal matches: " + near.slice(0, 5).map((g) => g.title).join(", ") : "no goal called " + args.id);
+      args.id = near[0].id;
+    }
     if (args.icon !== undefined) { if (args.icon && !WORK_ICON_KEYS.includes(args.icon)) return fail("unknown icon; keys: " + WORK_ICON_KEYS.join(", ")); patch.map_icon = args.icon || null; }
     if (args.colour !== undefined) patch.colour = args.colour || null;
     if (args.title !== undefined) patch.title = args.title;
     if (args.priority !== undefined) patch.priority = args.priority;
     if (args.area !== undefined) patch.category = args.area;
     if (args.due !== undefined) patch.due = args.due || null;
+    if (args.due && args.ongoing === undefined) patch.ongoing = false;   // a date ends "ongoing"
     if (args.ongoing !== undefined) patch.ongoing = args.ongoing;
     if (args.ongoing === true) patch.due = null;
     if (args.secondary_areas !== undefined) patch.secondary_categories = args.secondary_areas.map(normArea);
@@ -2302,7 +2310,7 @@ tool("edit_goal", {
     const { error } = await safeWrite((p) => db.from("goals").update(p).eq("id", args.id).eq("user_id", OWNER), patch);
     if (error) return fail(error.message);
     if (args.score_mode && args.score_mode !== "manual") await refreshGoalScores();
-    return ok({ ok: true });
+    return ok({ ok: true, id: args.id, ...(patch.due !== undefined ? { due: patch.due, ongoing: patch.ongoing ?? undefined } : {}) });
   },
 });
 

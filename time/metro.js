@@ -153,7 +153,7 @@
       var top = 18 + rA * 18 + 14, dayH = 24, axisPad = 30;
       var need = function (ln) { return ln.key === "spirit" ? (S.wave.length ? 40 : 20) : (ln.n - 1) * 11 + 18; };   // the least a lane needs
       var want = function (ln) { return ln.key === "spirit" ? (S.wave.length ? 76 : 34) : (ln.n - 1) * 20 + 30; };
-      var below = dayH + 4 + rB * 18 + 6 + axisPad;
+      var below = dayH + 4 + rB * 18 + 20 + axisPad;   // 14 px of it keep the TODAY tag clear of the lowest label row
       var avail = natural ? lanes.reduce(function (a, l) { return a + want(l); }, 0) : H - top - below - 6;
       var minSum = lanes.reduce(function (a, l) { return a + need(l); }, 0);
       if (avail < minSum) avail = minSum;   // too short: the map keeps its least height and the page scrolls (phones)
@@ -165,7 +165,7 @@
         else { ln.lh = ln.n > 1 ? Math.max(11, Math.min(30, (slot - 16) / (ln.n - 1))) : 0; ln.y = y + (slot - (ln.n - 1) * ln.lh) / 2; }
         y += slot;
       });
-      var lanesBottom = y + 4, dayRow = lanesBottom + 4, belowTop = dayRow + dayH, axisY = belowTop + rB * 18 + 6;
+      var lanesBottom = y + 4, dayRow = lanesBottom + 4, belowTop = dayRow + dayH, axisY = belowTop + rB * 18 + 20;
       S.layout = { lanes: lanes, L: S.L, top: top, lanesBottom: lanesBottom, dayRow: dayRow, belowTop: belowTop, axisY: axisY, H: axisY + axisPad, rowsAbove: rA, rowsBelow: rB, fitH: H || null };
       // room above each line, for a segment's name: the distance to the line above it
       var prevY = top - 6;

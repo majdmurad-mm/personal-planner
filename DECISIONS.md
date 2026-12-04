@@ -1599,3 +1599,48 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   version went up again.
 - Checks pass: `tm6test`, `daytest`, and `lf4test` (now with the Year grid). The Back button was tested in the real
   app: grid → day → Back, and grid → day → browser back. Both returned to 2025 with the Health layer.
+
+## Step 6: Present and Future
+
+- **Present is the old Today view in the new look, by pillar.**
+  - The Command Center's Today view (the ring, the main thing, today's list) keeps all its behaviour. Present mounts it
+    in a new pillar mode.
+  - Every row, chip and filter now says its pillar (Health, Money, Time, Work, People, Spirit, Planner, or "No
+    pillar") instead of its old area. The pillar is read from the area text with the one shared mapping
+    (`PPPillars.fromArea`, the same as `pillar_from_area()` in SQL):
+    - Maintenance → Planner
+    - Growth → Work
+    - Finance → Money
+    - Relationships → People
+    - Career → Work
+    - Sol → Spirit
+  - The pulse tile that said "Growth" now says "Knowledge" (the data part it opens), in a neutral colour, because
+    Growth isn't a pillar.
+  - The new look comes from the shared tokens (`shared/ui/tokens.css`):
+    - the paper surfaces and frame lines;
+    - mono uppercase labels and square-cornered buttons;
+    - the display face for the headline;
+    - the depth shadows.
+  - Pillar mode is switched on per mount (`pillars: true`). The Command Center keeps its old area view wherever it is
+    still used, so nothing else changes.
+  - COMMAND_VER is now 20.
+  - The test page now mounts the real Today view with invented rows (`?oldtoday=1` shows the old one), so Present has
+    real before/after screenshots.
+- **Future: undated goals are clickable.**
+  - The "12 of 13 goals have no due date" note stays (the test page says 4 of 7).
+  - Each undated chip now says "+ date". It opens the goal with its edit form at the date field. If the goal is marked
+    ongoing, the date field is locked, so the "ongoing" box gets focus instead: untick it, then set the date.
+  - Escape closes the form without saving. Checked in the real app without changing any goal.
+- **edit_goal sets a date by voice.**
+  - It worked before, but only with the exact id, and a date on an ongoing goal left it ongoing, so it never became a
+    bar.
+  - Now:
+    - `id` also takes the goal's title. An exact match wins, then a unique partial match. If more than one goal
+      matches, it's refused and the matches are listed, never guessed.
+    - `due` must be `YYYY-MM-DD`.
+    - A date ends "ongoing".
+  - Tested with made-up rows in `mcptest/goal6.mjs`. Tool names and counts are unchanged. This is part of connector
+    2.4.0.
+- **Work hours stay unset.** "Assumed" and the "Set your work hours" link are untouched (checked in the real app).
+- **Life and Future: the TODAY tag has its own room** above the axis. Before, the lowest label row could cover it.
+- TIME_VER is now 14.

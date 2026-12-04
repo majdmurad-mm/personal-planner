@@ -18,7 +18,7 @@
       if (!S.cursor) S.cursor = S.today;
     }
     setData(o);
-    root.innerHTML = '<link rel="stylesheet" href="' + (o.css || "command/command.css") + '"><div class="cc"></div>';
+    root.innerHTML = (o.uiBase ? '<link rel="stylesheet" href="' + o.uiBase + 'tokens.css">' : "") + '<link rel="stylesheet" href="' + (o.css || "command/command.css") + '"><div class="cc' + (o.pillars ? " pillars ppui" : "") + '"></div>';
     var cc = root.querySelector(".cc"), $ = function (q) { return root.querySelector(q); };
 
     function shell() {
@@ -26,15 +26,16 @@
       cc.innerHTML = (S.sample ? '<div class="ribbon" role="note"><b>SAMPLE DATA</b> · invented items and names · nothing below is yours</div>' : "") +
         '<div class="wrap"><header class="top"><div class="seg" role="group" aria-label="View">' + VIEWS.map(function (v, i) { return '<button data-view="' + v[0] + '" aria-pressed="false" title="Press ' + (i + 1) + '">' + v[1] + "</button>"; }).join("") + '</div>' +
         '<div class="tools"><input class="in search" id="ccSearch" type="search" placeholder="Search ( / ) · Ctrl K" aria-label="Search everything" value=""><button class="btn wait" data-act="waiting" title="Proposals to approve, agent reports and what Claude changed">Waiting for you<span class="wbadge" id="ccWaitN" hidden></span></button><button class="btn" data-act="push" title="Reminders on your phone" aria-label="Reminders">🔔<span class="wide" style="display:inline"> Reminders</span></button><button class="btn pri wide addbtn" data-act="add">+ Add <kbd>N</kbd></button></div></header>' +
-        '<div class="legend" id="ccLegend" role="group" aria-label="Areas: click to show one area"></div><main id="ccView"></main></div><button class="fab" data-act="add" aria-label="Add something">+</button><div id="ccOver"></div>';
+        '<div class="legend" id="ccLegend" role="group" aria-label="' + (o.pillars ? "Pillars: click to show one pillar" : "Areas: click to show one area") + '"></div><main id="ccView"></main></div><button class="fab" data-act="add" aria-label="Add something">+</button><div id="ccOver"></div>';
       draw();
     }
     function legend() {
       var el = $("#ccLegend"); if (!el) return;
-      el.innerHTML = ["task", "work", "health", "growth", "people", "sol", "none"].map(function (k) { return '<button data-areaf="' + k + '" aria-pressed="' + (S.areaFilter === k) + '" style="--c:var(--area-' + k + ');--cs:var(--area-' + k + '-soft);--ct:var(--area-' + k + '-text)' + (k === "sol" ? ";--co:var(--area-sol-line)" : "") + '"><i></i>' + C.AREA_NAME[k] + "</button>"; }).join("") +
+      el.innerHTML = C.legendKeys().map(function (k) { return '<button data-areaf="' + k + '" aria-pressed="' + (S.areaFilter === k) + '" style="--c:var(--area-' + k + ');--cs:var(--area-' + k + '-soft);--ct:var(--area-' + k + '-text)' + (k === "sol" ? ";--co:var(--area-sol-line)" : "") + '"><i></i>' + C.AREA_NAME[k] + "</button>"; }).join("") +
         '<button class="act-t" data-act="actual" aria-pressed="' + (S.showActual !== false) + '" title="Workouts and sleep that were synced">Show actual</button>';
     }
     function draw() {
+      C.usePillars(!!o.pillars);   // Time › Present names and colours rows by pillar
       if (S.view === "strategy") S.view = "areas";   // Strategy became the constellation in Big picture
       if (o.only && !S.q) S.view = o.only;             // embedded in another page (Time → Present): one view, no tabs
       var v = S.q ? "search" : S.view; legend();

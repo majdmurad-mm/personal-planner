@@ -247,7 +247,7 @@
           return '<li style="' + pv(g.pillar) + '"><button type="button" data-goal="' + esc(g.id) + '" aria-label="' + esc(lab) + '"><span class="tm-gt">' + esc(g.title) + "</span>" + '<span class="tm-gtrack"><span class="tm-gbar" style="width:' + Math.max(2, w).toFixed(1) + '%"><i style="width:' + (g.progress != null ? Math.max(0, Math.min(100, g.progress)) : 0) + '%"></i></span></span><span class="tm-gd">' + esc(dmy(g.due)) + (g.progress != null ? " · " + g.progress + " %" : "") + "</span></button></li>";
         }).join("") + "</ul>" : '<p class="none">No goal has a due date yet.</p>') +
         '<p class="lab tm-ul">Undated</p><p class="tm-gentle">' + (G.undated.length ? G.undated.length + " of " + total + " goals have no due date, so they can’t sit on the line yet. Giving one a date turns it into a bar." : "Every goal has a due date.") + "</p>" +
-        (G.undated.length ? '<ul class="tm-undated">' + G.undated.map(function (g) { return '<li style="' + pv(g.pillar) + '"><button type="button" class="pp-chip" data-goal="' + esc(g.id) + '"><i class="tm-sw"></i>' + esc(g.title) + (g.progress != null ? " · " + g.progress + " %" : "") + "</button></li>"; }).join("") + "</ul>" : "") + "</section>";
+        (G.undated.length ? '<ul class="tm-undated">' + G.undated.map(function (g) { return '<li style="' + pv(g.pillar) + '"><button type="button" class="pp-chip" data-goaldate="' + esc(g.id) + '" aria-label="' + esc(g.title + ": give it a due date") + '" title="Give it a due date"><i class="tm-sw"></i>' + esc(g.title) + (g.progress != null ? " · " + g.progress + " %" : "") + '<span class="tm-adddate" aria-hidden="true"> + date</span></button></li>'; }).join("") + "</ul>" : "") + "</section>";
     }
     function loadCard(M) {
       var L = M.load, max = Math.max.apply(null, L.map(function (w) { return Math.max(w.free, w.planned); }).concat([10])), over = L.filter(function (w) { return w.over; });
@@ -317,6 +317,7 @@
       if (d.note) return void call("onOpenNote", d.note);
       if (d.doc) return void call("onOpenDoc", d.doc);
       if (d.goal) return void call("onOpenGoal", d.goal);
+      if (d.goaldate) return void call(o.onOpenGoalDate ? "onOpenGoalDate" : "onOpenGoal", d.goaldate);   // an undated goal: open it at its date field
       if (d.go) return void call("onGo", d.go);
       var a = d.act;
       if (a === "myweek") { S.myweek = !S.myweek; S.msg = ""; $("#head").innerHTML = header(S.M); if (S.myweek) { var fi = $('[data-form="myweek"] input[name="work_start"]'); if (fi) { fi.focus(); fi.scrollIntoView({ block: "nearest" }); } } else { var mb = $('[data-act="myweek"]'); if (mb) mb.focus(); } }

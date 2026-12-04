@@ -120,9 +120,21 @@
   var nextDom = function (today, dom) { var d = today; for (var i = 0; i < 62; i++) { if (+d.slice(8, 10) === dom) return d; d = C.add(d, 1); } return today; };
   /* The one map from a planner area to its colour key (tokens --area-<key> in command.css). Sol waits for the owner's choice. */
   C.AREA_KEY = { Finance: "task", Maintenance: "task", Career: "work", Health: "health", Growth: "growth", Relationships: "people", Sol: "sol" };
-  C.areaKey = function (area) { var k = area ? C.AREA_KEY[area] : null; return k || "none"; };
+  /* Pillar mode (Time › Present, Dec): the same rows named and coloured by pillar, read from the old area text with the
+     one shared mapping (PPPillars.fromArea, the same as pillar_from_area() in SQL). Set per draw by the page that mounts. */
+  C.pillarMode = false;
+  C.PILLAR_KEYS = ["health", "money", "time", "work", "people", "spirit", "planner"];
+  C.PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", planner: "Planner", none: "No pillar" };
+  C.areaKey = function (area) {
+    if (C.pillarMode) { var p = area && window.PPPillars ? window.PPPillars.fromArea(area) : null; return p && C.PILLAR_NAME[p] ? p : "none"; }
+    var k = area ? C.AREA_KEY[area] : null; return k || "none";
+  };
+  /* the name to show for an area: its pillar in pillar mode, the area itself otherwise */
+  C.areaText = function (area) { if (!C.pillarMode || !area) return area; var k = C.areaKey(area); return k === "none" ? area : C.PILLAR_NAME[k]; };
+  C.legendKeys = function () { return C.pillarMode ? C.PILLAR_KEYS.concat(["none"]) : ["task", "work", "health", "growth", "people", "sol", "none"]; };
   C.areaVars = function (area) { var k = C.areaKey(area); return "--c:var(--area-" + k + ");--cs:var(--area-" + k + "-soft);--ct:var(--area-" + k + "-text);" + (k === "sol" ? "--co:var(--area-sol-line);" : ""); };
-  C.AREA_NAME = { task: "Tasks & money", work: "Work", health: "Health", growth: "Growth & knowledge", people: "People", sol: "Sol", none: "No area" };
+  var LEGACY_NAME = C.AREA_NAME = { task: "Tasks & money", work: "Work", health: "Health", growth: "Growth & knowledge", people: "People", sol: "Sol", none: "No area" };
+  C.usePillars = function (on) { C.pillarMode = !!on; C.AREA_NAME = on ? C.PILLAR_NAME : LEGACY_NAME; };
   C.parseQuick = function (text, today, areas) {
     var out = { title: "", kind: "task", date: null, time: null, dur: null, recurrence: null, priority: null, area: null, allDay: false }, used = [];
     var s = " " + String(text || "").replace(/\s+/g, " ").trim() + " ";

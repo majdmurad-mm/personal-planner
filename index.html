@@ -20694,7 +20694,7 @@
   /* Command Center (command/): one page for tasks, events, deadlines and time blocks. The module only
      draws; every save goes through the functions below, so the activity log and undo keep working.
      Bump COMMAND_VER with each release of command/*. */
-  var COMMAND_VER = "19", commandLoading = null, commandHandle = null;
+  var COMMAND_VER = "20", commandLoading = null, commandHandle = null;
   // Hours that count as booked in the free-time bars. Change here if the work pattern changes.
   var COMMAND_WORK = { days:[1, 2, 3, 4, 5], start:"09:00", end:"18:00" };
   function commandLoadScripts(){
@@ -21524,7 +21524,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "12", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "14", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
@@ -21618,7 +21618,7 @@
   function timeMountToday(el){
     return Promise.all([commandLoadScripts(), commandActualFetch(), commandMoneyFetch().catch(function(){ return null; })]).then(function(){
       if(activityReady === null) loadActivityLog();
-      return window.PPCommand.mount(el, Object.assign(commandData(), commandCallbacks(), { css:"command/command.css?v=" + COMMAND_VER, areas:CATEGORIES, only:"today" }));
+      return window.PPCommand.mount(el, Object.assign(commandData(), commandCallbacks(), { css:"command/command.css?v=" + COMMAND_VER, areas:CATEGORIES, only:"today", pillars:true, uiBase:"shared/ui/" }));
     });
   }
   function renderTime(){
@@ -21637,6 +21637,8 @@
         onTab:setHash,
         onOpenDay:function(date, back){ openDay(date, back); },
         onOpenGoal:function(id){ openGoalDetailPage(id); },
+        // an undated goal from Future: its page, with the edit form open at the date field (or "ongoing" when it is ongoing)
+        onOpenGoalDate:function(id){ openGoalDetailPage(id); renderAll(); setTimeout(function(){ editGoal(id); var di = document.getElementById("goalDueInput"), on = document.getElementById("goalInfiniteCheckbox"); var f = di && !di.disabled ? di : on; if(f) f.focus(); }, 80); },
         onOpenNote:function(id){ showSection("self"); renderAll(); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
         onOpenPerson:function(){ showSection("people"); renderAll(); },
         onOpenDoc:function(){ showSection("knowledge"); renderAll(); },

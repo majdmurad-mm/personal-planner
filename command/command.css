@@ -373,3 +373,23 @@ svg.finding .cn-n:not(.hit){opacity:.12}svg.finding .cn-ln{opacity:.12}.cn-n.hit
 
 /* embedded with one view only (Time → Present): no view tabs, and no full-page height */
 .cc.only .seg{display:none}.cc.only{min-height:0}
+
+/* ---------- Time › Present (Dec): the Today view in the planner's new look, rows named and coloured by pillar ----------
+   The page mounts with o.pillars and o.uiBase (shared/ui/tokens.css), so the shared tokens are there to borrow. */
+.cc.pillars{
+ --area-money:var(--area-task);--area-money-soft:var(--area-task-soft);--area-money-text:var(--area-task-text);
+ --area-time:#C2620A;--area-time-soft:#F3E0CC;--area-time-text:#9A4D06;
+ --sans:var(--ui-sans);--disp:var(--ui-display);--r:var(--ui-radius,4px);
+ --bg:transparent;--card:var(--surface-2,var(--ui-card));--inset:var(--surface-well,var(--ui-sunk));--text:var(--ui-ink);--muted:var(--ui-muted);--line:var(--frame-line,var(--ui-line));--acc:var(--ui-ink);--accText:var(--ui-ink);--onAcc:var(--ui-paper);
+ min-height:0;font-size:15px}
+.cc.pillars[data-theme=dark]{--area-time:#F09A4A;--area-time-soft:#4A3424;--area-time-text:#F2A764}
+.cc.pillars .wrap{max-width:none;padding:0 0 32px}
+.cc.pillars h1{font:400 var(--ui-fs-title,28px)/1.1 var(--ui-display);text-transform:uppercase;letter-spacing:.04em}
+.cc.pillars .eyebrow,.cc.pillars .lab,.cc.pillars .mono,.cc.pillars h2{font-family:var(--ui-mono);font-weight:500;letter-spacing:var(--ui-track,.08em);text-transform:uppercase;font-size:12px}
+.cc.pillars .card,.cc.pillars .smain,.cc.pillars .next3>*{border-radius:var(--ui-radius,4px);border:1px solid var(--frame-line,var(--ui-line));background:var(--surface-2,var(--ui-card));box-shadow:var(--elev-1,none)}
+.cc.pillars .btn,.cc.pillars .seg,.cc.pillars .seg button,.cc.pillars .legend button,.cc.pillars .in{border-radius:var(--ui-radius,4px)}
+.cc.pillars .btn{font-family:var(--ui-mono);font-size:13px;text-transform:uppercase;letter-spacing:.04em;box-shadow:var(--elev-1,none);background:var(--surface-2,var(--ui-card))}
+.cc.pillars .btn.pri{background:var(--ui-ink);color:var(--ui-paper);border-color:var(--ui-ink)}
+.cc.pillars .legend button{font-family:var(--ui-mono);font-size:12.5px}
+.cc.pillars .smain .t{font-family:var(--ui-display);text-transform:none}
+.cc.pillars .fab{border-radius:var(--ui-radius,4px)}
