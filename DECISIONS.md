@@ -2110,3 +2110,37 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Habits:** none remain in the database, and `habit add` creates a new habit with its own tick list (`fu1.mjs`).
 - **Cache:** with the service worker in control, a file changed on the server shows on the next normal load
   (`swtest.js`).
+
+## Step 5: go live
+
+- **Backup first:**
+  - In the database: schema `backup_20261216` (milestones, chapters, planner settings, actions), taken before this
+    round's changes. Next to it are the earlier V2 backup schemas (`backup_20261202` … `backup_20261215`, 15 in all).
+  - A full row export, `backups/production-backup-2026-12-04.json` (local, gitignored): 95 tables, about 25,800 rows.
+  - Left out of the export on purpose:
+    - secret and connection tables (OAuth states, push keys, mail account credentials);
+    - derived search chunks (they timed out, and can be rebuilt from the sources);
+    - two server-only logs, which the signed-in user may not read.
+  - A `pg_dump` needs the database password, which only you can type, so the export goes through the signed-in app
+    instead.
+- **Tag `live-before-v2`** is master as it was before V2 (`5df8272`), pushed.
+- **Migrations against production:** there is one database, so every V2 migration was already applied there, step by
+  step, with a dry run first. `supabase/migrations/APPLIED.md` lists all of them, each with its rollback. The checks
+  ran on production data: no habits, every milestone has an importance, the admin pillar present and planner gone,
+  15 backup schemas.
+- **Full check on v2:**
+  - Every page opened in the real app, in light and dark, with no console errors: Home, Health, Money, Time
+    (Life, Year, Present, Future), Day, Work (Tree, Timeline), People, Spirit, Admin, Self, Knowledge, Command.
+  - Connector spot-check (`mcptest/gl5.mjs`, all pass): today overview, agenda, `get_character`, money stat,
+    `set_done` with a date, `milestone` importance, `settings` lane colours and reset, `set_relationship`.
+  - Page suites: all 10 pass (fu9, tm6, lf4, dp9, pl6, mx6, hx7, cc, day, sp5).
+- **Service worker:** BUILD `2026-12-04-v2-live`.
+  - A new version takes over on the next normal load.
+  - If a new worker takes control of a page that is already open, a small toast says "Updated, reload to get the new
+    version." with [Reload] and ×. It doesn't force the reload, so nothing typed is lost.
+  - The app checks for a new build when it comes back to the front, because phones keep the app open for days.
+  - Tested in `_Memory/tests/swtoast.js`: no toast on the first install, one toast on a new build.
+- **Merge:** master was an ancestor of v2, so the merge was a fast-forward. The live commit is exactly the tested v2
+  commit. `v2` is kept, and the result is tagged `v2-live`.
+- **Rollback:** written in `ROLLBACK.md`, not run. Option A (one commit that restores every file to `live-before-v2`)
+  was tried in a throwaway worktree, and its result equals `live-before-v2` exactly.
