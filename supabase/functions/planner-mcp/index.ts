@@ -6091,8 +6091,11 @@ tool("get_body", {
 // Planner V2 step 3 (supabase/migrations/20261203*). Every number comes from PPTime (_shared/time.js), the same code
 // the Time page uses, so the page and Claude agree. Chapters and milestones are archived, never deleted.
 const TIME_HINT = " (have the Time V2 migrations in supabase/migrations been run?)";
-const CH_KINDS = ["place", "education", "work", "relationship", "other"] as const;
-const MS_KINDS = ["education", "work", "move", "travel", "personal", "health", "other"] as const;
+const CH_KINDS = ["place", "education", "work", "relationship", "money", "spirit", "other"] as const;
+const MS_KINDS = ["education", "work", "move", "travel", "personal", "health", "money", "spirit", "other"] as const;
+// Spirit highs and lows (Time Life): a high moment rises above the Spirit baseline, a hard one dips below; strength 1 small, 2 medium, 3 big
+const DIRECTION = z.enum(["high", "low"]).describe("Spirit: high for a high moment, low for a hard one");
+const STRENGTH = z.number().int().min(1).max(3).describe("1 small, 2 medium, 3 big");
 // deno-lint-ignore no-explicit-any
 const PPTime: any = (globalThis as any).PPTime;
 // deno-lint-ignore no-explicit-any
@@ -6142,9 +6145,9 @@ async function timeFind(table: string, key: string | undefined, label: string, a
   return { row: hit[0] };
 }
 // deno-lint-ignore no-explicit-any
-const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], proposed: c.source === "proposed" });
+const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, proposed: c.source === "proposed" });
 // deno-lint-ignore no-explicit-any
-const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, proposed: m.source === "proposed" });
+const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed" });
 
 tool("get_time_stat", {
   description: "The Time stat in short: free hours this week (after sleep, work and booked commitments), how many of them are already planned, what is left from now, and whether work hours or the sleep window are assumptions.",
@@ -6197,12 +6200,13 @@ tool("get_timeline", {
   },
 });
 tool("chapter", {
-  description: "Build the life timeline: add, edit, archive or confirm a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. confirm marks a proposed chapter as confirmed (all: true confirms every proposed chapter). The page updates by itself. Only store what the owner said.",
+  description: "Build the life timeline: add, edit, archive or confirm a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. kind spirit with direction (high or low) and strength (1–3) draws a period on the Spirit lane above or below its baseline; kind money goes on the Money lane. confirm marks a proposed chapter as confirmed (all: true confirms every proposed chapter). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed chapter"), chapter: z.string().max(160).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(120).optional(), kind: z.enum(CH_KINDS).optional(), place: z.string().max(120).optional(),
     start: WHEN.optional(), end: WHEN.optional(), ongoing: z.boolean().optional().describe("true clears the end date"),
     area: z.enum(AREA_INPUT).optional(), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), summary: z.string().max(600).optional(),
+    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(),
     link: z.object({ kind: z.enum(["note", "doc"]), id: z.string().uuid() }).optional().describe("attach a note (journal id) or a Knowledge document (item id)"),
     unlink: z.string().uuid().optional().describe("id of a linked note or document to detach"),
   }),
@@ -6212,7 +6216,7 @@ tool("chapter", {
     if ((a.start && !st) || (a.end && !en)) return fail("start and end must be YYYY, YYYY-MM or YYYY-MM-DD");
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
-    for (const k of ["title", "kind", "place", "colour", "summary"]) if (a[k] !== undefined) p[k] = a[k];
+    for (const k of ["title", "kind", "place", "colour", "summary", "direction", "strength"]) if (a[k] !== undefined) p[k] = a[k];
     if (a.area !== undefined) p.area = normArea(a.area);
     if (st) { p.start_date = st.date; p.start_precision = st.precision; }
     if (en) { p.end_date = en.date; p.end_precision = en.precision; }
@@ -6255,17 +6259,19 @@ tool("chapter", {
   },
 });
 tool("milestone", {
-  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, other. chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). The page updates by itself. Only store what the owner said.",
+  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed milestone"), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
+    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(),
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
     const w = a.date ? timeWhen(a.date) : null; if (a.date && !w) return fail("date must be YYYY, YYYY-MM or YYYY-MM-DD");
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
-    for (const k of ["title", "kind", "note"]) if (a[k] !== undefined) p[k] = a[k];
+    for (const k of ["title", "kind", "note", "direction", "strength"]) if (a[k] !== undefined) p[k] = a[k];
+    if (p.direction && !p.kind && a.action === "add") p.kind = "spirit";
     if (w) { p.date = w.precision === "day" ? w.date : null; p.year = w.precision === "day" ? null : +w.date.slice(0, 4); p.month = w.precision === "month" ? +w.date.slice(5, 7) : null; }
     if (a.chapter !== undefined) { if (!a.chapter) p.chapter_id = null; else { const c = await timeFind("life_chapters", a.chapter, "chapter"); if (c.error) return fail(c.error); p.chapter_id = c.row.id; } }
     if (a.action === "confirm") {
@@ -6833,7 +6839,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.3.0";
+const CONNECTOR_VERSION = "2.4.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7473,9 +7479,9 @@ vtool("week", "How the week looks, in two short sentences: the busy days, open a
   const free = PPTime.sayWeek(await timeRaw()).split(/(?<=\.)\s/)[0];
   return PPPlan.say(w) + (free ? " " + free : "");
 });
-vtool("milestone", "Add a milestone to the life timeline: what happened and when (a date, a month like 2014-09, or just a year).", z.object({ title: z.string().min(2).max(160), when: z.string().min(4).max(10).describe("YYYY, YYYY-MM or YYYY-MM-DD"), kind: z.enum(MS_KINDS).optional() }), async (a) => {
+vtool("milestone", "Add a milestone to the life timeline: what happened and when (a date, a month like 2014-09, or just a year). A Spirit high or low takes direction and strength.", z.object({ title: z.string().min(2).max(160), when: z.string().min(4).max(10).describe("YYYY, YYYY-MM or YYYY-MM-DD"), kind: z.enum(MS_KINDS).optional(), direction: DIRECTION.optional(), strength: STRENGTH.optional() }), async (a) => {
   const w = timeWhen(a.when); if (!w) return "When was it? Say a year, a month and year, or a full date.";
-  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind }));
+  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength }));
   if (res.error) return "I couldn't add that milestone: " + res.error;
   return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + ", " + PPTime.sayDate(w.date, w.precision) + ".";
 });

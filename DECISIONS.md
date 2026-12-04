@@ -1500,3 +1500,72 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   - The page stays read-only.
 - FINANCE_VER is now 15. The Money suites pass (`mx6test`, `moneyactions`), after two checks were updated for the new
   wording.
+
+## Step 4: Time › Life
+
+- **Lanes follow the pillars:** Places, Study and work, People, Health, Money, Spirit, Projects, each in its pillar
+  colour. Places keeps its orange (Time) and Projects keeps each project's own pillar colour.
+  - Education and work chapters are both in the Work colour now, because Skills is parked. The tooltip still says
+    which one it is.
+  - What goes where:
+    - Money: money chapters and milestones, plus one tick per transaction (counted, never amounts) and per money task.
+    - Spirit: Spirit chapters and milestones, plus journal notes and mood check-ins as ticks. Notes used to tick on
+      Places.
+    - Health, People and Spirit tasks now tick on their own lanes instead of Projects.
+  - Ticks are sized per lane, so the many transactions don't shrink everything else. Transactions also weigh less
+    when the compressed scale decides how wide a year is.
+- **Spirit highs and lows.**
+  - The Spirit lane has a baseline. A milestone or chapter with direction `high` lifts the line above it, and `low`
+    dips it below. The distance follows its strength: 1 small, 2 medium, 3 big.
+  - A milestone is a smooth bump with its station at the top. A chapter is a raised or lowered stretch with a station
+    at each end.
+  - Hard moments are drawn in a darker, quieter slate: `#3B4A5E` in light mode, `#9AA3B2` in dark. Never red. They
+    get no burst rings, and their label hangs below.
+  - Position is the first cue and colour the second. The list for screen readers says "a high moment" or "a hard
+    moment".
+  - **Nothing is invented.** Only milestones and chapters you gave a direction are drawn this way. Your real data has
+    none yet, so the Spirit lane shows its baseline and ticks until you add some by voice ("add a Spirit milestone:
+    …, high, strength 3").
+  - Other options I considered:
+    - A mood line drawn from daily check-ins. This would turn data into "moments" you never named.
+    - Red for lows. The brief rules it out.
+- **The tools can record it.** This needed a migration, with a backup first:
+  - `20261213012000_life_backup` copies `milestones` and `life_chapters` to `backup_20261213`.
+  - `20261213012100_life_spirit`:
+    - adds kinds `money` and `spirit` to both tables;
+    - adds `direction` (high/low) and `strength` (1–3) to both, all empty.
+  - Rollbacks are in `supabase/migrations/rollback/`. The rollback sets new-kind rows back to `other` and drops the
+    columns.
+  - The dry run (with a test row and the rollback, inside a rolled-back transaction) passed before the real run. No
+    existing row changed.
+- **Connector 2.4.0:**
+  - `milestone` and `chapter` take `direction` and `strength`. A direction alone makes a new milestone a Spirit one.
+    `null` clears it.
+  - The voice `milestone` tool takes them too.
+  - Tool names and counts are unchanged (129 owner, 26 voice).
+  - The test `mcptest/life4.mjs` passes with made-up rows.
+  - It goes live when v2 is merged and deployed (deploys run from master only).
+- **Clear segments.**
+  - Every chapter, project and period has a small station at its start, and at its end once it has ended. An ongoing
+    one has no end station.
+  - Where one segment ends and the next begins on the same line, a short tick crosses the line with a small gap, and
+    the stations step aside from each other.
+  - Names now sit just above their line, never on it. They are only drawn where there is room above the line and
+    nothing (a station, another name) is in the way. Otherwise the hover tooltip shows them.
+- **Crowded labels:**
+  - Big stations get labels first, in rows above (upper lanes) or below (lower lanes).
+  - Medium stations (trips, savings, Spirit strength 2) then get one only where a row is still free.
+  - The rest show on hover or focus.
+  - Labels never overlap and are never cut off: checked at 1440×900, 1570×585 and 1280×720 (`lf4test.js`), and at
+    ten zoom levels (`tm6test.js`).
+- **Fill the screen.**
+  - The zoom tabs and the map controls now share one row, and the legend is one short line.
+  - The map takes all the height left under them. Its lanes spread over that height, in proportion to how many lines
+    each one has, and the Spirit lane gets room for its highs and lows.
+  - There is no page scroll at 1440×900, 1570×585 and 1280×720.
+  - On a phone, where the controls stack, the map keeps a minimum height and the page scrolls.
+  - The map fits itself again when the window or the legend changes size.
+  - Opening a station's panel doesn't shrink the map: the panel opens below and the page scrolls to it.
+- **Empty lanes:** before a lane's first data, it is only a faint dotted guide line. The engraved channel and the
+  solid rail start at the first data. A lane with no data at all has a fainter name in the gutter.
+- TIME_VER is now 11. Both Time suites pass (`tm6test`, `lf4test`).

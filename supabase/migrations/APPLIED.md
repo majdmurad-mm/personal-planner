@@ -148,3 +148,11 @@ rolled-back transaction first.
 |---|---|---|
 | 20261212011000_planner_backup | 2026-12-03 | Supabase SQL editor (backup_20261212) |
 | 20261212011100_planner_pillar | 2026-12-03 | same run (counts before and after in DECISIONS.md) |
+
+Time Life improvements (Spirit and Money lanes; direction and strength on milestones and chapters). Dry run with the
+rollback in a rolled-back transaction first.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261213012000_life_backup | 2026-12-04 | Supabase SQL editor (backup_20261213: milestones, life_chapters) |
+| 20261213012100_life_spirit | 2026-12-04 | same run (new kinds money and spirit; direction, strength; no rows changed) |

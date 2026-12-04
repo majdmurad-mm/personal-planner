@@ -34,6 +34,7 @@
     var tm = root.querySelector(".tm"), $ = function (s) { return root.querySelector(s); };
     var metro = null, matrix = null, week = null, todayHandle = null, scoreCache = {};
     [].forEach.call(root.querySelectorAll("link"), function (l) { l.addEventListener("load", function () { if (metro) metro.theme(); }); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (metro) metro.theme(); });   // the legend may wrap differently once the fonts are in: fit again
     var call = function (name) { var a = [].slice.call(arguments, 1); return Promise.resolve(o[name] ? o[name].apply(null, a) : null); };
 
     /* ---------- derived ---------- */
@@ -56,8 +57,8 @@
     /* what the metro map draws */
     function metroData(M, future) {
       var raw = S.raw, today = M.today, ix = M.ix;
-      var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", pillar: c.kind === "education" ? "skills" : c.kind === "work" ? "work" : c.kind === "place" ? "time" : "people" }; });
-      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", sub: m.kind }; });
+      var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", direction: c.direction || null, strength: c.strength || null, pillar: c.kind === "education" || c.kind === "work" ? "work" : c.kind === "place" ? "time" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people" }; });
+      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, sub: m.kind }; });
       if (future) {
         var tl = T.timeline(raw, today, M.end, "year");
         (tl.events || []).forEach(function (e) { if (e.date > today) ms.push({ id: "e:" + e.id + e.date, title: e.title, date: e.date, precision: "day", kind: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "travel" : "event", pillar: T.areaPillar(e.area) || "people", lane: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "places" : null, sub: "event" }); });
@@ -67,10 +68,12 @@
       entries.forEach(function (e) {
         if (e.planned || e.kind === "work") return;
         if (e.kind === "workout") ticks.push({ date: e.date, lane: "health" });
-        else if (e.kind === "task") ticks.push({ date: e.date, lane: e.pillar === "work" || e.pillar === "skills" ? "study" : "projects" });
+        else if (e.kind === "task") ticks.push({ date: e.date, lane: e.pillar === "work" || e.pillar === "skills" ? "study" : e.pillar === "money" ? "money" : e.pillar === "health" ? "health" : e.pillar === "people" ? "people" : e.pillar === "spirit" ? "spirit" : "projects" });
         else if (e.kind === "event" && e.pillar === "people") ticks.push({ date: e.date, lane: "people" });
       });
-      (raw.notes || []).forEach(function (n) { if (n.date) ticks.push({ date: day10(n.date), lane: "places" }); });
+      (raw.notes || []).forEach(function (n) { if (n.date) ticks.push({ date: day10(n.date), lane: "spirit" }); });
+      (raw.checkins || []).forEach(function (c) { if (c.date) ticks.push({ date: day10(c.date), lane: "spirit" }); });
+      (raw.tx || []).forEach(function (t) { if (t.date && !t.internal && t.kind !== "internal") ticks.push({ date: day10(t.date), lane: "money" }); });   // counts only, never amounts
       (raw.summaries || []).forEach(function (d) { ticks.push({ date: day10(d.date), lane: "places" }); });
       (raw.contacts || []).forEach(function (c) { ticks.push({ date: c.date, lane: "people" }); });
       var projects = (raw.projects || []).filter(function (p) { return !p.archived_at; }).map(function (p) {
@@ -115,11 +118,11 @@
         (!future && M.proposed.length ? '<button type="button" class="pp-btn br sm tm-prop" data-act="proposed" aria-expanded="' + (S.panel && S.panel.type === "proposed") + '">' + M.proposed.length + " proposed</button>" : "") + "</div></div>";
     }
     function lifeLegend() {
-      return '<p class="pp-legend tm-legend"><span><i class="lg st3"></i>turning point</span><span><i class="lg st2"></i>milestone</span><span><i class="lg st1"></i>small station</span><span><i class="lg dash"></i>proposed, not confirmed</span><span><i class="lg tick"></i>tasks, workouts, notes, contacts (bundled per month when zoomed out)</span><span class="tm-keys">drag · scroll or pinch to zoom · ← → + − on the map</span></p>';
+      return '<p class="pp-legend tm-legend"><span><i class="lg st3"></i>turning point</span><span><i class="lg st2"></i>milestone</span><span><i class="lg st1"></i>small</span><span><i class="lg dash"></i>proposed</span><span><i class="lg tick"></i>activity per month</span><span><i class="lg hi"></i>Spirit: above the line a high moment, <i class="lg lo"></i>below a hard one</span><span class="tm-keys">drag · scroll to zoom · ← → + −</span></p>';
     }
     function past(M) {
       var h = zooms();
-      if (S.zoom === "life") h += lifeTools(M) + '<div class="tm-bleed"><div id="metro" class="tm-metro"></div></div>' + lifeLegend() + '<div id="panel" aria-live="polite">' + panel(M) + "</div>";
+      if (S.zoom === "life") h = '<div class="tm-lifebar">' + h + lifeTools(M) + '</div><div class="tm-bleed"><div id="metro" class="tm-metro"></div></div>' + lifeLegend() + '<div id="panel" aria-live="polite">' + panel(M) + "</div>";
       else if (S.zoom === "year") h += yearPage(M);
       else h += weekPage(M);
       return h;
@@ -277,10 +280,13 @@
     function mountParts(M) {
       if ($("#metro")) {
         metro = window.PPMetro.mount($("#metro"), { mode: S.tab === "future" ? "future" : "past", scale: S.scale,
+          // Life fills the screen (no page scroll): what sits under the map (legend, gaps, padding) is kept free; an open panel may scroll
+          fit: S.tab === "past" ? function () { var wr = root.querySelector(".tm-wrap"), mt = $("#metro"), pn = $("#panel"); if (!wr || !mt) return 24; return Math.ceil(wr.getBoundingClientRect().bottom - mt.getBoundingClientRect().bottom - (pn ? pn.offsetHeight : 0)) + 2; } : null,
           onChapter: function (id) { S.panel = { type: "chapter", id: id }; showPanel(); },
           onStation: function (s) { S.panel = { type: "station", s: s }; showPanel(); },
           onDay: function (d) { call("onOpenDay", d); }, onProject: function () { call("onGo", "work"); } });
         metro.setData(metroData(M, S.tab === "future"));
+        var lgd = root.querySelector(".tm-legend"); if (lgd && window.ResizeObserver && S.tab === "past") new ResizeObserver(function () { if (metro) metro.theme(); }).observe(lgd);   // the legend re-wraps (fonts, width): fit the map again
       }
       if ($("#matrix")) { var y = S.year || +M.today.slice(0, 4); matrix = window.PPMatrix.mount($("#matrix"), { year: y, layer: S.layer, today: M.today, onDay: function (d) { call("onOpenDay", d); }, onMonthWrap: function (dir) { S.year = y + dir; if (S.year > +M.today.slice(0, 4) || S.year < +M.birth.slice(0, 4)) { S.year = y; return; } render(); matrix.set({ month: dir > 0 ? 0 : 11 }); } }); matrix.set({ data: yearScores(y) }); }
       if ($("#week")) { week = window.PPWeek.mount($("#week"), { onDay: function (d) { call("onOpenDay", d); }, onWeek: function (n) { S.weekOff = n === 0 ? 0 : S.weekOff + n / 7; week.set(weekData(S.M)); } }); week.set(weekData(M)); }

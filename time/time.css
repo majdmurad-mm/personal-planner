@@ -300,3 +300,19 @@ input,select{font:inherit;color:inherit}
 .tm-lw .pl{background:var(--p-time) linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 40%);box-shadow:0 0 8px color-mix(in srgb,var(--p-time) var(--glow-a2),transparent)}
 .tm-lw.over .pl{background:var(--p-bad);box-shadow:0 0 8px color-mix(in srgb,var(--p-bad) var(--glow-a1),transparent)}
 @media (prefers-reduced-motion:reduce){.wk-ctr:hover,.wk-card:hover{transform:none}}
+/* Time Life improvements (Dec): one row of controls, a short legend, the map fills the screen (metro.js o.fit) */
+.tm-lifebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.tm-lifebar .tm-tools{flex:1;min-width:0}
+.tm-page:has(.tm-lifebar){gap:10px}
+.lg.hi{width:14px;height:8px;border-top:2.5px solid var(--p-spirit);border-radius:8px 8px 0 0;vertical-align:1px}
+.lg.lo{width:14px;height:8px;border-bottom:2px solid #3B4A5E;border-radius:0 0 8px 8px;vertical-align:3px}
+.tm[data-theme=dark] .lg.lo{border-bottom-color:#9AA3B2}
+@media (max-height:700px){
+  .tm-wrap{gap:8px;padding-bottom:12px}
+  .tm-rail{padding:2px 0}
+  .tm-rt{min-height:40px;padding:2px 12px}
+  .tm-page:has(.tm-lifebar){gap:6px}
+  .tm-legend{font-size:12px;row-gap:2px}
+}
+.tm-wrap:has(.tm-lifebar){padding-bottom:14px}
+.tm-lifebar .tm-tools{flex:1 1 440px}
