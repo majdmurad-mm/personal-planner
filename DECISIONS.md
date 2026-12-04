@@ -2003,3 +2003,20 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   - No console errors.
 - **The habit feature stays:** the `habit` tool lists, edits, pauses, ticks and now adds habits, so you can add them
   back by voice.
+
+## Step 7: final check
+
+- **`_Memory/tests/fu9test.js`:** all pass.
+  - Ten test pages (Admin, Time Present/Year/Life, Money overview and accounts, Work, People, Spirit, Health), each at
+    1280×720, 1440×900, 1570×585 and phone width, light and dark: no console errors, no sideways scroll.
+  - Admin naming everywhere, with an old `planner` value reading as Admin.
+  - No old area names on Present, and Admin in the Year layers.
+  - Three logos load at badge size.
+  - The Work tree on one screen at both sizes with text 12 px or more.
+  - Keyboard: Tab reaches [Timeline] in the Work header and Enter opens it.
+- **Connector:** `mcptest/fu1.mjs` covers `admin`, the `planner` alias, an old area, a day summary card and
+  `habit add`. The older connector suites pass, with planner7's expectations updated to Admin.
+- **Page suites:** the earlier ones pass (`pl6test`, `tm6test`, `lf4test`, `cctest`, `dp9test`, `mx6test`).
+- **Screenshots:** before/after sheets in `_Memory/report_fu/`, made-up data. The Home tile isn't in them, because Home
+  has no test page and its screenshots would show real data. It was checked in the real app ("Admin: … admin tasks
+  done this week").
