@@ -2045,3 +2045,32 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Which way each moment goes** was set only where the title leaves no doubt. Everything else stays on the neutral
   baseline, and any of it can be changed by voice.
 - **Labels:** `lf4test` and `tm6test` pass (no overlaps, nothing cut off, at ten zoom levels). TIME_VER is now 17.
+
+## Step 2: importance and lane colours, by voice
+
+- **Importance** (`20261216015200_timeline_importance_colours`):
+  - Milestones and chapters get `importance` (small, medium or big).
+  - Backfill from the map's own size logic: a Spirit milestone takes its strength (1 small, 2 medium, 3 big);
+    otherwise education, work and moves are big, travel, health, personal, money and Spirit medium, the rest small.
+    That gives 6 big and 9 medium milestones. Chapters start at medium.
+  - On the map, a milestone's importance sets its dot size and label: big ones always get a label, medium ones when
+    there's room, small ones only on hover or focus.
+  - A chapter's importance sets its end stations' size. A big place also gets its name in bold on its band.
+- **Lane colours:**
+  - Stored in `planner_settings.life_lane_colours` as, per lane, `{ input, light, dark }`. Empty means every lane in
+    its pillar colour.
+  - The check is `PPTime.laneColour` in `_shared/time.js`, shared by the page and the connector. Each theme's version
+    must reach 4.5:1 against that theme's page ground. If it doesn't, the lightness moves (same hue) to the nearest
+    shade that passes, and the tool says which theme was adjusted.
+    - Example: "teal" becomes #007676 in light mode and #009494 in dark.
+  - I chose 4.5:1 (your text rule) over the 3:1 that's usual for lines, because lane colours also tint the segment
+    names.
+- **Connector 2.6.0:**
+  - `milestone` and `chapter` take `importance` ("make Weimar big").
+  - `settings` (action set, scope planner) takes `lane_colours` ({ places: "teal" }, a colour name or #hex) and
+    `reset_lane_colours` (true, or a list of lanes).
+  - Unknown lanes and colours are refused, with the accepted values listed.
+  - Tested with made-up rows in `mcptest/gl2.mjs`.
+- **No reload needed:** the Time page already re-reads every 30 seconds and when you come back to the tab, and the
+  lane colours come along with the settings.
+- **No new editing UI,** as decided. TIME_VER is now 18.

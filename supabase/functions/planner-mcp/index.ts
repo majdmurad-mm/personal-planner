@@ -5435,8 +5435,8 @@ tool("get_planner_settings", {
   handler: async () => { const s = await plannerSettings(); return ok(s); },
 });
 tool("set_planner_settings", {
-  description: "Change \"My week\": work days, work start and end (the work block, counted as work hours and taken out of free hours), the sleep window, and from when the work block counts (work_since; empty = the start of the ongoing work chapter). Also the base gym days and the time zone. Days are numbers: 1 Monday … 7 Sunday. Only the fields you pass change. Only store what the owner said.",
-  inputSchema: z.object({ work_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), work_start: z.string().optional(), work_end: z.string().optional(), sleep_start: z.string().optional(), sleep_end: z.string().optional(), work_since: DAY.nullable().optional(), gym_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), timezone: z.string().max(60).optional() }),
+  description: "Change \"My week\": work days, work start and end (the work block, counted as work hours and taken out of free hours), the sleep window, and from when the work block counts (work_since; empty = the start of the ongoing work chapter). Also the base gym days and the time zone. Days are numbers: 1 Monday … 7 Sunday. Life map lane colours: lane_colours { places: \"teal\" } (a colour name or #hex; lanes places, study, people, health, money, spirit, projects), checked for contrast in light and dark mode and moved to the nearest passing shade if needed; reset_lane_colours: true for all lanes, or a list of lanes, goes back to the pillar colours. The Life map updates by itself. Only the fields you pass change. Only store what the owner said.",
+  inputSchema: z.object({ lane_colours: z.record(z.string(), z.string().max(40)).optional(), reset_lane_colours: z.union([z.boolean(), z.array(z.string())]).optional(), work_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), work_start: z.string().optional(), work_end: z.string().optional(), sleep_start: z.string().optional(), sleep_end: z.string().optional(), work_since: DAY.nullable().optional(), gym_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), timezone: z.string().max(60).optional() }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
     const p: Record<string, unknown> = { user_id: OWNER, updated_at: new Date().toISOString() };
@@ -5448,10 +5448,25 @@ tool("set_planner_settings", {
     if (a.work_start && a.work_end && a.work_end <= a.work_start) return fail("work_end must be after work_start");
     if (a.work_days) p.work_days = Array.from(new Set(a.work_days)).sort(); if (a.gym_days) p.gym_days = Array.from(new Set(a.gym_days)).sort();
     if (a.timezone) { try { new Intl.DateTimeFormat("en", { timeZone: a.timezone }); } catch { return fail("unknown time zone; use a name like Europe/Berlin"); } p.timezone = a.timezone; }
+    // Life map lane colours (last edits): stored per lane as { input, light, dark }, each theme checked at 4.5:1
+    let laneNote: any = undefined;
+    if (a.lane_colours !== undefined || a.reset_lane_colours !== undefined) {
+      const T = PPTime, cur = ((await db.from("planner_settings").select("life_lane_colours").eq("user_id", OWNER).maybeSingle()).data || {}) as any;
+      const next: Record<string, any> = { ...(cur.life_lane_colours || {}) }, changed: any[] = [];
+      if (a.reset_lane_colours === true) for (const k of Object.keys(next)) delete next[k];
+      else if (Array.isArray(a.reset_lane_colours)) for (const x of a.reset_lane_colours) { const k = T.LANE_ALIAS[String(x).toLowerCase()]; if (!k) return fail("unknown lane \"" + x + "\"; lanes: " + T.LANES.join(", ")); delete next[k]; }
+      for (const [lane, colour] of Object.entries(a.lane_colours || {})) {
+        const k = T.LANE_ALIAS[String(lane).toLowerCase()]; if (!k) return fail("unknown lane \"" + lane + "\"; lanes: " + T.LANES.join(", "));
+        const c = T.laneColour(colour); if (c.error) return fail(c.error);
+        next[k] = { input: c.input, light: c.light, dark: c.dark }; changed.push({ lane: k, ...c });
+      }
+      p.life_lane_colours = next;
+      laneNote = { lanes: next, changed: changed.map((c) => ({ lane: c.lane, asked: c.input, light: c.light, dark: c.dark, adjusted: c.adjusted.length ? "moved to the nearest shade that passes 4.5:1 in " + c.adjusted.join(" and ") + " mode" : null })), reset: a.reset_lane_colours || undefined };
+    }
     const r = await db.from("planner_settings").upsert(p, { onConflict: "user_id" });
     if (r.error) return fail(r.error.message + " (run _Memory/migration_connector_v2.sql)");
     const st = await db.from("planner_settings").select("work_source,sleep_start,sleep_end,sleep_source,work_since").eq("user_id", OWNER).maybeSingle();
-    return ok({ ok: true, ...(await plannerSettings()), myWeek: st.data ? { workHoursCounted: st.data.work_source === "set", sleepStart: st.data.sleep_start ? String(st.data.sleep_start).slice(0, 5) : null, sleepEnd: st.data.sleep_end ? String(st.data.sleep_end).slice(0, 5) : null, sleepSource: st.data.sleep_source || null, workSince: st.data.work_since || null } : null });
+    return ok({ ok: true, ...(laneNote ? { laneColours: laneNote } : {}), ...(await plannerSettings()), myWeek: st.data ? { workHoursCounted: st.data.work_source === "set", sleepStart: st.data.sleep_start ? String(st.data.sleep_start).slice(0, 5) : null, sleepEnd: st.data.sleep_end ? String(st.data.sleep_end).slice(0, 5) : null, sleepSource: st.data.sleep_source || null, workSince: st.data.work_since || null } : null });
   },
 });
 
@@ -6184,6 +6199,7 @@ const TIME_HINT = " (have the Time V2 migrations in supabase/migrations been run
 const CH_KINDS = ["place", "education", "work", "relationship", "money", "spirit", "other"] as const;
 const MS_KINDS = ["education", "work", "move", "travel", "personal", "health", "money", "spirit", "other"] as const;
 // Spirit highs and lows (Time Life): a high moment rises above the Spirit baseline, a hard one dips below; strength 1 small, 2 medium, 3 big
+const IMPORTANCE = z.enum(["small", "medium", "big"]).describe("small, medium or big: dot size and whether it gets a label");
 const DIRECTION = z.enum(["high", "low"]).describe("Spirit: high for a high moment, low for a hard one");
 const STRENGTH = z.number().int().min(1).max(3).describe("1 small, 2 medium, 3 big");
 // deno-lint-ignore no-explicit-any
@@ -6296,7 +6312,7 @@ tool("chapter", {
     title: z.string().min(1).max(120).optional(), kind: z.enum(CH_KINDS).optional(), place: z.string().max(120).optional(),
     start: WHEN.optional(), end: WHEN.optional(), ongoing: z.boolean().optional().describe("true clears the end date"),
     area: z.enum(AREA_INPUT).optional(), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), summary: z.string().max(600).optional(),
-    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(),
+    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional().describe("small, medium or big: the size of its end stations and how strongly its name shows (\"make Weimar big\")"),
     link: z.object({ kind: z.enum(["note", "doc"]), id: z.string().uuid() }).optional().describe("attach a note (journal id) or a Knowledge document (item id)"),
     unlink: z.string().uuid().optional().describe("id of a linked note or document to detach"),
   }),
@@ -6306,7 +6322,7 @@ tool("chapter", {
     if ((a.start && !st) || (a.end && !en)) return fail("start and end must be YYYY, YYYY-MM or YYYY-MM-DD");
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
-    for (const k of ["title", "kind", "place", "colour", "summary", "direction", "strength"]) if (a[k] !== undefined) p[k] = a[k];
+    for (const k of ["title", "kind", "place", "colour", "summary", "direction", "strength", "importance"]) if (a[k] !== undefined) p[k] = a[k];
     if (a.area !== undefined) p.area = normArea(a.area);
     if (st) { p.start_date = st.date; p.start_precision = st.precision; }
     if (en) { p.end_date = en.date; p.end_precision = en.precision; }
@@ -6349,18 +6365,18 @@ tool("chapter", {
   },
 });
 tool("milestone", {
-  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). The page updates by itself. Only store what the owner said.",
+  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed milestone"), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
-    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(),
+    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional(),
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
     const w = a.date ? timeWhen(a.date) : null; if (a.date && !w) return fail("date must be YYYY, YYYY-MM or YYYY-MM-DD");
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
-    for (const k of ["title", "kind", "note", "direction", "strength"]) if (a[k] !== undefined) p[k] = a[k];
+    for (const k of ["title", "kind", "note", "direction", "strength", "importance"]) if (a[k] !== undefined) p[k] = a[k];
     if (p.direction && !p.kind && a.action === "add") p.kind = "spirit";
     if (w) { p.date = w.precision === "day" ? w.date : null; p.year = w.precision === "day" ? null : +w.date.slice(0, 4); p.month = w.precision === "month" ? +w.date.slice(5, 7) : null; }
     if (a.chapter !== undefined) { if (!a.chapter) p.chapter_id = null; else { const c = await timeFind("life_chapters", a.chapter, "chapter"); if (c.error) return fail(c.error); p.chapter_id = c.row.id; } }
@@ -6947,7 +6963,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.5.0";
+const CONNECTOR_VERSION = "2.6.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7045,7 +7061,7 @@ merged("recurrence", "Change how an item repeats. actions: set (rule), end, skip
 merged("reschedule", "Move an item in time. modes: date (an action or event to a day and/or time; occurrenceDate moves one date of a series), snooze (to a later day, default tomorrow, keeping its time), someday (no date, never late).", ["mode"], [
   { when: { mode: "date" }, tool: "reschedule" }, { when: { mode: "snooze" }, tool: "snooze" }, { when: { mode: "someday" }, tool: "make_someday" },
 ]);
-merged("settings", "Read or change settings. action get|set with scope planner (My week: work days and hours, sleep window, work_since; gym days, timezone) or reminders (on/off, quiet hours, digest); set+item sets one item's reminder offsets; get+upcoming lists reminders due soon.", ["action", "scope"], [
+merged("settings", "Read or change settings. action get|set with scope planner (My week: work days and hours, sleep window, work_since; gym days, timezone; Life map lane colours: lane_colours { places: \"teal\" }, reset_lane_colours) or reminders (on/off, quiet hours, digest); set+item sets one item's reminder offsets; get+upcoming lists reminders due soon.", ["action", "scope"], [
   { when: { action: "get", scope: "planner" }, tool: "get_planner_settings" }, { when: { action: "set", scope: "planner" }, tool: "set_planner_settings" },
   { when: { action: "get", scope: "reminders" }, tool: "get_reminder_settings" }, { when: { action: "set", scope: "reminders" }, tool: "set_reminder_settings" },
   { when: { action: "set", scope: "item" }, tool: "set_reminders" }, { when: { action: "get", scope: "upcoming" }, tool: "list_upcoming_reminders" },

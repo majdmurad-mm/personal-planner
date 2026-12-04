@@ -182,3 +182,4 @@ Last edits before going live. Dry runs with the rollback in a rolled-back transa
 |---|---|---|
 | 20261216015000_golive_backup | 2026-12-04 | Supabase SQL editor (backup_20261216: milestones, life_chapters, planner_settings, actions) |
 | 20261216015100_milestone_lanes | 2026-12-04 | same session (8 milestones to Spirit: 2 low, 1 high, 5 on the baseline) |
+| 20261216015200_timeline_importance_colours | 2026-12-04 | same session (importance backfilled: 6 big, 9 medium milestones; chapters medium; lane colours empty) |

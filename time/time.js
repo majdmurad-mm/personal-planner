@@ -57,8 +57,8 @@
     /* what the metro map draws */
     function metroData(M, future) {
       var raw = S.raw, today = M.today, ix = M.ix;
-      var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", direction: c.direction || null, strength: c.strength || null, pillar: c.kind === "education" || c.kind === "work" ? "work" : c.kind === "place" ? "time" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people" }; });
-      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, sub: m.kind }; });
+      var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", direction: c.direction || null, strength: c.strength || null, importance: c.importance || null, pillar: c.kind === "education" || c.kind === "work" ? "work" : c.kind === "place" ? "time" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people" }; });
+      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, importance: m.importance || null, sub: m.kind }; });
       if (future) {
         var tl = T.timeline(raw, today, M.end, "year");
         (tl.events || []).forEach(function (e) { if (e.date > today) ms.push({ id: "e:" + e.id + e.date, title: e.title, date: e.date, precision: "day", kind: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "travel" : "event", pillar: T.areaPillar(e.area) || "people", lane: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "places" : null, sub: "event" }); });
@@ -82,7 +82,7 @@
         return { id: p.id, title: p.title, start: start, end: end && end > start ? end : null, pillar: T.pillarOfProject(p, ix) || "work" };
       }).filter(Boolean);
       var health = (raw.status || []).filter(function (h) { return h.status === "sick" || h.status === "injured"; }).map(function (h) { return { start: day10(h.start_date), end: day10(h.end_date), title: h.status === "sick" ? "Sick" : "Injured" }; });
-      return { today: today, birth: M.birth, end: M.end, chapters: chapters, milestones: ms, ticks: ticks.filter(function (t) { return t.date && t.date >= M.birth; }), projects: projects, health: health };
+      return { laneColours: (raw.settings && raw.settings.life_lane_colours) || {}, today: today, birth: M.birth, end: M.end, chapters: chapters, milestones: ms, ticks: ticks.filter(function (t) { return t.date && t.date >= M.birth; }), projects: projects, health: health };
     }
 
     /* ---------- header ---------- */

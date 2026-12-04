@@ -511,6 +511,35 @@
     return parts.join(" ");
   };
 
+  /* ---------- Life map lane colours (last edits, 4 Dec): an owner's override, checked for both themes ----------
+     T.laneColour("teal") → { input, light, dark, adjusted: [themes changed] } or { error }. Each theme's version must
+     reach 4.5:1 against that theme's page ground (light #F1EEE7, dark #16191D); a colour that falls short is moved to
+     the nearest lightness that passes (same hue and saturation), and adjusted says which theme was changed. */
+  T.LANES = ["places", "study", "people", "health", "money", "spirit", "projects"];
+  T.LANE_ALIAS = { place: "places", places: "places", study: "study", work: "study", "study and work": "study", people: "people", health: "health", money: "money", spirit: "spirit", project: "projects", projects: "projects" };
+  T.COLOUR_NAMES = { teal: "#008080", blue: "#1F5FBF", navy: "#1B2F6B", green: "#2E7D32", olive: "#6B7A1E", lime: "#7CB518", red: "#C62828", crimson: "#A3122B", orange: "#E67E22", amber: "#D4A017", yellow: "#C9A400", gold: "#B8860B", purple: "#6A3FA0", violet: "#7E57C2", pink: "#D63384", magenta: "#B0228C", brown: "#8B5A2B", grey: "#6B6B6B", gray: "#6B6B6B", black: "#222222", cyan: "#0097A7", turquoise: "#1AA39A", indigo: "#3F3DA8", coral: "#E9705A", mint: "#3FA58A", slate: "#4A5868" };
+  var hexRgb = function (h) { var m = /^#?([0-9a-f]{6})$/i.exec(String(h || "").trim()); if (!m) return null; var n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  var rgbHex = function (c) { return "#" + c.map(function (v) { var s = Math.max(0, Math.min(255, Math.round(v))).toString(16); return s.length < 2 ? "0" + s : s; }).join("").toUpperCase(); };
+  var lum = function (c) { var a = c.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]; };
+  T.contrast = function (h1, h2) { var a = lum(hexRgb(h1)), b = lum(hexRgb(h2)); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+  var toHsl = function (c) { var r = c[0] / 255, g2 = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g2, b), mn = Math.min(r, g2, b), l = (mx + mn) / 2, h = 0, s = 0; if (mx !== mn) { var d = mx - mn; s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g2 - b) / d + (g2 < b ? 6 : 0) : mx === g2 ? (b - r) / d + 2 : (r - g2) / d + 4; h /= 6; } return [h, s, l]; };
+  var fromHsl = function (h, s, l) { if (!s) return [l * 255, l * 255, l * 255]; var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q, f = function (t) { if (t < 0) t += 1; if (t > 1) t -= 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; }; return [f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255]; };
+  T.GROUND = { light: "#F1EEE7", dark: "#16191D" };
+  var passFor = function (hex, ground, darker) {
+    if (T.contrast(hex, ground) >= 4.5) return hex;
+    var hsl = toHsl(hexRgb(hex)), l = hsl[2];
+    for (var i = 0; i < 100; i++) { l += darker ? -0.01 : 0.01; if (l < 0 || l > 1) break; var c = rgbHex(fromHsl(hsl[0], hsl[1], l)); if (T.contrast(c, ground) >= 4.5) return c; }
+    return darker ? "#1B1B19" : "#F4F1EA";
+  };
+  T.laneColour = function (input) {
+    var key = String(input || "").trim().toLowerCase(), hex = T.COLOUR_NAMES[key] || (hexRgb(key) ? rgbHex(hexRgb(key)) : null);
+    if (!hex) return { error: "unknown colour \"" + input + "\"; say a colour name (" + Object.keys(T.COLOUR_NAMES).slice(0, 12).join(", ") + " …) or a hex like #2A9D8F" };
+    var light = passFor(hex, T.GROUND.light, true), dark = passFor(hex, T.GROUND.dark, false), adjusted = [];
+    if (light !== hex) adjusted.push("light"); if (dark !== hex) adjusted.push("dark");
+    return { input: String(input).trim(), hex: hex, light: light, dark: dark, adjusted: adjusted };
+  };
+  T.IMPORTANCE = ["small", "medium", "big"];
+
   T._ = { union: union, cut: cut, total: total, windowParts: windowParts, rule: rule };
   g.PPTime = T;
   if (typeof module !== "undefined" && module.exports) module.exports = T;

@@ -67,7 +67,10 @@
       S.col.ill = dark ? mix(S.col.p.health, "#1A1D21", 0.35) : mix(S.col.p.health, "#1B1B19", 0.4);
     }
     var pc = function (p) { return S.col.p[p] || S.col.p.none; };
-    var scol = function (s) { return s.low ? S.col.low : pc(s.pillar); };
+    /* a lane's colour: the owner's override for this theme (settings, by voice), else its pillar colour */
+    var laneCol = function (ln) { var o = ln && S.d && S.d.laneColours && S.d.laneColours[ln.key]; return o ? (S.col.dark ? o.dark : o.light) || pc(ln.pillar) : pc(ln && ln.pillar); };
+    var IMP = { small: 1, medium: 2, big: 3 }, CAP_R = { small: 2.6, medium: 3.3, big: 4.6 };
+    var scol = function (s) { var o = S.d && S.d.laneColours && S.d.laneColours[s.lane.key]; return s.low ? S.col.low : o ? laneCol(s.lane) : pc(s.pillar); };
 
     /* ---------- the time scale: compressed (more width to years with more data) or even ---------- */
     var Y0, Y1, cum = [], wy = [];
@@ -131,7 +134,7 @@
         var ln = L[lk] || L.spirit, sub = 0;
         // a chapter link only picks the sub-lane, and only when the chapter runs on the same lane (never pulls a milestone onto Places)
         if (m.chapter_id && !dir) { var c = ch.filter(function (x) { return x.id === m.chapter_id; })[0]; if (c && M.chapterLane(c) === ln.key) { var it = ln.items.filter(function (x) { return x.id === c.id; })[0]; sub = it ? it.sub : 0; } }
-        var size = dir && m.strength ? m.strength : (m.size || M.SIZE[m.kind] || 1);
+        var size = IMP[m.importance] || (dir && m.strength ? m.strength : (m.size || M.SIZE[m.kind] || 1));   // importance (by voice) sets the size and the label
         var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0) || m.burst, proposed: !!m.proposed,
           pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0 };
         if (dir) S.wave.push({ kind: "pt", t: s.t, dir: dir, amp: s.amp, st: s });
@@ -213,7 +216,7 @@
       o2 = o2 || {}; cx.font = (o2.weight || 400) + " " + (o2.size || 12) + "px " + S.col.mono; cx.fillStyle = o2.color || S.col.ink; cx.textAlign = o2.align || "left"; cx.textBaseline = o2.base || "alphabetic"; cx.fillText(t, x, y);
     }
     var tw = function (t, sz, wt) { cx.font = (wt || 400) + " " + (sz || 12) + "px " + S.col.mono; return cx.measureText(t).width; };
-    function cap(x, y, col) { cx.fillStyle = S.col.card; cx.strokeStyle = col; cx.lineWidth = 1.6; cx.beginPath(); cx.arc(x, y, 3.3, 0, Math.PI * 2); cx.fill(); cx.stroke(); }
+    function cap(x, y, col, imp) { var r = CAP_R[imp] || 3.3; cx.fillStyle = S.col.card; cx.strokeStyle = col; cx.lineWidth = imp === "big" ? 2.2 : 1.6; cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2); cx.fill(); cx.stroke(); }
     function draw() {
       if (!S.d) return; size(); var c = S.col, Lo = S.layout, W = S.W, H = S.H, today = ms(S.d.today);
       cx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0); cx.clearRect(0, 0, W, H); var g0 = G();
@@ -227,7 +230,7 @@
         var a = X(ch.s), b = X(ch.e); if (b < 0 || a > W) return;
         cx.fillStyle = i % 2 ? c.line : c.strong; cx.globalAlpha = i % 2 ? 0.28 : 0.1; cx.fillRect(a, Lo.top - 6, b - a, Lo.lanesBottom - Lo.top + 12); cx.globalAlpha = 1;
         var w = tw(ch.title.toUpperCase(), 12, 500), xa = Math.max(a, g0) + 6;
-        if (Math.min(b, W) - xa >= w + 6) text(ch.title.toUpperCase(), xa, Lo.top - 10, { size: 12, weight: 500, color: c.muted });
+        if (Math.min(b, W) - xa >= w + 6) text(ch.title.toUpperCase(), xa, Lo.top - 10, { size: ch.importance === "big" ? 13 : 12, weight: ch.importance === "big" ? 700 : 500, color: ch.importance === "big" ? c.ink : c.muted });
         S.hits.push({ type: "band", ch: ch, x0: a, x1: b, y0: Lo.top - 24, y1: Lo.top - 4 });
       });
       // year grid and the axis
@@ -246,7 +249,7 @@
       // thick lines, a parallel chapter branches off at 45° and merges back
       var names = [];
       Lo.lanes.forEach(function (ln) {
-        var base = ln.yOf(0), birthX = X(S.d.birth), col0 = pc(ln.pillar), fx = ln.first == null ? null : X(ln.first);
+        var base = ln.yOf(0), birthX = X(S.d.birth), col0 = laneCol(ln), fx = ln.first == null ? null : X(ln.first);
         var from = Math.max(g0, fx == null ? W : fx);
         // the faint guide before the first data
         cx.strokeStyle = col0; cx.globalAlpha = 0.16; cx.lineWidth = 1; cx.setLineDash([2, 5]); cx.beginPath(); cx.moveTo(Math.max(0, birthX), base); cx.lineTo(Math.min(W, fx == null ? X(S.d.end) : fx), base); cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1;
@@ -262,7 +265,7 @@
         var touch = function (it, end) { return (bySub[it.sub] || []).some(function (o2) { return o2 !== it && Math.abs((end ? o2.s : o2.e) - (end ? it.e : it.s)) <= 2 * DAY; }); };
         ln.items.forEach(function (it) {
           var a = X(it.s), b = X(it.e); if (b < -40 || a > W + 40) return;
-          var col = it.ill ? c.ill : pc(it.pillar || ln.pillar), yy = ln.yOf(it.sub), dy = yy - base, diag = it.sub && Math.abs(dy) > 0 && b - a > Math.abs(dy) * 2.2;
+          var col = it.ill ? c.ill : (S.d.laneColours && S.d.laneColours[ln.key] ? laneCol(ln) : pc(it.pillar || ln.pillar)), yy = ln.yOf(it.sub), dy = yy - base, diag = it.sub && Math.abs(dy) > 0 && b - a > Math.abs(dy) * 2.2;
           cx.strokeStyle = col; cx.lineWidth = ln.key === "projects" ? 3 : 4.5; cx.lineCap = "round"; cx.lineJoin = "round";
           if (it.proposed) cx.setLineDash([6, 4]); else cx.setLineDash([]);
           cx.beginPath();
@@ -276,8 +279,8 @@
           if (xb - xa > 12) {
             var tS = touch(it, false), tE = touch(it, true);
             if (tS && !diag) { cx.fillStyle = c.paper; cx.fillRect(a - 1.5, yy - 4, 3, 8); cx.strokeStyle = c.ink; cx.globalAlpha = 0.6; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(a, yy - 7); cx.lineTo(a, yy + 7); cx.stroke(); cx.globalAlpha = 1; }
-            if (xa >= g0 - 4 && xa <= W + 4) cap(xa + (tS ? 5 : 0), yy, col);
-            if (it.end !== null && it.e < today - DAY && xb >= g0 - 4 && xb <= W + 4) cap(xb - (tE ? 5 : 0), yy, col);
+            if (xa >= g0 - 4 && xa <= W + 4) cap(xa + (tS ? 5 : 0), yy, col, it.importance);
+            if (it.end !== null && it.e < today - DAY && xb >= g0 - 4 && xb <= W + 4) cap(xb - (tE ? 5 : 0), yy, col, it.importance);
           }
           // its name just above the line, where there is room (never on the line, never cut)
           var name = it.title || "", w = tw(name, 12, 500), va = Math.max(xa, g0 + 4) + 8, vb = Math.min(xb, W - 4) - 6;
@@ -286,9 +289,9 @@
       });
       // density: ticks per day when zoomed in, one mark per month zoomed out (sized by count)
       if (ppd >= 2.2) {
-        S.ticksD.forEach(function (tk) { if (!vis(tk.t)) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY; cx.strokeStyle = pc(ln.pillar); cx.globalAlpha = 0.75; cx.lineWidth = Math.min(4, 1 + tk.n * 0.4); cx.beginPath(); cx.moveTo(x, yy); cx.lineTo(x, yy + 6); cx.stroke(); cx.globalAlpha = 1; S.hits.push({ type: "tick", tk: tk, x: x, y: yy + 3, r: 4 }); });
+        S.ticksD.forEach(function (tk) { if (!vis(tk.t)) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY; cx.strokeStyle = laneCol(ln); cx.globalAlpha = 0.75; cx.lineWidth = Math.min(4, 1 + tk.n * 0.4); cx.beginPath(); cx.moveTo(x, yy); cx.lineTo(x, yy + 6); cx.stroke(); cx.globalAlpha = 1; S.hits.push({ type: "tick", tk: tk, x: x, y: yy + 3, r: 4 }); });
       } else {
-        S.ticksM.forEach(function (tk) { if (!vis(tk.t)) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY + 4, r = 1.2 + Math.sqrt(tk.n / (S.maxM[tk.lane] || 1)) * Math.min(5.5, Math.max(2.5, ln.slot / 7)); cx.fillStyle = pc(ln.pillar); cx.globalAlpha = 0.32; cx.beginPath(); cx.arc(x, yy + r * 0.2, r, 0, Math.PI * 2); cx.fill(); cx.globalAlpha = 1; S.hits.push({ type: "bundle", tk: tk, x: x, y: yy, r: Math.max(5, r) }); });
+        S.ticksM.forEach(function (tk) { if (!vis(tk.t)) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY + 4, r = 1.2 + Math.sqrt(tk.n / (S.maxM[tk.lane] || 1)) * Math.min(5.5, Math.max(2.5, ln.slot / 7)); cx.fillStyle = laneCol(ln); cx.globalAlpha = 0.32; cx.beginPath(); cx.arc(x, yy + r * 0.2, r, 0, Math.PI * 2); cx.fill(); cx.globalAlpha = 1; S.hits.push({ type: "bundle", tk: tk, x: x, y: yy, r: Math.max(5, r) }); });
       }
       // today
       if (xt >= 0 && xt <= W) { cx.save(); if (!c.solid) { cx.shadowColor = c.accent; cx.shadowBlur = 10; } cx.strokeStyle = c.accent; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(xt + 0.5, Lo.top - 6); cx.lineTo(xt + 0.5, Lo.axisY); cx.stroke(); cx.restore(); var tl = "TODAY", twd = tw(tl, 12, 600); var tx = Math.min(W - twd - 4, Math.max(4, xt - twd / 2)); cx.fillStyle = c.paper; cx.fillRect(tx - 3, Lo.axisY - 16, twd + 6, 15); text(tl, tx, Lo.axisY - 4, { size: 12, weight: 600, color: c.accent }); }
@@ -358,7 +361,7 @@
       }
       cx.restore();
       // lane names in the gutter at the left; the plot never draws under them. An empty lane's name is fainter.
-      Lo.lanes.forEach(function (ln) { var words = ln.label === "Study and work" ? (g0 < 100 ? "Study" : "Study, work") : ln.label; text(words, 6, ln.yOf(0) + 4, { size: 12, weight: 500, color: ln.first == null ? c.faint : c.muted }); cx.strokeStyle = pc(ln.pillar); cx.globalAlpha = ln.first == null ? 0.4 : 1; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(g0 - 12, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1;
+      Lo.lanes.forEach(function (ln) { var words = ln.label === "Study and work" ? (g0 < 100 ? "Study" : "Study, work") : ln.label; text(words, 6, ln.yOf(0) + 4, { size: 12, weight: 500, color: ln.first == null ? c.faint : c.muted }); cx.strokeStyle = laneCol(ln); cx.globalAlpha = ln.first == null ? 0.4 : 1; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(g0 - 12, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1;
         if (ln.key === "spirit" && ln.A) { text("↑", g0 - 26, ln.y - ln.A * 0.6 + 4, { size: 12, color: c.faint }); text("↓", g0 - 26, ln.y + ln.A * 0.6 + 4, { size: 12, color: c.faint }); } });
       cx.strokeStyle = c.line; cx.beginPath(); cx.moveTo(g0 + 0.5, Lo.top - 6); cx.lineTo(g0 + 0.5, Lo.axisY); cx.stroke();
       cv.setAttribute("aria-label", "Life map from " + iso(t0).slice(0, 4) + " to " + iso(t1).slice(0, 4) + ". " + S.stations.length + " stations. Arrow keys move, plus and minus zoom. The list after the map holds every station and chapter.");
@@ -376,12 +379,12 @@
         pts.forEach(function (p) { if (Math.abs(p[1]) > 0.4 && (sign > 0 ? p[1] > 0 : p[1] < 0)) { if (!on) { cx.moveTo(p[0] - step, base); on = true; } cx.lineTo(p[0], base - p[1]); } else if (on) { cx.lineTo(p[0], base); on = false; } });
         cx.strokeStyle = col; cx.lineWidth = sign > 0 ? 2.5 : 2; cx.lineJoin = "round"; cx.lineCap = "round"; cx.stroke(); cx.restore();
       };
-      fillSide(1, pc("spirit")); fillSide(-1, c.low);
+      fillSide(1, laneCol(ln)); fillSide(-1, c.low);
       // periods: a station at each end of the plateau, and a hit to open the chapter
       S.wave.forEach(function (w) {
         if (w.kind !== "span") return;
-        var a = X(w.s), b = X(w.e), yy = base - w.dir * w.amp / 3 * ln.A, col = w.dir < 0 ? c.low : pc("spirit"); if (b < g0 - 20 || a > W + 20) return;
-        if (b - a > 12) { if (a >= g0) cap(a, yy, col); if (b <= W && w.ch.end) cap(b, yy, col); }
+        var a = X(w.s), b = X(w.e), yy = base - w.dir * w.amp / 3 * ln.A, col = w.dir < 0 ? c.low : laneCol(ln); if (b < g0 - 20 || a > W + 20) return;
+        if (b - a > 12) { if (a >= g0) cap(a, yy, col, w.ch.importance); if (b <= W && w.ch.end) cap(b, yy, col, w.ch.importance); }
         S.hits.push({ type: "chapter", it: w.ch, x0: a, x1: b, y: yy, lane: ln });
       });
     }
