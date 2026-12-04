@@ -2096,3 +2096,17 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   - Tested in `mcptest/gl2.mjs`. The chooser is tested in `_Memory/tests/ddtest.js`.
 - **Backfill:** `20261216015300_done_date_backfill` sets that one task's `done_at` to 2 Dec (rollback from
   `backup_20261216`). In the real Admin week it now sits on Wednesday 2 Dec.
+
+## Step 4: small checks before going live
+
+- **Day page:** in the real app, Year (Money layer) → a day → [ ← Back ] returned to the Year grid with the Money
+  layer. The browser's back button did the same.
+- **People:** the closeness number is set from the profile (`dp9test`: type 70, Enter → Close band) and through the
+  connector (`mcptest/dp8.mjs`: "Lara is 95" with made-up people).
+  - With your real data, "Laura is 95" is still refused on purpose: six people have "Laura" in their name, and names
+    are never guessed.
+  - Tell Claude her full name once, or say "add Laura as an alias of …", and "Laura is 95" works from then on.
+- **Admin:** `#planner` and `#plan` open `#admin`, and the connector stores `planner` as `admin` (`mcptest/fu1.mjs`).
+- **Habits:** none remain in the database, and `habit add` creates a new habit with its own tick list (`fu1.mjs`).
+- **Cache:** with the service worker in control, a file changed on the server shows on the next normal load
+  (`swtest.js`).
