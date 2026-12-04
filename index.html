@@ -5505,7 +5505,23 @@
   if(/^money\//.test(bootHash)) bootHash = "finance";
   window.addEventListener("hashchange", function(){ var w = dayParseHash(location.hash); if(!w || !currentUser) return; dayWant = w; if(activeSection !== "day"){ showSection("day"); } else renderDay(); });
   // Open one date's Day page from anywhere in the planner.
-  function openDay(date){ dayWant = { date:date || null, tab:"day" }; showSection("day"); renderAll(); }
+  // back (from Time's Year grid): { tab, zoom, year, layer, label }. The Day page then shows [← Back], and the browser's
+  // back button returns there too (the day gets its own history entry).
+  var dayBack = null;
+  function openDay(date, back){
+    dayBack = back || null; dayWant = { date:date || null, tab:"day", back:dayBack };
+    if(dayBack) history.pushState({ ppDayBack:1 }, "", location.pathname + location.search + "#day/" + (date || todayStr()));
+    showSection("day"); renderAll();
+  }
+  function dayGoBack(b){
+    if(history.state && history.state.ppDayBack){ history.back(); return; }   // the hashchange below reopens Time where it was
+    timeWant = { tab:b.tab, zoom:b.zoom, year:b.year, layer:b.layer }; dayBack = null; showSection("time"); renderAll();
+  }
+  window.addEventListener("hashchange", function(){
+    if(!currentUser || activeSection !== "day" || !dayBack) return;
+    var tw = timeParseHash(location.hash); if(!tw) return;
+    timeWant = { tab:dayBack.tab || tw.tab, zoom:dayBack.zoom || tw.zoom, year:dayBack.year, layer:dayBack.layer }; dayBack = null; showSection("time"); renderAll();
+  });
   window.openDay = openDay;
   var activePlannerTab = "areas";
   // "open" is the default everywhere; the last choice per list is remembered in this browser.
@@ -21508,7 +21524,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "11", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "12", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
@@ -21612,14 +21628,14 @@
     timeLoadScripts().then(function(){
       if(activeSection !== "time") return;
       if(timeHandle){
-        timeHandle.update({ theme:currentTheme(), tab:want.tab || undefined, zoom:want.zoom || undefined, myweek:!!want.myweek, refresh:Date.now() - timeFetchedAt > 20000, todayData:window.PPCommand ? commandData() : null });
+        timeHandle.update({ theme:currentTheme(), tab:want.tab || undefined, zoom:want.zoom || undefined, year:want.year || undefined, layer:want.layer || undefined, myweek:!!want.myweek, refresh:Date.now() - timeFetchedAt > 20000, todayData:window.PPCommand ? commandData() : null });
         setHash(timeHandle.state().tab, timeHandle.state().zoom); return;
       }
       timeHandle = window.PPTimePage.mount(host, {
         onOpenPlanner:function(week){ planWant = week ? { week:week } : null; showSection("plan"); },
-        css:"time/time.css?v=" + TIME_VER, uiBase:"shared/ui/", ver:TIME_VER, theme:currentTheme(), tab:want.tab || "past", zoom:want.zoom || "life", myweek:!!want.myweek, load:timeFetch, mountToday:timeMountToday,
+        css:"time/time.css?v=" + TIME_VER, uiBase:"shared/ui/", ver:TIME_VER, theme:currentTheme(), tab:want.tab || "past", zoom:want.zoom || "life", year:want.year || null, layer:want.layer || null, myweek:!!want.myweek, load:timeFetch, mountToday:timeMountToday,
         onTab:setHash,
-        onOpenDay:function(date){ openDay(date); },
+        onOpenDay:function(date, back){ openDay(date, back); },
         onOpenGoal:function(id){ openGoalDetailPage(id); },
         onOpenNote:function(id){ showSection("self"); renderAll(); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
         onOpenPerson:function(){ showSection("people"); renderAll(); },
@@ -22122,7 +22138,7 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
-  var DAY_VER = "4", dayLoading = null, dayHandle = null, dayLog = null;
+  var DAY_VER = "5", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore) return Promise.resolve();
     if(dayLoading) return dayLoading;
@@ -22163,9 +22179,9 @@
     var host = document.getElementById("daySection"), want = dayWant || {}; dayWant = null;
     dayLoadScripts().then(function(){
       if(activeSection !== "day") return;
-      if(dayHandle){ dayLog = null; if(want.date || want.tab) dayHandle.show(want.date, want.tab); else dayHandle.update({ theme:currentTheme(), today:todayStr(), refresh:true }); return; }
+      if(dayHandle){ dayLog = null; if(want.date || want.tab) dayHandle.show(want.date, want.tab, want.back); else dayHandle.update({ theme:currentTheme(), today:todayStr(), refresh:true }); return; }
       dayHandle = window.PPDayPage.mount(host, {
-        css:"day/day.css?v=" + DAY_VER, theme:currentTheme(), today:todayStr(), date:want.date || todayStr(), tab:want.tab || "day", load:dayLoad,
+        css:"day/day.css?v=" + DAY_VER, theme:currentTheme(), today:todayStr(), date:want.date || todayStr(), tab:want.tab || "day", load:dayLoad, back:want.back || null, onBack:dayGoBack,
         onChange:function(date, tab){ var h = "#day/" + (tab === "trends" ? "trends" : date); if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); },
         onArchiveSummary:async function(id){
           var r = await sb.from("day_summaries").update({ archived_at:new Date().toISOString() }).eq("id", id);

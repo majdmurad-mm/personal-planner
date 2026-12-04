@@ -9,7 +9,7 @@
 (function () {
   var T = window.PPTime, P = window.PPTimePage = {};
   var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"]], ZOOMS = [["life", "Life"], ["year", "Year"]];   // the Week moved to the Planner pillar (3 Dec): a week link opens the Planner
-  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["skills", "Skills"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"]];
+  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["planner", "Planner"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"]];
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var h1 = function (min) { if (min == null) return "—"; var h = Math.round(min / 6) / 10; return String(h).replace(".", ",") + " h"; };
   var hNum = function (h) { return h == null ? "—" : String(Math.round(h * 10) / 10).replace(".", ","); };
@@ -26,7 +26,7 @@
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
     var wantWeek = o.zoom === "week"; if (wantWeek) setTimeout(function () { call("onOpenPlanner", null); }, 0);
-    var S = { tab: o.tab || "past", zoom: o.zoom && o.zoom !== "week" ? o.zoom : "life", raw: null, loading: true, err: "", panel: null, msg: "", msgBad: false, layer: "all", year: null, weekOff: 0, scale: "compressed", myweek: !!o.myweek, unblur: false };
+    var S = { tab: o.tab || "past", zoom: o.zoom && o.zoom !== "week" ? o.zoom : "life", raw: null, loading: true, err: "", panel: null, msg: "", msgBad: false, layer: o.layer || "all", year: o.year || null, weekOff: 0, scale: "compressed", myweek: !!o.myweek, unblur: false };
     try { var sc = localStorage.getItem("pp.time.scale"); if (sc === "even") S.scale = "even"; } catch (e) { /* private window */ }
     var theme = o.theme || "light", ui = o.uiBase || "shared/ui/", q = o.ver ? "?v=" + o.ver : "";
     if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + q; document.head.appendChild(fl); }
@@ -167,7 +167,7 @@
         '<div id="matrix" class="tm-matrix"></div>' + yearLegend() + '<div class="tm-below">' + spentCard(M) + "</div>";
     }
     function yearLegend() {
-      if (S.layer === "all") return '<p class="pp-legend tm-legend">' + T.PILLARS.map(function (p) { return '<span><i class="lg sq" style="' + pv(p) + '"></i>' + T.pillarName(p) + "</span>"; }).join("") + '<span><i class="lg plain"></i>nothing recorded</span><span class="tm-keys">strip width = share of the day’s hours · height = how full the day was</span></p>';
+      if (S.layer === "all") return '<p class="pp-legend tm-legend">' + T.PILLARS.filter(function (p) { return p !== "skills"; }).map(function (p) { return '<span><i class="lg sq" style="' + pv(p) + '"></i>' + T.pillarName(p) + "</span>"; }).join("") + '<span><i class="lg plain"></i>nothing recorded</span><span class="tm-keys">strip width = share of the day’s hours · lighter = fewer hours · hover for the numbers</span></p>';
       var nm = S.layer === "mood" ? "Mood" : S.layer === "energy" ? "Energy" : T.pillarName(S.layer), col = S.layer === "mood" ? "spirit" : S.layer === "energy" ? "health" : S.layer;
       return '<p class="pp-legend tm-legend">' + (S.layer === "money" ? '<span><i class="lg sq" style="--c:var(--p-money)"></i>more received</span><span><i class="lg sq" style="--c:color-mix(in srgb,var(--p-bad) 50%,var(--p-money))"></i>both</span><span><i class="lg sq" style="--c:var(--p-bad)"></i>more spent</span><span><i class="lg sq faded" style="--c:var(--p-money)"></i>little moved</span>'
         : '<span><i class="lg sq" style="' + pv(col) + '"></i>strong ' + esc(nm.toLowerCase()) + ' day</span><span><i class="lg sq faded" style="' + pv(col) + '"></i>quiet</span><span><i class="lg sq bad"></i>bad day</span>') + '<span><i class="lg hatch"></i>no data</span><span class="tm-keys">hover or focus a day for its numbers · how the score is worked out: Decisions</span></p>';
@@ -288,7 +288,9 @@
         metro.setData(metroData(M, S.tab === "future"));
         var lgd = root.querySelector(".tm-legend"); if (lgd && window.ResizeObserver && S.tab === "past") new ResizeObserver(function () { if (metro) metro.theme(); }).observe(lgd);   // the legend re-wraps (fonts, width): fit the map again
       }
-      if ($("#matrix")) { var y = S.year || +M.today.slice(0, 4); matrix = window.PPMatrix.mount($("#matrix"), { year: y, layer: S.layer, today: M.today, onDay: function (d) { call("onOpenDay", d); }, onMonthWrap: function (dir) { S.year = y + dir; if (S.year > +M.today.slice(0, 4) || S.year < +M.birth.slice(0, 4)) { S.year = y; return; } render(); matrix.set({ month: dir > 0 ? 0 : 11 }); } }); matrix.set({ data: yearScores(y) }); }
+      if ($("#matrix")) { var y = S.year || +M.today.slice(0, 4); matrix = window.PPMatrix.mount($("#matrix"), { year: y, layer: S.layer, today: M.today, fit: function () { var lg = root.querySelector("#matrix + .tm-legend"); return (lg ? lg.offsetHeight : 0) + 34; },
+          onDay: function (d) { call("onOpenDay", d, { tab: "past", zoom: "year", year: S.year || +M.today.slice(0, 4), layer: S.layer, label: "Back to the Year grid, " + (S.year || M.today.slice(0, 4)) }); },   /* the Day page shows [← Back] to this year and layer */
+          onMonthWrap: function (dir) { S.year = y + dir; if (S.year > +M.today.slice(0, 4) || S.year < +M.birth.slice(0, 4)) { S.year = y; return; } render(); matrix.set({ month: dir > 0 ? 0 : 11 }); } }); matrix.set({ data: yearScores(y) }); }
       if ($("#week")) { week = window.PPWeek.mount($("#week"), { onDay: function (d) { call("onOpenDay", d); }, onWeek: function (n) { S.weekOff = n === 0 ? 0 : S.weekOff + n / 7; week.set(weekData(S.M)); } }); week.set(weekData(M)); }
       if ($("#todaySlot") && o.mountToday) { var slot = $("#todaySlot"); Promise.resolve(o.mountToday(slot)).then(function (h) { todayHandle = h || null; }).catch(function () { slot.innerHTML = '<p class="none" style="padding:24px">Today could not be loaded. It is still in the Command Center.</p>'; }); }
     }
@@ -348,7 +350,11 @@
       update: function (d) {
         d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; tm.dataset.theme = theme; if (metro) setTimeout(function () { metro.theme(); }, 30); }
         if (d.zoom === "week") { call("onOpenPlanner", null); d.zoom = null; }
-        if (d.zoom && d.zoom !== S.zoom) { S.zoom = d.zoom; if (S.tab === "past" && !d.tab) render(); }
+        var again = false;
+        if (d.year && d.year !== S.year) { S.year = d.year; again = true; }
+        if (d.layer && d.layer !== S.layer) { S.layer = d.layer; again = true; }
+        if (d.zoom && d.zoom !== S.zoom) { S.zoom = d.zoom; again = true; }
+        if (again && S.tab === "past" && (!d.tab || d.tab === S.tab) && S.raw) { render(); call("onTab", "past", S.zoom); }
         if (d.myweek && !S.myweek) { S.myweek = true; if (S.raw) $("#head").innerHTML = header(S.M); }
         if (d.tab && d.tab !== S.tab) setTab(d.tab);
         if (d.todayData && todayHandle && todayHandle.update) todayHandle.update(d.todayData); if (d.refresh) load(true);

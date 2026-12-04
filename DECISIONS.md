@@ -1569,3 +1569,33 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
 - **Empty lanes:** before a lane's first data, it is only a faint dotted guide line. The engraved channel and the
   solid rail start at the first data. A lane with no data at all has a fainter name in the gutter.
 - TIME_VER is now 11. Both Time suites pass (`tm6test`, `lf4test`).
+
+## Step 5: Time › Year
+
+- **Larger cells that fill the screen.**
+  - The 12 month rows share the height left on screen under the year switch and layers. Each cell is 18 to 52 px
+    tall: about 41 px at 1440×900, and 18 px at 1570×585, where there's little height to share.
+  - The cells fill the width as before. The "Where the hours went" card stays below the grid, so it scrolls into
+    view.
+- **More space between months than between days:** 9 px between month rows, 2 px between days.
+- **Consistent shapes:**
+  - Every day is the same rectangle.
+  - The pillar strips used to vary in height ("how full the day was"). Now they always fill the cell. A day with fewer
+    hours is lighter instead (from 45% at no hours to full colour at 12 hours or more).
+  - The legend says "strip width = share of the day's hours · lighter = fewer hours".
+- **No extra labels.**
+  - The day-number row (1, 5, 10 …) is gone. Only the month names stay.
+  - Hover or focus shows the date and each pillar's hours, as before.
+- **Skills is out of the legend and the layers.** Its place in the layers goes to Planner, which has a day score.
+  Hours still stored as Skills count as Work, because Skills is parked.
+- **The Day page gets a [← Back] button.**
+  - It appears only when a day was opened from the Year grid, and returns to the same year and the same layer. Its
+    accessible name is "Back to the Year grid, 2025".
+  - Opening a day from the grid now adds a history entry (`#day/<date>`), so the browser's back button returns to the
+    grid too, also with the same year and layer.
+  - Opened from anywhere else, the Day page has no Back button.
+  - The Day page itself is unchanged otherwise.
+- TIME_VER is 12 and DAY_VER is 5. A broken build was briefly cached as v11 in my own browser during testing, so the
+  version went up again.
+- Checks pass: `tm6test`, `daytest`, and `lf4test` (now with the Year grid). The Back button was tested in the real
+  app: grid → day → Back, and grid → day → browser back. Both returned to 2025 with the Health layer.

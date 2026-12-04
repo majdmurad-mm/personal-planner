@@ -5,6 +5,8 @@
    from yellow (received) to red (spent). Mood and Energy are extra views on the same grid.
    Hover and focus show the numbers, so colour is never the only cue. Arrow keys move between days; Enter opens the day.
    Narrow screens show one month at a time (‹ › or swipe).
+   Dec: every day is the same rectangle (strips always full height; a day with fewer hours is lighter), there is more
+   space between months than between days, no day-number row, and with o.fit the 12 rows fill the height left on screen.
    Other pages reuse the grid (Spirit's Mood year): o.cell(day, info) may return { cls, style, label, inner } for a
    day, and o.afterMonth(year, month) may return one extra row drawn under that month (a thin band). */
 (function () {
@@ -34,10 +36,10 @@
       return { cls: sc.v >= 0.6 ? "good" : sc.v > 0.02 ? "quiet" : "zero", style: "--c:" + col + ";--o:" + (0.14 + 0.86 * sc.v).toFixed(2) };
     }
     function strips(info) {
-      var hrs = info.hours || {}, keys = ORDER.filter(function (k) { return hrs[k] > 0; }), tot = keys.reduce(function (a, k) { return a + hrs[k]; }, 0);
+      var hrs = foldSkills(info.hours), keys = ORDER.filter(function (k) { return hrs[k] > 0; }), tot = keys.reduce(function (a, k) { return a + hrs[k]; }, 0);
       if (!tot) return "";
       var full = Math.min(1, tot / 720);   // 12 hours fills the rectangle
-      return '<span class="st" style="height:' + Math.round(18 + full * 82) + '%">' + keys.map(function (k) { return '<i style="flex:' + hrs[k] + ";background:var(--p-" + k + ')"></i>'; }).join("") + "</span>";
+      return '<span class="st" style="opacity:' + (0.45 + 0.55 * full).toFixed(2) + '">' + keys.map(function (k) { return '<i style="flex:' + hrs[k] + ";background:var(--p-" + k + ')"></i>'; }).join("") + "</span>";
     }
     function label(day) {
       if (o.cell) { var lc = o.cell(day, S.data.days[day]); if (lc && lc.label) return lc.label; }
@@ -45,7 +47,7 @@
       if (!info || info.future) return head + (info && info.future ? ": ahead" : ": no data");
       var parts = [];
       if (S.layer === "all") {
-        var hrs = info.hours || {}, keys = ORDER.filter(function (k) { return hrs[k] > 0; });
+        var hrs = foldSkills(info.hours), keys = ORDER.filter(function (k) { return hrs[k] > 0; });
         parts.push(keys.length ? keys.map(function (k) { return NAME[k] + " " + h1(hrs[k]); }).join(", ") : "nothing recorded");
       } else {
         var sc = info.scores[S.layer];
@@ -65,9 +67,7 @@
         for (var d = 1; d <= dim(y, S.month); d++) h += cell(dayOf(y, S.month, d), d);
         h += "</div></div>";
       } else {
-        h += '<div class="mx-year" role="grid" aria-label="' + y + '"><div class="mx-row mx-headrow" role="row"><span class="mx-mlab" role="columnheader"></span>';
-        for (var c = 1; c <= 31; c++) h += '<span class="mx-num" role="columnheader">' + (c === 1 || c % 5 === 0 ? c : "") + "</span>";
-        h += "</div>";
+        h += '<div class="mx-year" role="grid" aria-label="' + y + '">';
         months.forEach(function (m) {
           h += '<div class="mx-row" role="row"><span class="mx-mlab" role="rowheader">' + MON[m].slice(0, 3) + "</span>";
           for (var dd = 1; dd <= 31; dd++) h += dd <= dim(y, m) ? cell(dayOf(y, m, dd), dd) : '<span class="mx-pad" aria-hidden="true"></span>';
@@ -76,9 +76,19 @@
         });
         h += "</div>";
       }
-      box.innerHTML = h;
+      box.innerHTML = h; fit();
       var f = S.focus && box.querySelector('[data-day="' + S.focus + '"]'); if (f) f.tabIndex = 0; else { var first = box.querySelector('[data-day="' + S.today + '"]') || box.querySelector("[data-day]"); if (first) first.tabIndex = 0; }
     }
+    /* the 12 rows share the height left on screen (o.fit returns what must stay free under the grid) */
+    function fit() {
+      if (!o.fit || S.narrow) { box.style.removeProperty("--mx-h"); return; }
+      var yr = box.querySelector(".mx-year"); if (!yr) return;
+      var top = yr.getBoundingClientRect().top + ((document.scrollingElement || document.documentElement).scrollTop || 0), gap = 9;
+      var hgt = Math.floor((window.innerHeight - top - o.fit() - 11 * gap) / 12);
+      box.style.setProperty("--mx-h", Math.max(18, Math.min(52, hgt)) + "px");
+    }
+    var onWin = function () { if (S.data) fit(); }; window.addEventListener("resize", onWin);
+    function foldSkills(h) { h = h || {}; if (!h.skills) return h; var o2 = Object.assign({}, h); o2.work = (o2.work || 0) + o2.skills; delete o2.skills; return o2; }   // Skills is parked: its hours count as Work
     function cell(day, n) {
       var st = cellStyle(day), info = S.data.days[day], isT = day === S.today;
       return '<button type="button" role="gridcell" tabindex="-1" class="mx-d ' + st.cls + (isT ? " today" : "") + '" data-day="' + day + '"' + (st.style ? ' style="' + st.style + '"' : "") + ' aria-label="' + esc(label(day)) + '">' + (S.layer === "all" && info && !info.future ? strips(info) : "") + (st.inner || "") + (S.narrow ? '<span class="mx-dn">' + n + "</span>" : "") + "</button>";
@@ -117,7 +127,7 @@
     return {
       set: function (p) { if (p.data) S.data = p.data; if (p.year) S.year = p.year; if (p.layer) S.layer = p.layer; if (p.month != null) S.month = p.month; render(); },
       state: function () { return { year: S.year, layer: S.layer, month: S.month, narrow: S.narrow }; },
-      destroy: function () { if (ro) ro.disconnect(); el.innerHTML = ""; }
+      refit: fit, destroy: function () { window.removeEventListener("resize", onWin); if (ro) ro.disconnect(); el.innerHTML = ""; }
     };
   };
 })();

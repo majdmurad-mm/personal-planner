@@ -65,3 +65,4 @@ h1{font:500 clamp(26px,5cqw,40px)/1.1 var(--disp);letter-spacing:-.01em;margin-t
 .cmeta{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:4px}
 .arch{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px;min-height:26px}.arch:hover{color:var(--text);border-color:var(--muted)}
 .conv ul{padding-left:18px;display:grid;gap:3px}.conv li{overflow-wrap:anywhere}.conv .chips{margin-top:8px}
+.btn.back{display:inline-flex;align-items:center;margin-bottom:8px;font-size:14px}

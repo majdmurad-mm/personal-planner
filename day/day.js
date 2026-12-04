@@ -14,7 +14,7 @@
 
   P.mount = function (host, o) {
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
-    var S = { date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light" };
+    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light" };
     root.innerHTML = '<link rel="stylesheet" href="' + (o.css || "day/day.css") + '"><div class="dp"></div>';
     var dp = root.querySelector(".dp");
     var money = function (v) { return v == null ? "—" : new Intl.NumberFormat("en-GB", { style: "currency", currency: o.currency || "EUR" }).format(v); };
@@ -28,7 +28,7 @@
     }
     function head() {
       var isToday = S.date === S.today;
-      return '<header class="top"><div><p class="eyebrow">' + (S.tab === "trends" ? "Trends" : isToday ? "Today" : S.date < S.today ? "A past day" : "A day ahead") + '</p><h1>' + esc(S.tab === "trends" ? "The last " + S.span + " days" : long(S.date)) + '</h1></div>' +
+      return '<header class="top"><div>' + (S.back ? '<button type="button" class="btn back" data-back aria-label="' + esc(S.back.label || "Back") + '">← Back</button>' : "") + '<p class="eyebrow">' + (S.tab === "trends" ? "Trends" : isToday ? "Today" : S.date < S.today ? "A past day" : "A day ahead") + '</p><h1>' + esc(S.tab === "trends" ? "The last " + S.span + " days" : long(S.date)) + '</h1></div>' +
         '<div class="tools"><span class="seg" role="group" aria-label="View"><button data-tab="day" aria-pressed="' + (S.tab === "day") + '">Day</button><button data-tab="trends" aria-pressed="' + (S.tab === "trends") + '">Trends</button></span>' +
         (S.tab === "day" ? '<span class="nav"><button class="btn" data-go="-1" aria-label="Previous day">←</button><input class="btn date" id="dpDate" type="date" value="' + esc(S.date) + '" aria-label="Choose a date"><button class="btn" data-go="1" aria-label="Next day">→</button><button class="btn" data-go="today"' + (isToday ? " disabled" : "") + ">Today</button></span>"
           : '<span class="seg" role="group" aria-label="Period">' + [7, 30, 90].map(function (n) { return '<button data-span="' + n + '" aria-pressed="' + (S.span === n) + '">' + n + " days</button>"; }).join("") + "</span>") + "</div></header>";
@@ -82,7 +82,8 @@
     }
     function go(date, tab) { if (date) S.date = date; if (tab) S.tab = tab; if (o.onChange) o.onChange(S.date, S.tab); return load(); }
     dp.addEventListener("click", function (e) {
-      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-note],[data-date],[data-retry],[data-archive]"); if (!t || t.disabled) return; var d = t.dataset;
+      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-note],[data-date],[data-retry],[data-archive],[data-back]"); if (!t || t.disabled) return; var d = t.dataset;
+      if (d.back != null && S.back) { if (o.onBack) o.onBack(S.back); return; }   // back to where the day was opened from (the Year grid)
       if (d.go) go(d.go === "today" ? S.today : D.add(S.date, +d.go));
       else if (d.tab) go(null, d.tab);
       else if (d.span) { S.span = +d.span; load(); }
@@ -95,7 +96,7 @@
     dp.addEventListener("keydown", function (e) { var t = e.target.closest && e.target.closest(".pt[data-date]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(t.dataset.date, "day"); } });
     load();
     return {
-      show: function (date, tab) { if ((date && date !== S.date) || (tab && tab !== S.tab)) { if (date) S.date = date; if (tab) S.tab = tab; } return load(); },
+      show: function (date, tab, back) { var hadBack = !!S.back; S.back = back || null; if (hadBack !== !!S.back && S.raw) draw(); if ((date && date !== S.date) || (tab && tab !== S.tab)) { if (date) S.date = date; if (tab) S.tab = tab; } return load(); },
       update: function (d) { if (d.theme) S.theme = d.theme; if (d.today) S.today = d.today; if (d.refresh) S.rawKey = ""; return load(); },
       state: function () { return { date: S.date, tab: S.tab, span: S.span }; }
     };
