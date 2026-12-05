@@ -32,6 +32,7 @@ import { createClient } from "@supabase/supabase-js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import "../_shared/freetime.js"; // sets globalThis.PPFree: the same free-time function the page uses
 import "../_shared/fin.js"; // sets globalThis.PPFin: finance by bank and account (the Finance page uses the same code)
+import "../_shared/mood.js"; // sets globalThis.PPMood: THE day mood (the Day page, Spirit and the Year grid use the same function)
 import "../_shared/day.js"; // sets globalThis.PPDay: one day built from the planner's tables (the Day page uses the same code)
 import "../_shared/time.js"; // sets globalThis.PPTime: hours per area, free hours and the life timeline (the Time page uses the same code)
 import "../_shared/pillars.js"; // sets globalThis.PPPillars: the pillars, the area → pillar reading and the stat contract (Home uses the same code)
@@ -3232,25 +3233,36 @@ async function dayRaw(from: string, to: string) {
   // deno-lint-ignore no-explicit-any
   const rows = async (q: any) => { try { const r = await q; return r.error ? [] : (r.data || []); } catch { return []; } };
   const span = (t: string) => owned(t).gte("date", from).lte("date", to);
-  const [L, health, workouts, activities, checkins, entries, vars, tx, log, notes, summaries] = await Promise.all([
+  const [L, health, workouts, activities, checkins, entries, vars, tx, log, notes, summaries, moods, moments, people, experiences, suggestions, meals, status, bodyNotes] = await Promise.all([
     ccLoad(), rows(span("health_daily").is("archived_at", null)), rows(span("workouts").is("archived_at", null)), rows(span("activities").is("archived_at", null)),
     rows(span("health_checkins").is("archived_at", null)), rows(span("tracker_entries")), rows(owned("tracker_variables")), rows(span("fin_transactions").is("archived_at", null).select("date,amount,counterparty,purpose,category,kind,internal")),
-    rows(db.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("user_id", OWNER).in("table_name", ["actions", "people"]).eq("op", "update").order("created_at", { ascending: false }).limit(5000)),
+    rows(db.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("user_id", OWNER).in("table_name", ["actions", "people", "projects"]).in("op", ["update", "insert"]).order("created_at", { ascending: false }).limit(6000)),
     rows(span("journal").is("archived_at", null)),
     rows(span("day_summaries").is("archived_at", null)),
+    // V2.2: what the pillar cards show
+    rows(span("day_moods").is("archived_at", null)),
+    rows(span("person_moments").is("archived_at", null).select("person_id,date,summary,tone,is_contact,status,name_said,archived_at")),
+    rows(owned("people").is("archived_at", null).select("id,name,aliases,archived_at")),
+    rows(owned("experiences").is("archived_at", null).lte("date", to)),
+    rows(span("journal_suggestions").eq("status", "pending").is("archived_at", null)),
+    rows(span("meals").is("archived_at", null)),
+    rows(owned("health_status").is("archived_at", null).lte("start_date", to).select("status,start_date,end_date,archived_at")),
+    rows(owned("body_notes").is("archived_at", null).gte("created_at", from + "T00:00:00Z").lte("created_at", addDays(to, 1) + "T06:00:00Z").select("created_at,archived_at")),
   ]);
   // deno-lint-ignore no-explicit-any
   const ids = workouts.map((w: any) => w.id);
   const sets = ids.length ? await rows(db.from("workout_sets").select("workout_id,exercise_index,set_index,exercise,set_type,weight_kg,reps,distance_m,duration_seconds,superseded_at").eq("user_id", OWNER).in("workout_id", ids).order("exercise_index").order("set_index").limit(5000)) : [];
   const names: Record<string, string> = {}; for (const v of vars) names[v.id] = v.name;
+  // deno-lint-ignore no-explicit-any
+  const pil: Record<string, string | null> = {}; for (const x of [...L.actions, ...L.events] as any[]) pil[x.id] = x.pillar || null;
   return {
-    health, workouts, sets, activities, checkins, transactions: PPDay.ledgerTx(tx), log, summaries,
+    health, workouts, sets, activities, checkins, transactions: PPDay.ledgerTx(tx), log, summaries, moods, moments, people, experiences, suggestions, meals, status, bodyNotes,
     // deno-lint-ignore no-explicit-any
     tracker: entries.map((e: any) => ({ date: e.date, value: e.value, name: names[e.variable_id] || "Item" })),
     // deno-lint-ignore no-explicit-any
-    occ: ccOccurrences(L.actions, L.events, from, to).map((o: any) => ({ date: o.date, id: o.id, title: o.title, kind: o.kind, area: o.area || "", time: o.allDay ? null : o.timeOfDay, dur: o.durationMinutes, done: !!o.done, repeats: !!o.recurrence })),
+    occ: ccOccurrences(L.actions, L.events, from, to).map((o: any) => ({ date: o.date, id: o.id, title: o.title, kind: o.kind, area: o.area || "", pillar: pil[o.id] || null, time: o.allDay ? null : o.timeOfDay, dur: o.durationMinutes, done: !!o.done, repeats: !!o.recurrence })),
     // deno-lint-ignore no-explicit-any
-    actions: L.actions.map((a: any) => ({ id: a.id, title: a.title, date: a.date || null, done: !!a.done, recurring: !!a.recurrence, doneDates: a.recurrence_done || [], area: a.category || "" })),
+    actions: L.actions.map((a: any) => ({ id: a.id, title: a.title, date: a.date || null, done: !!a.done, recurring: !!a.recurrence, doneDates: a.recurrence_done || [], area: a.category || "", pillar: a.pillar || null })),
     // deno-lint-ignore no-explicit-any
     notes: notes.map((n: any) => ({ id: n.id, date: n.date, title: n.title || "", text: n.text || "", sentiment: n.sentiment || [] })),
   };
@@ -3309,7 +3321,7 @@ async function cardMoments(cards: any[], date: string, summaryId: string) {
 const PILLAR_KEYS_ALL = ["health", "money", "time", "work", "people", "spirit", "admin", "skills"];
 const EMOTION_ANY = z.enum(["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"]);
 tool("save_day_summary", {
-  description: "Save a short summary of this conversation to a day, shown on that Day page under 'Conversations with Claude' and returned by get_day. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
+  description: "Save a short summary of this conversation to a day, shown on that Day page (the bullets under 'From our conversations', each card in its pillar's card) and returned by get_day. Give every card a pillar; a card without one goes to Spirit when personal, else to the pillar of the topics. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
   inputSchema: z.object({
     date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)"),
     summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional().describe("3 to 8 short bullet points (optional when cards are given)"),
@@ -3327,7 +3339,7 @@ tool("save_day_summary", {
 });
 const DAY_METRICS = ["sleepScore", "mood", "stressAvg", "steps", "restingHr", "workoutVolume", "tasksDone", "spending"] as const;
 tool("get_day", {
-  description: "Everything about one day, in short form: a summary (sleep score, mood, stress, workout yes/no, tasks done, spending), then health, workouts with top sets, tasks done and due-not-done, events, notes (title and first lines), the check-in with the worked-out mood, money and people contacted. Sections with no data are left out; a missing value is null, never 0. Read-only. Mood is computed from note sentiment, your own check-ins from conversation, the owner's check-in, sleep and stress. Use it for 'how was my Tuesday' or before a daily review.",
+  description: "Everything about one day, as on the Day page: a summary (sleep score, mood and how it was worked out, stress, workout yes/no, tasks done, spending); the mood with its inputs (the owner's check-in always wins; otherwise personal cards read from conversation, note sentiment, then sleep and stress) and emotions; 'from_our_conversations' (every summary bullet and topic of the day); then per pillar (health, money, work, people, spirit, admin) the saved conversation cards with their FULL text, kind, tone, emotions and people, plus that pillar's data (sleep, workouts with top sets, meals; spent, received and transactions; work tasks and project updates; who the owner was in touch with and each person's moments with tone; mood, check-in, experiences, a pending journal suggestion; admin tasks and events). Pillars with nothing are listed in nothing_logged. A missing value is null, never 0. Read-only; the journal text is never included. Use it for 'how was my Tuesday' or before a daily review.",
   inputSchema: z.object({ date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)") }),
   handler: async (a: { date?: string }) => { const d = a.date || berlinToday(); return ok(PPDay.brief(PPDay.build(d, await dayRaw(d, d)))); },
 });
@@ -6786,15 +6798,16 @@ const EXP_TYPE = z.enum(["travel", "concert", "event", "nice", "inspiration"]);
 async function spiritRaw(fromDays = 400) {
   const today = berlinToday(), from = addDays(today, -fromDays);
   const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
-  const [moods, checkins, summaries, journal, experiences, settings] = await Promise.all([
+  const [moods, checkins, summaries, journal, experiences, settings, health] = await Promise.all([
     rows(db.from("day_moods").select("date,amplitude,emotion,emotion2,status,source,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
     rows(db.from("health_checkins").select("*").eq("user_id", OWNER).gte("date", from)),
     rows(db.from("day_summaries").select("date,cards,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
     rows(db.from("journal").select("date,sentiment,note_type,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
     rows(db.from("experiences").select("*").eq("user_id", OWNER).is("archived_at", null)),
     rows(db.from("spirit_settings").select("*").eq("user_id", OWNER).limit(1)),
+    rows(db.from("health_daily").select("date,sleep_score,stress_avg,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
   ]);
-  return { today, moods, checkins, summaries, journal, experiences, settings: settings[0] || null };
+  return { today, moods, checkins, summaries, journal, experiences, settings: settings[0] || null, health };
 }
 tool("suggest_journal", {
   description: "Suggest a journal entry for a day. It is stored as a draft that shows on the Spirit page with [ Add to journal ] and [ Dismiss ]; it becomes a journal entry ONLY when the owner accepts it (on the page, or by saying yes, then journal_suggestion accept). Never write to the journal directly.",
@@ -6996,7 +7009,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.7.0";
+const CONNECTOR_VERSION = "2.8.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
