@@ -193,3 +193,11 @@ Planner V2.1. Dry runs with the rollback in a rolled-back transaction first.
 | 20261217016100_fin_account_share | 2026-12-04 | same session (share_mode, my_share_amount, share_set_at; net worth view counts a fixed amount as least(amount, balance)) |
 | 20261217016200_people_score_calculated | 2026-12-04 | same session (closeness_source may be 'calculated' after Clear) |
 | (data, owner-approved in the brief) | 2026-12-04 | the shared account's share set to the owner's fixed amount; one person's score set to the owner's number (still pinned). Values not recorded here (public repo) |
+
+Planner V2.3. Dry run with the rollback in a rolled-back transaction first.
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261218017000_v23_backup | 2026-12-05 | Supabase SQL editor (backup_20261218: gps_pings, points_of_interest, milestones, health_daily) |
+| 20261218017100_location | 2026-12-05 | same session (location_visits, location_trips, location_settings, location_names; health_daily.stress_series; gps_pings index) |
+| (data, owner-approved in the brief) | 2026-12-05 | Google Timeline import through the signed-in app (counts in DECISIONS.md, no values here); Home and Work saved places; trips away as proposed milestones |

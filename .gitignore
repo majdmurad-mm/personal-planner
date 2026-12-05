@@ -2,3 +2,5 @@
 _Memory/
 backups/
 cleanup-log-*.md
+data/private/
+Location history import*.zip
