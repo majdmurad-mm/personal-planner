@@ -161,14 +161,36 @@ async function geocode(query: string, limit = 1): Promise<{ hits: GeoHit[]; erro
 async function photon(query: string, limit: number, why: string): Promise<{ hits: GeoHit[]; error?: string }> {
   try {
     const res = await fetch("https://photon.komoot.io/api/?lang=en&limit=" + limit + "&q=" + encodeURIComponent(query), { headers: { "Accept": "application/json", "User-Agent": NOMINATIM_UA } });
-    if (!res.ok) return { hits: [], error: "address lookup failed: " + why + ", and Photon (photon.komoot.io) returned HTTP " + res.status + ". Pass lat and lng instead." };
+    if (!res.ok) return geoLast(query, limit, why + ", and Photon (photon.komoot.io) returned HTTP " + res.status);
     const j = await res.json();
     // deno-lint-ignore no-explicit-any
     const hits = ((j && j.features) || []).map((f: any) => { const p = f.properties || {}, c = (f.geometry && f.geometry.coordinates) || []; return { lat: Number(c[1]), lng: Number(c[0]), displayName: [p.name, p.street && p.housenumber ? p.street + " " + p.housenumber : p.street, p.city || p.town || p.village, p.country].filter(Boolean).join(", ") || query }; })
       .filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng));
-    return hits.length ? { hits } : { hits: [], error: "address lookup found nothing for that address (" + why + "; Photon found no match). Pass lat and lng instead." };
+    return hits.length ? { hits } : geoLast(query, limit, why + "; Photon found no match");
   } catch (e) {
-    return { hits: [], error: "address lookup failed: " + why + ", and Photon (photon.komoot.io) was unreachable. Pass lat and lng instead." };
+    return geoLast(query, limit, why + ", and Photon (photon.komoot.io) was unreachable");
+  }
+}
+// Both free OpenStreetMap geocoders refuse Supabase's cloud addresses (HTTP 403, seen 5 Dec). With a GEOAPIFY_KEY
+// secret (Geoapify, free tier) full addresses work again; without it, Open-Meteo (keyless, cloud-friendly) still finds
+// towns and cities by name. The key is read from the environment and never logged or returned.
+async function geoLast(query: string, limit: number, why: string): Promise<{ hits: GeoHit[]; error?: string }> {
+  const key = Deno.env.get("GEOAPIFY_KEY") || "";
+  try {
+    if (key) {
+      const r = await fetch("https://api.geoapify.com/v1/geocode/search?format=json&limit=" + limit + "&text=" + encodeURIComponent(query) + "&apiKey=" + encodeURIComponent(key), { headers: { Accept: "application/json" } });
+      if (r.ok) { const j = await r.json(); const hits = ((j && j.results) || []).map((x: any) => ({ lat: Number(x.lat), lng: Number(x.lon), displayName: String(x.formatted || query) })).filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng)); if (hits.length) return { hits }; why += "; Geoapify found no match"; }
+      else why += "; Geoapify returned HTTP " + r.status;
+    }
+    const name = String(query).split(",")[0].trim();
+    const r2 = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=" + limit + "&language=en&format=json&name=" + encodeURIComponent(name), { headers: { Accept: "application/json" } });
+    if (r2.ok) { const j2 = await r2.json(); const hits = ((j2 && j2.results) || []).map((x: any) => ({ lat: Number(x.latitude), lng: Number(x.longitude), displayName: [x.name, x.admin1, x.country].filter(Boolean).join(", ") + " (town only: Open-Meteo)" })).filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng));
+      if (hits.length && !/d/.test(query)) return { hits };
+      return { hits: [], error: "address lookup failed: " + why + (key ? "" : " (no GEOAPIFY_KEY set)") + "; Open-Meteo finds towns only" + (hits.length ? ", not street addresses" : " and found none") + ". Pass lat and lng instead." };
+    }
+    return { hits: [], error: "address lookup failed: " + why + "; Open-Meteo returned HTTP " + r2.status + ". Pass lat and lng instead." };
+  } catch {
+    return { hits: [], error: "address lookup failed: " + why + "; Open-Meteo was unreachable. Pass lat and lng instead." };
   }
 }
 function validCoords(lat: unknown, lng: unknown): boolean {

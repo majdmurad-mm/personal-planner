@@ -21807,6 +21807,19 @@
     var r = await fetch(SUPABASE_URL + "/functions/v1/place-names", { method:"POST", headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token, "apikey":SUPABASE_ANON_KEY }, body:JSON.stringify({ spots:spots }) });
     if(!r.ok) return [];
     var j = await r.json().catch(function(){ return {}; }), rows = j.names || [];
+    // the server's lookups are refused (both free geocoders block cloud addresses): look the names up from this browser
+    // instead, one a second, and keep them in the same cache (location_names, owner-only)
+    if(j.blocked && window.PPPlaces){
+      var P = window.PPPlaces, seen = {};
+      for(var i = 0; i < spots.length && i < 12; i++){
+        var k = P.key(spots[i].lat, spots[i].lng); if(seen[k]) continue; seen[k] = 1;
+        try{
+          var res = await fetch(P.reverseUrl(spots[i].lat, spots[i].lng), { headers:{ Accept:"application/json" } });
+          if(res.ok){ var row = P.fromNominatim(spots[i].lat, spots[i].lng, await res.json()); var up = await sb.from("location_names").upsert(row, { onConflict:"user_id,key" }); if(!up.error && (row.name || row.area || row.city)) rows.push(row); }
+        }catch(e){}
+        await new Promise(function(z){ setTimeout(z, 1100); });
+      }
+    }
     if(rows.length && timeLocCache && timeLocCache.v){ var have = {}; (timeLocCache.v.names || []).forEach(function(x){ have[x.key] = 1; }); rows.forEach(function(x){ if(!have[x.key]) timeLocCache.v.names.push(x); }); }
     return rows;
   }

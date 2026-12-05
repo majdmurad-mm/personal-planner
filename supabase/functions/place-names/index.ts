@@ -19,6 +19,11 @@ const ORIGINS = (Deno.env.get("PLACE_ORIGINS") ?? "https://majdmurad-mm.github.i
 const MAX_SPOTS = 25, MAX_BODY = 16 * 1024, CALLS_PER_MIN = 6, GAP_MS = 1100;
 const UA = "personal-planner-place-names/1.0 (private, single-user)";
 const calls = new Map<string, number[]>();
+// Both free OpenStreetMap geocoders refuse Supabase's cloud addresses (HTTP 403). With a GEOAPIFY_KEY secret the lookups
+// work here; without it the reply says blocked: true and the page looks the names up from the owner's browser instead.
+const GEOAPIFY = Deno.env.get("GEOAPIFY_KEY") || "";
+// deno-lint-ignore no-explicit-any
+function fromGeoapify(lat: number, lng: number, j: any) { const a = (j && j.results && j.results[0]) || {}; return { key: PP.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: a.name && a.result_type === "amenity" ? a.name : a.street || a.suburb || a.name || null, area: a.suburb || a.district || null, city: a.city || a.town || a.village || a.county || null, country: a.country || null, country_code: a.country_code ? String(a.country_code).toUpperCase() : null }; }
 
 function cors(req: Request) {
   const o = req.headers.get("origin") || "";
@@ -53,19 +58,23 @@ Deno.serve(async (req: Request) => {
   let looked = 0, failed = 0; const why: Record<string, number> = {}; const note = (k: string) => { why[k] = (why[k] || 0) + 1; };
   for (const [k, s] of cells) {
     if (done.has(k)) continue;
+    // refused three times in a row by every service (403): blocked; stop early and let the page take over
+    if (looked >= 3 && failed === looked && Object.keys(why).every((k) => / 403$/.test(k))) break;
     if (looked) await sleep(GAP_MS);
     looked++;
     try {
       // Nominatim first; when it refuses this server (403) or is busy, Photon (also OpenStreetMap data, no key)
       let res = await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }), via = "nominatim";
       if (!res.ok) { note("nominatim " + res.status); res = await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }); via = "photon"; }
-      if (!res.ok) { note("photon " + res.status); failed++; if (res.status === 429) break; continue; }
-      const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
+      if (!res.ok && GEOAPIFY) { note("photon " + res.status); res = await fetch("https://api.geoapify.com/v1/geocode/reverse?format=json&lat=" + (+s.lat).toFixed(4) + "&lon=" + (+s.lng).toFixed(4) + "&apiKey=" + encodeURIComponent(GEOAPIFY), { headers: { Accept: "application/json" } }); via = "geoapify"; }
+      if (!res.ok) { note(via + " " + res.status); failed++; if (res.status === 429) break; continue; }
+      const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : via === "geoapify" ? fromGeoapify(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
       const up = await db.from("location_names").upsert(row, { onConflict: "user_id,key" });
       if (up.error) { note("cache write " + (up.error.code || "error")); failed++; continue; }
       if (row.name || row.area || row.city) out.push(row);
     } catch (e) { note("exception " + String((e as Error)?.name || "error")); failed++; }
   }
   console.log("place-names: spots " + spots.length + ", cached " + (cells.size - looked) + ", looked up " + looked + ", failed " + failed + (failed ? " (" + Object.keys(why).map((k) => k + " ×" + why[k]).join(", ") + ")" : ""));
-  return reply(req, 200, { names: out, looked, cached: cells.size - looked, failed });
+  const blocked = looked > 0 && failed === looked && Object.keys(why).every((k) => / 403$/.test(k));
+  return reply(req, 200, { names: out, looked, cached: cells.size - looked, failed, blocked });
 });
