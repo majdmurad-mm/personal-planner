@@ -23,7 +23,7 @@
     if (d === date) return m; if (d === add(date, -1)) return m - 1440; if (d === add(date, 1)) return m + 1440; return null;
   }
   TL.minOf = minOf;
-  TL.STRESS = function (v) { return v == null ? null : v <= 25 ? "rest" : v <= 50 ? "low" : v <= 75 ? "medium" : "high"; };
+  TL.STRESS = function (v) { return v == null ? null : v <= 25 ? "rest" : v <= 50 ? "low" : v <= 75 ? "medium" : "high"; };   // Garmin's bands: rest 0–25, low 26–50, medium 51–75, high 76–100
   TL.isJournal = function (n) { return !n.noteType && !n.note_type ? true : (n.noteType || n.note_type) === "reflection"; };
 
   TL.model = function (date, raw, o) {
@@ -59,9 +59,11 @@
     if (raw.loc && window.PPPlaces) {
       var pd = window.PPPlaces.day(date, raw.loc, { from: window.PPPlaces.dayStart(date) + from * 60000 });
       var items = [];
-      pd.stays.forEach(function (s) { items.push({ kind: "block", s: s.startMin, e: s.endMin, title: s.name, short: s.name, detail: s.from + "–" + s.to + " · " + dur(s.minutes) + (s.km_from_home != null && s.kind !== "place" ? " · " + String(s.km_from_home).replace(".", ",") + " km from Home" : "") + " · " + (s.source === "import" ? "Google Timeline" : s.source.indexOf("owntracks") >= 0 ? "OwnTracks" : "live GPS"), unknown: s.kind === "unknown", open: { place: [s.lat, s.lng, s.name] } }); });
-      pd.trips.forEach(function (t) { items.push({ kind: "trip", s: t.startMin, e: t.endMin, title: t.icon + " " + t.modeLabel, short: t.icon + " " + dur(t.minutes), icon: t.icon, detail: t.from + "–" + t.to + " · " + t.modeLabel + " · " + dur(t.minutes) + (t.distance_m ? " · " + String(Math.round(t.distance_m / 100) / 10).replace(".", ",") + " km" : "") }); });
-      if (items.length) lanes.push({ key: "places", label: "Places", pillar: "time", items: items, source: pd.source });
+      // V2.4: stays are bars over their hours (Home and Work in their own colours), trips thin lines styled by mode
+      pd.stays.forEach(function (s, i) { items.push({ kind: "stay", pk: "s" + i, s: s.startMin, e: s.endMin, title: s.name, short: s.name, place: s.home ? "home" : s.work ? "work" : "other", liked: !!s.liked,
+        detail: s.from + "–" + s.to + " · " + dur(s.minutes) + (s.km_from_home != null && s.kind !== "place" ? " · " + String(s.km_from_home).replace(".", ",") + " km from Home" : "") + " · " + (s.source === "import" ? "Google Timeline" : s.source.indexOf("owntracks") >= 0 ? "OwnTracks" : "live GPS"), unknown: s.kind === "unknown" }); });
+      pd.trips.forEach(function (t, i) { items.push({ kind: "trip", pk: "t" + i, s: t.startMin, e: t.endMin, mode: t.mode, title: t.modeLabel, short: dur(t.minutes), detail: t.modeLabel + " · " + t.from + "–" + t.to + " · " + dur(t.minutes) + (t.distance_m ? " · " + String(Math.round(t.distance_m / 100) / 10).replace(".", ",") + " km" : "") }); });
+      if (items.length) lanes.push({ key: "places", label: "Places", pillar: "time", items: items, source: pd.source, day: pd });
     }
     // Training: Hevy workouts (start → start + duration), Garmin activities
     var tr = [], untimed = [];
@@ -137,13 +139,18 @@
           var pts = it.pts.filter(function (p) { return p.m >= M.from && p.m <= M.to; });
           if (pts.length < 2) return;
           var poly = pts.map(function (p) { return X(p.m).toFixed(2) + "," + (100 - p.v / it.max * 100).toFixed(1); }).join(" ");
+          var bands = it.level ? '<rect class="bd b-rest" x="0" y="75" width="100" height="25"/><rect class="bd b-low" x="0" y="50" width="100" height="25"/><rect class="bd b-medium" x="0" y="25" width="100" height="25"/><rect class="bd b-high" x="0" y="0" width="100" height="25"/>' : "";
           var segs = it.level ? pts.slice(1).map(function (p, i) { var a = pts[i], lv = TL.STRESS((a.v + p.v) / 2); return '<line class="lv-' + lv + '" x1="' + X(a.m).toFixed(2) + '" y1="' + (100 - a.v).toFixed(1) + '" x2="' + X(p.m).toFixed(2) + '" y2="' + (100 - p.v).toFixed(1) + '"/>'; }).join("") : '<polyline points="' + poly + '"/>';
-          row += '<button type="button" class="tl-it tl-ser" id="' + k + '" style="left:0;width:100%;--c:' + c + '" aria-label="' + aria + '" data-tip="' + esc(it.title + (it.detail ? " · " + it.detail : "")) + '"' + data + '><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + (it.level ? "" : '<polygon class="area" points="' + X(pts[0].m).toFixed(2) + ",100 " + poly + " " + X(pts[pts.length - 1].m).toFixed(2) + ',100"/>') + segs + "</svg></button>";
+          row += '<button type="button" class="tl-it tl-ser" id="' + k + '" style="left:0;width:100%;--c:' + c + '" aria-label="' + aria + '" data-tip="' + esc(it.title + (it.detail ? " · " + it.detail : "")) + '"' + data + '><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + bands + (it.level ? "" : '<polygon class="area" points="' + X(pts[0].m).toFixed(2) + ",100 " + poly + " " + X(pts[pts.length - 1].m).toFixed(2) + ',100"/>') + segs + "</svg></button>";
           return;
         }
         var s = it.s, e = it.e != null ? it.e : null;
         if (it.kind === "station") row += '<button type="button" class="tl-it tl-st' + (it.chat ? " chat" : "") + (it.done ? " done" : "") + '" id="' + k + '" style="left:' + X(s).toFixed(3) + '%;--c:' + c + '" aria-label="' + aria + '" data-tip="' + esc(it.title + " · " + it.detail) + '"' + data + '><i aria-hidden="true"></i></button>';
-        else if (it.kind === "trip") row += '<button type="button" class="tl-it tl-trip" id="' + k + '" style="left:' + X(s).toFixed(3) + "%;width:" + W(s, e).toFixed(3) + "%;--c:" + c + '" aria-label="' + aria + '" data-tip="' + esc(it.detail) + '"' + data + '><span aria-hidden="true">' + esc(z >= 4 || W(s, e) > 6 ? it.short : it.icon || "") + "</span></button>";   // the icon, plus the duration when there is room
+        else if (it.kind === "trip") {
+          var md = window.PPDayMap ? window.PPDayMap.mode(it.mode) : { c: "#7A7468", dash: null };
+          row += '<button type="button" class="tl-it tl-trip m-' + esc(it.mode || "move") + '" id="' + k + '" data-pk="' + it.pk + '" style="left:' + X(s).toFixed(3) + "%;width:" + W(s, e).toFixed(3) + "%;--mc:" + md.c + '" aria-label="' + aria + '" data-tip="' + esc(it.detail) + '"><i class="ln" aria-hidden="true"></i>' + (window.PPDayMap ? '<span class="ti">' + window.PPDayMap.icon(it.mode, 12) + "</span>" : "") + "</button>";
+        }
+        else if (it.kind === "stay") row += '<button type="button" class="tl-it tl-stay p-' + it.place + (it.unknown ? " unk" : "") + (it.liked ? " liked" : "") + '" id="' + k + '" data-pk="' + it.pk + '" style="left:' + X(s).toFixed(3) + "%;width:" + W(s, e).toFixed(3) + '%" aria-label="' + aria + '" data-tip="' + esc(it.title + (it.liked ? " ★" : "") + " · " + it.detail) + '"><span class="tx">' + (it.liked ? "★ " : "") + esc(it.title) + "</span></button>";
         else row += '<button type="button" class="tl-it tl-bl' + (it.kind === "band" ? " band lv-" + esc(it.level || "") : "") + (it.unknown ? " unk" : "") + '" id="' + k + '" style="left:' + X(s).toFixed(3) + "%;width:" + W(s, e).toFixed(3) + "%;--c:" + c + '" aria-label="' + aria + '" data-tip="' + esc(it.title + " · " + it.detail) + '"' + data + ">" +
           (it.stages ? '<span class="stg" aria-hidden="true">' + it.stages.map(function (g) { return '<i class="s-' + g.k + '" style="flex:' + g.v.toFixed(3) + '"></i>'; }).join("") + "</span>" : "") + '<span class="tx">' + esc(it.short || it.title) + "</span></button>";
       });
@@ -154,11 +161,19 @@
       body += '<div class="tl-row" data-lane="' + ln.key + '" style="--c:' + col + '">' + lab + '<div class="tl-cell"><div class="tl-track' + (row ? "" : " empty") + '">' + row + "</div>" + (un ? '<div class="tl-un">' + (ln.items.length ? '<span class="tl-unl">no time:</span>' : "") + un + "</div>" : "") + "</div></div>";
     });
     return '<section class="tl" aria-label="The day hour by hour"><div class="tl-head"><h2>The day, hour by hour</h2><span class="tl-zoom" role="group" aria-label="Zoom"><button type="button" class="btn sm" data-tlzoom="-1" aria-label="Zoom out"' + (z === 1 ? " disabled" : "") + '>−</button><span class="tl-zl">' + (z === 1 ? "whole day" : Math.round(24 / z) + " h") + '</span><button type="button" class="btn sm" data-tlzoom="1" aria-label="Zoom in"' + (z === 8 ? " disabled" : "") + ">+</button></span></div>" +
-      '<div class="tl-scroll" tabindex="0" aria-label="Timeline, scroll sideways"><div class="tl-inner" style="--z:' + z + '">' +
+      '<div class="tl-scroll" tabindex="0" aria-label="Timeline, scroll sideways"><div class="tl-inner" style="--z:' + z + '" data-from="' + M.from + '" data-to="' + M.to + '" data-day0="' + (o.day0 || "") + '">' +
       '<div class="tl-grid" aria-hidden="true">' + ticks + midnight + nowL + "</div>" +
       '<div class="tl-row ax"><div class="tl-lab ax"></div><div class="tl-cell"></div></div>' + body + "</div></div>" +
-      '<div class="tl-tip" role="tooltip" hidden></div></section>';
+      legend(M) + '<div class="tl-tip" role="tooltip" hidden></div></section>';
   };
+  /* the legend: the place colours and the trip modes that occur this day */
+  function legend(M) {
+    var pl = M.lanes.filter(function (l) { return l.key === "places"; })[0]; if (!pl || !window.PPDayMap) return "";
+    var modes = [], kinds = {}; pl.items.forEach(function (it) { if (it.kind === "trip" && modes.indexOf(it.mode) < 0) modes.push(it.mode); if (it.kind === "stay") kinds[it.place] = 1; });
+    var sw = function (k, t) { return '<span class="lg"><i class="sw p-' + k + '"></i>' + t + "</span>"; };
+    return '<p class="tl-legend" aria-label="Legend">' + (kinds.home ? sw("home", "Home") : "") + (kinds.work ? sw("work", "Work") : "") + (kinds.other ? sw("other", "other places") : "") +
+      modes.map(function (m) { var md = window.PPDayMap.mode(m); return '<span class="lg" style="--mc:' + md.c + '"><i class="ml m-' + esc(m) + '"></i>' + window.PPDayMap.icon(m, 12) + esc(md.label) + "</span>"; }).join("") + "</p>";
+  }
   function openAttr(op) {
     if (!op) return "";
     if (op.place) return ' data-tlplace="' + esc(op.place.join("|")) + '"';
