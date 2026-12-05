@@ -1,3 +1,44 @@
+# Rolling back V2.3, the Day timeline and location (written 5 Dec 2026, not run)
+
+`live-before-v2.3` is the live state before this round (`2f3fca9`, V2.2 plus its rollback notes). `v2.3-live`
+(`66d5731`) is what went live.
+
+## 1. The website and the connector
+
+Option A, one commit that puts every file back:
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.3 -- .
+git commit -m "Roll back to live-before-v2.3"
+git push origin master
+```
+
+- Pages redeploys.
+- The connector goes back to 2.8.0 on its own, because the push touches `supabase/functions/**`.
+- **The `owntracks` function stays deployed:** the deploy only adds and updates functions, it never removes them. To
+  stop it, either switch on "Pause location tracking" before rolling back, or delete the function in Supabase › Edge
+  Functions.
+- The service worker build goes back to `2026-12-05-v2.2`.
+
+Option B is a hard reset of `master` to `live-before-v2.3` and a force push. That rewrites history; prefer Option A.
+
+## 2. The database (only if the location data should go too)
+
+The V2.2 pages simply don't read the new tables, so after step 1 they do no harm. To remove them, run
+`supabase/migrations/rollback/20261218017100_location.down.sql` in the SQL editor.
+
+- It first copies visits, trips, settings, the names cache and the stress series into `backup_20261218`, then drops
+  them.
+- The imported and phone points stay in `gps_pings` unless its last, commented line is run.
+- The two saved places (Home, Work) and the proposed trip milestones stay too. Archive them on Places and map and on
+  the Life map if they should go.
+
+The full export taken first is `backups/production-backup-2026-12-05-v23.json` (local, gitignored). The tables as they
+were before are in `backup_20261218`.
+
 # Rolling back the V2 go-live (written 4 Dec 2026, not run)
 
 Use this only if V2 has to come off the live site. Every step can be undone again by re-merging `v2`.
