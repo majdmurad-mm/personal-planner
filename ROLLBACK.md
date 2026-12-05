@@ -1,3 +1,54 @@
+# Rolling back V2.4: Places lane, map card, editing day entries, Time and Place (written 5 Dec 2026, not run)
+
+`live-before-v2.4` is the live state before this round (`b7c7abb`, V2.3 plus its rollback notes). `v2.4-live`
+(`9cf097c`) is what went live.
+
+## 1. The website and the connector
+
+Option A, one commit that puts every file back:
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.4 -- .
+git commit -m "Roll back to live-before-v2.4"
+git push origin master
+```
+
+- Pages redeploys.
+- The connector goes back to 2.9.0 on its own (the push touches `supabase/functions/**`). `edit_day_entry` and `list`
+  kind places disappear with it.
+- The service worker build goes back to `2026-12-05-v2.3`.
+- **The V2.3 pages don't use the new columns or functions**, so they keep working with the database as it is now.
+
+Option B is a hard reset of `master` to `live-before-v2.4` and a force push. That rewrites history; prefer Option A.
+
+## 2. The database (only if wanted)
+
+Run in the SQL editor, newest first. Each step saves what it removes into `backup_20261219` first.
+
+1. `supabase/migrations/rollback/20261219018400_v24_bundle_contacts.down.sql`
+2. `supabase/migrations/rollback/20261219018300_v24_time_and_place.down.sql`: the pillar is named "Time" again.
+3. `supabase/migrations/rollback/20261219018200_v24_moment_cleanup.down.sql`: the 9 touched moments go back to their
+   saved copies, so the six archived moments are visible again.
+4. `supabase/migrations/rollback/20261219018100_v24_day.down.sql`: removes `get_day_bundle`, the moment kind, the
+   archived bullets and cards, and the liked-place columns, keeping copies in `backup_20261219`.
+
+**To restore whole tables** from before this round, the copies are in the private schema `backup_20261219`
+(`person_moments`, `day_summaries`, `points_of_interest`, `health_daily`, `people`), for example:
+
+```sql
+-- only if a table must be put back exactly as it was before V2.4 (later changes to it are lost)
+-- begin; delete from public.person_moments; insert into public.person_moments select * from backup_20261219.person_moments; commit;
+```
+
+**The full export** taken first is `backups/production-backup-2026-12-05-v24.json` (local, gitignored).
+
+**Data changes outside the migrations:**
+- the kept moment's line (its old line is in `backup_20261219.person_moments`);
+- 4 Dec's steps, refreshed from Garmin (the old value is in `backup_20261219.health_daily`).
+
 # Rolling back V2.3, the Day timeline and location (written 5 Dec 2026, not run)
 
 `live-before-v2.3` is the live state before this round (`2f3fca9`, V2.2 plus its rollback notes). `v2.3-live`
