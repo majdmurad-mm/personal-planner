@@ -31,19 +31,32 @@
 
   P.mount = function (host, o) {
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
-    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light", open: {}, hide: readHide(), tlz: 0 };
-    root.innerHTML = '<link rel="stylesheet" href="' + (o.css || "day/day.css") + '"><div class="dp"></div>';
+    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light", open: {}, hide: readHide(), tlz: 0, cache: {}, loadedAt: 0, sel: null, menu: null, archived: null, map: null };
+    root.innerHTML = (o.leafletCss ? '<link rel="stylesheet" href="' + o.leafletCss + '">' : "") + '<link rel="stylesheet" href="' + (o.css || "day/day.css") + '"><div class="dp"></div>';
     var dp = root.querySelector(".dp");
     function readHide() { try { return localStorage.getItem("pp_hide_amounts") !== "0"; } catch (e) { return true; } }   // the same switch as Money, Home and the ledger
     var moneyRaw = function (v) { return v == null ? "—" : new Intl.NumberFormat("en-GB", { style: "currency", currency: o.currency || "EUR" }).format(v); };
     var money = function (v) { return v == null ? "—" : S.hide ? '<span class="hid" aria-label="amount hidden">€ ••</span>' : moneyRaw(v); };
 
     function need() { return S.tab === "trends" ? [D.add(S.today, -(S.span - 1)), S.today] : [S.date, S.date]; }
+    /* V2.4: a day already fetched (or prefetched as the day before or after) shows at once; the page shows its header
+       and a skeleton while the rest arrives; the days either side are fetched in the background. */
+    function cacheGet(key) { var c = S.cache[key]; return c && Date.now() - c.at < 120000 ? c.raw : null; }
+    function prefetch() {
+      if (S.tab !== "day") return;
+      [D.add(S.date, -1), D.add(S.date, 1)].forEach(function (d) { var k = d + ".." + d; if (cacheGet(k) || S.cache[k] && S.cache[k].pending) return; S.cache[k] = { pending: true, at: Date.now() }; Promise.resolve(o.load(d, d)).then(function (raw) { S.cache[k] = { raw: raw || {}, at: Date.now() }; }, function () { delete S.cache[k]; }); });
+    }
     function load() {
       var r = need(), key = r[0] + ".." + r[1];
       if (S.rawKey === key && S.raw) return Promise.resolve();
-      S.loading = true; draw();
-      return Promise.resolve(o.load(r[0], r[1])).then(function (raw) { S.raw = raw || {}; S.rawKey = key; S.err = ""; }, function (e) { S.raw = {}; S.rawKey = ""; S.err = "This day couldn’t be loaded. Check your connection and try again."; if (window.console) console.warn(e); }).then(function () { S.loading = false; draw(); if (S.tab === "day" && S.raw && !S.err && o.onLoaded) o.onLoaded(S.date, S.raw); });
+      var hit = cacheGet(key);
+      if (hit) { S.raw = hit; S.rawKey = key; S.err = ""; S.loading = false; S.loadedAt = Date.now(); draw(); if (S.tab === "day" && o.onLoaded) o.onLoaded(S.date, S.raw); prefetch(); return Promise.resolve(); }
+      S.loading = true; S.raw = null; draw();
+      return Promise.resolve(o.load(r[0], r[1])).then(function (raw) { if (key !== need().join("..")) return; S.raw = raw || {}; S.rawKey = key; S.err = ""; S.cache[key] = { raw: S.raw, at: Date.now() }; S.loadedAt = Date.now(); }, function (e) { S.raw = {}; S.rawKey = ""; S.err = "This day couldn’t be loaded. Check your connection and try again."; if (window.console) console.warn(e); }).then(function () { if (key !== need().join("..")) return; S.loading = false; draw(); if (S.tab === "day" && S.raw && !S.err && o.onLoaded) o.onLoaded(S.date, S.raw); prefetch(); });
+    }
+    function reloadNow() { S.rawKey = ""; S.cache = {}; return load(); }
+    function skeleton() {
+      return '<div class="strip sk" aria-hidden="true">' + "<div class=\"tile\"><span>&nbsp;</span><b>&nbsp;</b></div>".repeat(6) + '</div><section class="tl sk" aria-hidden="true"><div class="tl-head"><h2>The day, hour by hour</h2></div><div class="skl"></div><div class="skl"></div><div class="skl"></div></section><p class="loading" role="status">Loading the day…</p>';
     }
     function head() {
       var isToday = S.date === S.today, trends = S.tab === "trends";
@@ -68,13 +81,29 @@
         return e.by === "you" ? chip(esc(e.emotion) + '<small>your check-in</small>', "emo mine") : e.by === "conversation" ? chip(esc(e.emotion) + '<small>read from conversation</small>', "emo read") : chip(esc(e.emotion) + "<small>from your notes</small>", "emo read");
       }).join("") + "</p>";
     }
+    /* the ⋯ menu of one bullet, card or moment: Archive, Move to another day (archived ones can be restored) */
+    function menuBtn(kind, id, what) {
+      if (!id || !o.onEntry) return "";
+      var open = S.menu && S.menu.id === id, mid = "em-" + D.hash ? "em-" + String(id).replace(/[^\w-]/g, "") : "em";
+      return '<span class="em"><button type="button" class="em-b" data-menu="' + esc(kind) + "|" + esc(id) + '" aria-haspopup="true" aria-expanded="' + open + '" aria-label="' + esc("More for this " + kind + (what ? ": " + String(what).slice(0, 40) : "")) + '">⋯</button>' +
+        (open ? '<span class="em-p" role="menu"><button type="button" role="menuitem" data-entryact="archive">Archive</button><span class="em-mv"><label>Move to <input type="date" value="' + esc(S.date) + '" data-movedate aria-label="Move to which day"></label><button type="button" role="menuitem" data-entryact="move">Move</button></span>' + (S.menu.err ? '<span class="em-err" role="alert">' + esc(S.menu.err) + "</span>" : "") + "</span>" : "") + "</span>";
+    }
+    function archivedHtml() {
+      if (!o.loadArchived) return "";
+      if (!S.archived || S.archived.date !== S.date) return '<p class="archq"><button type="button" class="lnk" data-showarch>Show archived entries</button></p>';
+      var a = S.archived, rows = [];
+      a.bullets.forEach(function (b) { rows.push(li('<span class="btx">' + esc(b.text) + "</span>", '<button type="button" class="lnk" data-restore="bullet|' + esc(b.id) + '">Restore</button>')); });
+      a.cards.forEach(function (c) { rows.push(li("<b>" + esc(c.title) + "</b> (card)", '<button type="button" class="lnk" data-restore="card|' + esc(c.id) + '">Restore</button>')); });
+      a.moments.forEach(function (m) { rows.push(li(esc(m.name) + ": " + esc(m.line) + " (moment)", '<button type="button" class="lnk" data-restore="moment|' + esc(m.id) + '">Restore</button>')); });
+      return '<div class="archl">' + lab("Archived from this day") + (rows.length ? list(rows) : '<p class="sub">Nothing archived for this day.</p>') + '<button type="button" class="lnk" data-hidearch>Hide archived</button></div>';
+    }
     function convCard(c) {
       var meta = [];
       if (c.kind === "personal" && c.toneWord) meta.push(chip("Tone: " + esc(c.toneWord), "tonec"));
       if (c.emotion) meta.push(chip(esc(c.emotion) + "<small>read from conversation</small>", "emo read"));
       if (c.emotion2) meta.push(chip(esc(c.emotion2) + "<small>read from conversation</small>", "emo read"));
       c.people.forEach(function (p) { meta.push(personChip(p, p.tone)); });
-      return '<article class="cv' + (c.kind === "personal" ? " personal" : "") + '"><h3>' + esc(c.title) + (c.kind === "personal" ? '<span class="kind">personal</span>' : "") + "</h3>" + (c.text ? "<p>" + esc(c.text) + "</p>" : "") + (meta.length ? '<p class="chips">' + meta.join("") + "</p>" : "") + "</article>";
+      return '<article class="cv' + (c.kind === "personal" ? " personal" : "") + '" data-entry="card" data-eid="' + esc(c.id) + '">' + menuBtn("card", c.id, c.title) + '<h3>' + esc(c.title) + (c.kind === "personal" ? '<span class="kind">personal</span>' : "") + "</h3>" + (c.text ? "<p>" + esc(c.text) + "</p>" : "") + (meta.length ? '<p class="chips">' + meta.join("") + "</p>" : "") + "</article>";
     }
     function tasksHtml(t) {
       if (!t) return "";
@@ -95,7 +124,7 @@
       var h = "";
       if (p.key === "health") {
         h += kv([d.sleep ? ["Sleep score", dash(d.sleep.score)] : null, d.sleep ? ["Slept", hm(d.sleep.minutes)] : null, d.sleep && (d.sleep.bed || d.sleep.wake) ? ["Bed and wake", dash(d.sleep.bed) + " – " + dash(d.sleep.wake)] : null,
-          d.restingHr != null ? ["Resting heart rate", dash(d.restingHr, " bpm")] : null, d.stressAvg != null ? ["Stress", dash(d.stressAvg)] : null, d.steps != null ? ["Steps", nf(d.steps)] : null, d.bodyBattery != null ? ["Body Battery", dash(d.bodyBattery)] : null]);
+          d.restingHr != null ? ["Resting heart rate", dash(d.restingHr, " bpm")] : null, d.stressAvg != null ? ["Stress", dash(d.stressAvg) + partialTag()] : null, d.steps != null ? ["Steps", nf(d.steps) + partialTag()] : null, d.bodyBattery != null ? ["Body Battery", dash(d.bodyBattery)] : null]);
         (d.workouts || []).forEach(function (w) {
           h += '<div class="wo"><p class="t">' + esc(w.title) + "<small>" + [w.start, w.minutes != null ? w.minutes + " min" : null, w.volumeKg != null ? nf(Math.round(w.volumeKg)) + " kg" : null].filter(Boolean).join(" · ") + "</small></p>" +
             (w.exercises.length ? '<ul class="ex">' + w.exercises.slice(0, 8).map(function (e) { return "<li><span>" + esc(e.name) + "</span><span>" + dash(e.topSet) + "</span></li>"; }).join("") + (w.exercises.length > 8 ? '<li class="more">and ' + (w.exercises.length - 8) + " more</li>" : "") + "</ul>" : "") + "</div>";
@@ -111,7 +140,7 @@
       if (p.key === "work" && d.updates) h += lab("Project updates") + list(d.updates.map(function (u) { return li(esc(u.title), esc(u.what)); }));
       if (p.key === "people") {
         if (d.contacts) h += lab("In touch") + list(d.contacts.map(function (c) { return li(c.id ? '<button type="button" class="lnk" data-person="' + esc(c.id) + '">' + esc(c.name) + "</button>" : esc(c.name), esc(KIND_WORD[c.kind] || "in touch")); }));
-        if (d.moments) h += lab("Moments") + list(d.moments.map(function (m) { return li((m.personId ? '<button type="button" class="lnk" data-person="' + esc(m.personId) + '">' + esc(m.name) + "</button>" : esc(m.name)) + (m.line ? '<span class="line">' + esc(m.line) + "</span>" : ""), '<em class="tone t-' + esc(m.tone) + '">' + esc(m.tone) + "</em>"); }));
+        if (d.moments) h += lab("Moments") + list(d.moments.map(function (m) { return li(menuBtn("moment", m.id, m.line) + (m.personId ? '<button type="button" class="lnk" data-person="' + esc(m.personId) + '">' + esc(m.name) + "</button>" : esc(m.name)) + (m.line ? '<span class="line">' + esc(m.line) + "</span>" : ""), '<em class="tone t-' + esc(m.tone) + '">' + esc(m.tone) + "</em>"); }));
       }
       if (p.key === "spirit") {
         h += moodHtml(d.mood);
@@ -123,6 +152,15 @@
       }
       h += tasksHtml(d.tasks) + eventsHtml(d.events);
       return h;
+    }
+    /* V2.4: a day whose last Garmin sync was before it ended shows "partial" next to its running totals */
+    function partialTag() {
+      var h = (S.raw && S.raw.health || []).filter(function (x) { return String(x.date).slice(0, 10) === S.date; })[0];
+      if (!h || S.date >= S.today || !window.PPPlaces) return "";
+      var end = window.PPPlaces.dayStart(D.add(S.date, 1)), at = h.synced_at ? new Date(h.synced_at).getTime() : null;
+      if (at != null && at >= end) return "";
+      var when = at ? new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "an unknown time";
+      return ' <span class="tag partial" title="' + esc("Last synced " + when + ", before the day ended; the next Garmin sync fills it in") + '">partial</span>';
     }
     function keyNum(p) {
       var k = p.key_number; if (!k) return "";
@@ -149,14 +187,18 @@
         tile("health", "Sleep score", dash(s.sleepScore)) + tile("spirit", "Mood", s.mood == null ? "—" : s.mood + "<small>/100</small>", m ? m.basisText : null) + tile("health", "Stress", dash(s.stressAvg)) +
         tile("health", "Workout", s.workout ? "Yes" : "No") + tile("admin", "Tasks done", String(s.tasksDone)) + tile("task", "Spent", money(s.spending)) + "</div>";
       // V2.3: the 24-hour timeline (day/timeline.js), under the stats strip
-      if (window.PPDayTimeline) { var nowD = new Date(), nowMin = nowD.getHours() * 60 + nowD.getMinutes(); h += window.PPDayTimeline.html(window.PPDayTimeline.model(S.date, S.raw, { today: S.today, nowMin: nowMin }), { zoom: S.tlz, hide: S.hide, money: function (v) { return S.hide ? "€ ••" : moneyRaw(v); } }); }
+      if (window.PPDayTimeline) { var nowD = new Date(), nowMin = nowD.getHours() * 60 + nowD.getMinutes(); S.tl = window.PPDayTimeline.model(S.date, S.raw, { today: S.today, nowMin: nowMin }); h += window.PPDayTimeline.html(S.tl, { zoom: S.tlz, hide: S.hide, day0: window.PPPlaces ? window.PPPlaces.dayStart(S.date) : "", money: function (v) { return S.hide ? "€ ••" : moneyRaw(v); } }); }
+      // V2.4: the map card, right under the timeline (hidden on a day without location data)
+      var pl = S.tl && S.tl.lanes.filter(function (l) { return l.key === "places"; })[0];
+      S.pday = pl ? pl.day : null;
+      if (S.pday && window.PPDayMap) h += '<section class="dm-card" aria-label="Map of the day"><div class="dm-head"><h2>Where you were</h2><span class="sub">' + S.pday.stays.length + (S.pday.stays.length === 1 ? " stay" : " stays") + ", " + S.pday.trips.length + (S.pday.trips.length === 1 ? " trip" : " trips") + '</span></div><div class="dm-body"><div class="dm-slot"></div>' + window.PPDayMap.listHtml(S.pday, { canLike: !!o.onLikePlace }) + "</div></section>";
       if (d.overview || d.summaries) {
         var ov = d.overview || { bullets: [], topics: [], unsorted: [] };
         h += '<section class="ov" aria-label="From our conversations"><h2><i class="ic">' + ICON.chat + "</i>From our conversations<small>saved by Claude, not in your notes</small></h2>" +
-          (ov.bullets.length ? '<ul class="bul">' + ov.bullets.map(function (b) { return "<li>" + esc(b) + "</li>"; }).join("") + "</ul>" : !d.pillars.some(function (p) { return p.conversation.length; }) ? "" : '<p class="sub">No summary points this day; what we talked about is in the cards below.</p>') +
+          (ov.items.length ? '<ul class="bul">' + ov.items.map(function (b) { return '<li data-entry="bullet" data-eid="' + esc(b.id) + '"><span class="btx">' + esc(b.text) + "</span>" + menuBtn("bullet", b.id, b.text) + "</li>"; }).join("") + "</ul>" : !d.pillars.some(function (p) { return p.conversation.length; }) ? "" : '<p class="sub">No summary points this day; what we talked about is in the cards below.</p>') +
           (ov.topics.length ? '<p class="chips topics">' + ov.topics.map(function (t) { return chip(esc(t)); }).join("") + "</p>" : "") +
           (ov.unsorted.length ? '<div class="blk">' + lab("Not filed under a pillar") + ov.unsorted.map(convCard).join("") + "</div>" : "") +
-          '<ul class="sums">' + (d.summaries || []).map(function (c) { return '<li><span>Saved from ' + (c.source === "voice" ? "voice" : "chat") + (c.time ? " at " + esc(c.time) : "") + (c.cards ? " · " + c.cards + (c.cards === 1 ? " card" : " cards") : "") + '</span><button type="button" class="arch" data-archive="' + esc(c.id) + '" aria-label="Archive this summary' + (c.time ? " from " + esc(c.time) : "") + '">Archive</button></li>'; }).join("") + "</ul></section>";
+          archivedHtml() + '<ul class="sums">' + (d.summaries || []).map(function (c) { return '<li><span>Saved from ' + (c.source === "voice" ? "voice" : "chat") + (c.time ? " at " + esc(c.time) : "") + (c.cards ? " · " + c.cards + (c.cards === 1 ? " card" : " cards") : "") + '</span><button type="button" class="arch" data-archive="' + esc(c.id) + '" aria-label="Archive this summary' + (c.time ? " from " + esc(c.time) : "") + '">Archive</button></li>'; }).join("") + "</ul></section>";
       }
       if (d.pillars.length) h += '<div class="pgrid">' + d.pillars.map(pillarCard).join("") + "</div>";
       else if (!d.overview) h += '<section class="card empty"><p>' + (S.date > S.today ? "Nothing is planned for this day yet." : "Nothing was recorded for this day.") + "</p></section>";
@@ -187,13 +229,63 @@
     function draw() {
       dp.dataset.theme = S.theme;
       var f = root.activeElement, keep = f && (f.getAttribute("data-toggle") || f.getAttribute("data-go") || f.id);
-      dp.innerHTML = '<div class="wrap">' + head() + (S.err ? '<section class="card empty"><p>' + esc(S.err) + '</p><button type="button" class="btn" data-retry="1">Try again</button></section>' : S.loading || !S.raw ? '<p class="loading" role="status">Loading…</p>' : S.tab === "trends" ? trendsHtml() : dayHtml()) + "</div>";
+      dp.innerHTML = '<div class="wrap">' + head() + (S.err ? '<section class="card empty"><p>' + esc(S.err) + '</p><button type="button" class="btn" data-retry="1">Try again</button></section>' : S.loading || !S.raw ? (S.tab === "day" ? skeleton() : '<p class="loading" role="status">Loading…</p>') : S.tab === "trends" ? trendsHtml() : dayHtml()) + "</div>";
+      afterDraw();
       if (keep) { var el = dp.querySelector('[data-toggle="' + keep + '"]') || dp.querySelector('[data-go="' + keep + '"]') || (keep === "dpDate" ? dp.querySelector("#dpDate") : null); if (el) el.focus({ preventScroll: true }); }
     }
-    function go(date, tab) { if (date) { S.date = date; S.open = {}; } if (tab) S.tab = tab; if (o.onChange) o.onChange(S.date, S.tab); return load(); }
+    function afterDraw() {
+      // labels inside a bar only when they fit: nothing is ever cut off (the full name is on hover, focus or tap)
+      [].forEach.call(dp.querySelectorAll(".tl-stay .tx, .tl-bl .tx"), function (t) { t.parentNode.classList.toggle("nolab", t.scrollWidth > t.parentNode.clientWidth - 6); });
+      [].forEach.call(dp.querySelectorAll(".tl-trip"), function (t) { t.classList.toggle("narrow", t.clientWidth < 20); });
+      // the map: kept across redraws of the same day (a toggle never reloads the tiles)
+      var slot = dp.querySelector(".dm-slot"), mkey = S.date + "|" + S.theme;
+      if (slot && S.pday && window.PPDayMap) {
+        if (S.map && S.map.key === mkey) { slot.appendChild(S.map.wrap); setTimeout(function () { if (S.map) S.map.h.map.invalidateSize(); }, 0); }
+        else {
+          if (S.map) S.map.h.destroy();
+          var wrap = document.createElement("div"); wrap.className = "dm-wrap"; slot.appendChild(wrap);
+          var hnd = window.PPDayMap.mount(wrap, { day: S.pday, pings: (S.raw.loc && S.raw.loc.pings) || [], places: (S.raw.loc && S.raw.loc.places) || [], theme: S.theme, onPick: function (pk) { pick(pk, true); }, onHover: function (pk) { mark(pk); } });
+          S.map = hnd ? { key: mkey, wrap: wrap, h: hnd } : null;
+        }
+        if (S.sel) mark(S.sel);
+      } else if (S.map && !slot) { S.map.h.destroy(); S.map = null; }
+      pack();
+    }
+    /* packed cards: each card goes to the shorter column, in pillar order, so no card leaves a gap under it */
+    function pack() {
+      var g = dp.querySelector(".pgrid"); if (!g) return;
+      var cards = [].slice.call(g.querySelectorAll(".pc")), two = g.clientWidth >= 700;
+      if (!two) { g.classList.remove("packed"); return; }
+      var cols = [document.createElement("div"), document.createElement("div")], hgt = [0, 0];
+      cols.forEach(function (c) { c.className = "pcol"; });
+      g.classList.add("packed"); g.innerHTML = ""; cols.forEach(function (c) { g.appendChild(c); });
+      cards.forEach(function (c) { var i = hgt[0] <= hgt[1] ? 0 : 1; cols[i].appendChild(c); hgt[i] += c.offsetHeight + 12; });
+    }
+    /* one stay or trip marked in the timeline, the list and the map */
+    function mark(pk) {
+      [].forEach.call(dp.querySelectorAll("[data-pk].hl"), function (e) { e.classList.remove("hl"); });
+      if (pk) [].forEach.call(dp.querySelectorAll('[data-pk="' + pk + '"]'), function (e) { e.classList.add("hl"); });
+      if (S.map) S.map.h.highlight(pk);
+    }
+    function pick(pk, fromMap) { S.sel = S.sel === pk && !fromMap ? null : pk; mark(S.sel); if (S.sel && S.map && !fromMap) S.map.h.focus(S.sel); if (fromMap) { var li2 = dp.querySelector('.dm-list [data-pk="' + pk + '"]'); if (li2) li2.scrollIntoView({ block: "nearest" }); } }
+    if (window.ResizeObserver) new ResizeObserver(function () { if (S.raw && !S.loading) { var g = dp.querySelector(".pgrid"); if (g && (g.clientWidth >= 700) !== g.classList.contains("packed")) draw(); } }).observe(dp);
+    function go(date, tab) { S.menu = null; S.sel = null; if (date) { S.date = date; S.open = {}; } if (tab) S.tab = tab; if (o.onChange) o.onChange(S.date, S.tab); return load(); }
     dp.addEventListener("click", function (e) {
-      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-date],[data-retry],[data-archive],[data-back],[data-toggle],[data-pillar],[data-person],[data-notes],[data-hide],[data-tlzoom],[data-tlplace],[data-tlnote],[data-tlworkout],[data-tltask],[data-tlevent],[data-tlov]"); if (!t || t.disabled) return; var d = t.dataset;
+      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-date],[data-retry],[data-archive],[data-back],[data-toggle],[data-pillar],[data-person],[data-notes],[data-hide],[data-tlzoom],[data-tlplace],[data-tlnote],[data-tlworkout],[data-tltask],[data-tlevent],[data-tlov],[data-menu],[data-entryact],[data-showarch],[data-hidearch],[data-restore],[data-pk],[data-like]"); if (!t || t.disabled) return; var d = t.dataset;
       if (d.hide != null) { S.hide = !S.hide; try { localStorage.setItem("pp_hide_amounts", S.hide ? "1" : "0"); } catch (x) { /* this browser only */ } draw(); var hb = dp.querySelector("[data-hide]"); if (hb) hb.focus({ preventScroll: true }); return; }
+      if (d.menu) { var mp = d.menu.split("|"); S.menu = S.menu && S.menu.id === mp[1] ? null : { kind: mp[0], id: mp[1] }; draw(); var mb = dp.querySelector('[data-menu="' + d.menu + '"]'); if (mb) { var first = mb.parentNode.querySelector("[data-entryact]"); (first || mb).focus({ preventScroll: true }); } return; }
+      if (d.entryact && S.menu && o.onEntry) {
+        var mv = d.entryact === "move" ? (t.parentNode.querySelector("[data-movedate]") || {}).value : null;
+        if (d.entryact === "move" && (!/^\d{4}-\d{2}-\d{2}$/.test(mv || "") || mv === S.date)) { S.menu.err = "Pick another day first."; draw(); return; }
+        var job = { action: d.entryact, kind: S.menu.kind, id: S.menu.id, date: S.date, to: mv }; t.disabled = true;
+        Promise.resolve(o.onEntry(job)).then(function () { S.menu = null; S.archived = null; reloadNow(); }, function (er) { S.menu.err = (er && er.message) || "That didn't work."; draw(); });
+        return;
+      }
+      if (d.showarch != null) { Promise.resolve(o.loadArchived(S.date)).then(function (a) { S.archived = Object.assign({ date: S.date, bullets: [], cards: [], moments: [] }, a || {}); draw(); }); return; }
+      if (d.hidearch != null) { S.archived = null; draw(); return; }
+      if (d.restore && o.onEntry) { var rp = d.restore.split("|"); t.disabled = true; Promise.resolve(o.onEntry({ action: "restore", kind: rp[0], id: rp[1], date: S.date })).then(function () { S.archived = null; reloadNow(); }, function () { t.disabled = false; }); return; }
+      if (d.like != null && o.onLikePlace && S.pday) { var st = S.pday.stays[+d.like]; if (st) { t.disabled = true; Promise.resolve(o.onLikePlace({ name: st.name, lat: st.lat, lng: st.lng })).then(function () { reloadNow(); }, function () { t.disabled = false; }); } return; }
+      if (d.pk) { pick(d.pk); return; }
       if (d.tlzoom) {
         var sc = dp.querySelector(".tl-scroll"), mid = sc ? (sc.scrollLeft + sc.clientWidth / 2) / sc.scrollWidth : 0.5;
         S.tlz = Math.max(0, Math.min(3, S.tlz + +d.tlzoom)); draw();
@@ -227,18 +319,28 @@
       tip.style.left = Math.max(4, Math.min(hr.width - w - 4, x - w / 2)) + "px"; tip.style.top = (r.top - hr.top - tip.offsetHeight - 6) + "px";
     }
     function tlHide() { var tip = dp.querySelector(".tl-tip"); if (tip) tip.hidden = true; }
-    dp.addEventListener("pointerover", function (e) { var b = e.target.closest && e.target.closest(".tl [data-tip]"); if (b) tlTip(b); });
+    dp.addEventListener("pointerover", function (e) { var b = e.target.closest && e.target.closest(".tl [data-tip]"); if (b) tlTip(b); var pk = e.target.closest && e.target.closest("[data-pk]"); if (pk && !S.sel) mark(pk.dataset.pk); });
+    // hovering the timeline: a dot on the map where the owner was at that time
+    dp.addEventListener("pointermove", function (e) {
+      if (!S.map) return; var inner = e.target.closest && e.target.closest(".tl-inner"); if (!inner) return;
+      var cell = inner.querySelector(".tl-row[data-lane] .tl-cell"); if (!cell) return; var r = cell.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right) return;
+      var f = +inner.dataset.from, to = +inner.dataset.to, d0 = +inner.dataset.day0; if (!d0) return;
+      S.map.h.dot(d0 + (f + (e.clientX - r.left) / r.width * (to - f)) * 60000);
+    });
+    dp.addEventListener("pointerleave", function () { if (S.map) S.map.h.dot(null); if (!S.sel) mark(null); }, true);
     dp.addEventListener("pointerout", function (e) { if (e.target.closest && e.target.closest(".tl [data-tip]")) tlHide(); });
-    dp.addEventListener("focusin", function (e) { var b = e.target.closest && e.target.closest(".tl [data-tip]"); if (b) tlTip(b); else tlHide(); });
+    dp.addEventListener("focusin", function (e) { var b = e.target.closest && e.target.closest(".tl [data-tip]"); if (b) tlTip(b); else tlHide(); var pk = e.target.closest && e.target.closest("[data-pk]"); if (pk && !S.sel) mark(pk.dataset.pk); });
     dp.addEventListener("change", function (e) { if (e.target.id === "dpDate" && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) go(e.target.value); });
     dp.addEventListener("keydown", function (e) {
       var t = e.target.closest && e.target.closest(".pt[data-date]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(t.dataset.date, "day"); return; }
+      var lp = e.target.closest && e.target.closest(".dm-list [data-pk]"); if (lp && (e.key === "Enter" || e.key === " ") && e.target === lp) { e.preventDefault(); pick(lp.dataset.pk); return; }
+      if (e.key === "Escape" && S.menu) { var back = S.menu.kind + "|" + S.menu.id; S.menu = null; draw(); var b2 = dp.querySelector('[data-menu="' + back + '"]'); if (b2) b2.focus({ preventScroll: true }); return; }
       if (S.tab === "day" && !e.altKey && !e.ctrlKey && !e.metaKey && !(e.target.matches && e.target.matches("input,textarea,select"))) { if (e.key === "ArrowLeft" && e.shiftKey) { e.preventDefault(); go(D.add(S.date, -1)); } else if (e.key === "ArrowRight" && e.shiftKey) { e.preventDefault(); go(D.add(S.date, 1)); } }
     });
     load();
     return {
       show: function (date, tab, back) { var hadBack = !!S.back; S.back = back || null; if (hadBack !== !!S.back && S.raw) draw(); if ((date && date !== S.date) || (tab && tab !== S.tab)) { if (date) { S.date = date; S.open = {}; } if (tab) S.tab = tab; } return load(); },
-      update: function (d) { if (d.theme) S.theme = d.theme; if (d.today) S.today = d.today; var h = readHide(); if (h !== S.hide) { S.hide = h; if (S.raw && !d.refresh) draw(); } if (d.refresh) S.rawKey = ""; return load(); },
+      update: function (d) { if (d.theme) S.theme = d.theme; if (d.today) S.today = d.today; var h = readHide(); if (h !== S.hide) { S.hide = h; if (S.raw && !d.refresh) draw(); } if (d.refresh && (d.force || Date.now() - S.loadedAt > 30000)) { S.rawKey = ""; S.cache = {}; } return load(); },
       state: function () { return { date: S.date, tab: S.tab, span: S.span }; }
     };
   };

@@ -109,7 +109,8 @@
     var home = P.home(raw.places);
     var stays = vis.sort(function (x, y) { return x.start - y.start; }).map(function (v) {
       var c = clipTo(v, a, b), nm = P.name(v.lat, v.lng, raw.places, names, o);
-      return { startMs: v.start, endMs: v.end, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(v.start), to: P.hm(v.end), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((v.end - v.start) / 60000),
+      // times and length within this day's window (a stay that began days ago shows from the start of the window)
+      return { startMs: v.start, endMs: v.end, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(c.s), to: P.hm(c.e), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((c.e - c.s) / 60000), total_minutes: Math.round((v.end - v.start) / 60000),
         lat: v.lat, lng: v.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, home: /^(home|zuhause)$/i.test(nm.name), work: /^(work|office|büro)$/i.test(nm.name), key: P.key(v.lat, v.lng), source: v.source, km_from_home: home ? Math.round(P.dist(home.lat, home.lng, v.lat, v.lng) / 100) / 10 : null };
     });
     var trips = trp.sort(function (x, y) { return x.start - y.start; }).map(function (t) {

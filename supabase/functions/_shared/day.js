@@ -163,6 +163,12 @@
     var spentL = tx.filter(function (t) { return t.amount != null && t.amount < 0; }), inL = tx.filter(function (t) { return t.amount != null && t.amount > 0; });
     var money = tx.length ? { spent: spentL.length ? Math.round(-spentL.reduce(function (s, t) { return s + t.amount; }, 0) * 100) / 100 : 0, received: inL.length ? Math.round(inL.reduce(function (s, t) { return s + t.amount; }, 0) * 100) / 100 : 0, transactions: tx } : null;
     var contacts = (raw._contacts || (raw._contacts = D.contacts(raw.log))).filter(function (c) { return c.date === date; });
+    // V2.4: a contact that came from moments later archived as wrong (wrong day, doubled) is not "in touch" that day,
+    // unless a contact moment for that person and day is still there
+    var archC = {}, liveC = {};
+    (raw.archivedContacts || []).forEach(function (a) { archC[a.person_id + "|" + day10(a.date)] = 1; });
+    on(raw.moments).forEach(function (m) { if (!m.archived_at && m.is_contact && m.person_id) liveC[m.person_id + "|" + date] = 1; });
+    contacts = contacts.filter(function (c) { var k = c.id + "|" + date; return !(archC[k] && !liveC[k]); });
 
     // conversations with Claude: summaries saved for this date (their own table, never Notes), oldest first
     var sums = on(raw.summaries).filter(function (c) { return !c.archived_at; }).sort(function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")); });

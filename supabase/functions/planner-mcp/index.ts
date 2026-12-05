@@ -3373,7 +3373,7 @@ async function dayRaw(from: string, to: string) {
   // deno-lint-ignore no-explicit-any
   const rows = async (q: any) => { try { const r = await q; return r.error ? [] : (r.data || []); } catch { return []; } };
   const span = (t: string) => owned(t).gte("date", from).lte("date", to);
-  const [L, health, workouts, activities, checkins, entries, vars, tx, log, notes, summaries, moods, moments, people, experiences, suggestions, meals, status, bodyNotes] = await Promise.all([
+  const [L, health, workouts, activities, checkins, entries, vars, tx, log, notes, summaries, moods, moments, people, experiences, suggestions, meals, status, bodyNotes, archivedContacts] = await Promise.all([
     ccLoad(), rows(span("health_daily").is("archived_at", null)), rows(span("workouts").is("archived_at", null)), rows(span("activities").is("archived_at", null)),
     rows(span("health_checkins").is("archived_at", null)), rows(span("tracker_entries")), rows(owned("tracker_variables")), rows(span("fin_transactions").is("archived_at", null).select("date,amount,counterparty,purpose,category,kind,internal")),
     rows(db.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("user_id", OWNER).in("table_name", ["actions", "people", "projects"]).in("op", ["update", "insert"]).order("created_at", { ascending: false }).limit(6000)),
@@ -3388,6 +3388,7 @@ async function dayRaw(from: string, to: string) {
     rows(span("meals").is("archived_at", null)),
     rows(owned("health_status").is("archived_at", null).lte("start_date", to).select("status,start_date,end_date,archived_at")),
     rows(owned("body_notes").is("archived_at", null).gte("created_at", from + "T00:00:00Z").lte("created_at", addDays(to, 1) + "T06:00:00Z").select("created_at,archived_at")),
+    rows(span("person_moments").not("archived_at", "is", null).eq("is_contact", true).select("person_id,date")),   // V2.4: contacts from archived moments
   ]);
   // deno-lint-ignore no-explicit-any
   const ids = workouts.map((w: any) => w.id);
@@ -3396,7 +3397,7 @@ async function dayRaw(from: string, to: string) {
   // deno-lint-ignore no-explicit-any
   const pil: Record<string, string | null> = {}; for (const x of [...L.actions, ...L.events] as any[]) pil[x.id] = x.pillar || null;
   return {
-    health, workouts, sets, activities, checkins, transactions: PPDay.ledgerTx(tx), log, summaries, moods, moments, people, experiences, suggestions, meals, status, bodyNotes,
+    health, workouts, sets, activities, checkins, transactions: PPDay.ledgerTx(tx), log, summaries, moods, moments, people, experiences, suggestions, meals, status, bodyNotes, archivedContacts,
     // deno-lint-ignore no-explicit-any
     tracker: entries.map((e: any) => ({ date: e.date, value: e.value, name: names[e.variable_id] || "Item" })),
     // deno-lint-ignore no-explicit-any
