@@ -83,7 +83,7 @@
     }
     function moodText(m) {
       if (!m) return "no mood";
-      return [m.amplitude != null ? SP.AMP_LONG[String(m.amplitude)] : null, m.emotion, m.emotion2 ? "and " + m.emotion2 : null].filter(Boolean).join(", ") + (m.checkin != null ? " (check-in " + m.checkin + "/5)" : "") + (m.guessed ? ", guessed" : "");
+      return [m.amplitude != null ? SP.AMP_LONG[String(m.amplitude)] : null, m.emotion, m.emotion2 ? "and " + m.emotion2 : null].filter(Boolean).join(", ") + (m.checkin != null ? " (check-in " + m.checkin + "/5)" : "") + (m.guessed ? ", guessed" + (m.basisText ? " " + m.basisText : "") : "");
     }
     function ctxLine() {
       var hs = (S.raw.health || []).filter(function (h) { return h.date > SP.add(today, -7) && h.date <= today; });

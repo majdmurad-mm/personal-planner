@@ -4,13 +4,10 @@
    MOOD (one day): two dimensions.
      amplitude  -2 low · -1 somewhat low · 0 neutral · +1 good · +2 very good  (shown as low / neutral / good)
      emotion    one main, one optional second: happy, calm, sad, angry, anxious, tired, overwhelmed
-   Each is resolved on its own, from the first source that has it:
-     1. a day the owner set or corrected (day_moods)                       confirmed
-     2. the owner's check-in (health_checkins: mood 1–5 → −2..+2, emotion)  confirmed
-     3. a guess from that day's personal summary cards (weight 2) and journal entries (weight 1):
-        amplitude = weighted mean of the cards' tone and the notes' mood tags, rounded; emotion = the most weighted one.
-        Guesses are marked "guessed" and shown with a dashed outline until corrected.
-   No source → no mood. Nothing is ever guessed from nothing. Sleep and stress are context only, never part of mood.
+   Since V2.2 the day mood is PPMood.day (_shared/mood.js), the same function the Day page, the Year grid and the
+   connector use: the owner's own word (day_moods, then the check-in) always wins; without it, personal cards read from
+   conversation lead, then note sentiment, then sleep and stress. Anything not from the owner is "guessed" and shown
+   with a dashed outline until corrected. No source → no mood.
 
    LIFE FORCE (0–100): a battery filled by experiences that happened, each a boost that halves every half_life days
    (21 by default), summed and capped at 100. Planned experiences count only once they happen.
@@ -42,48 +39,32 @@
 
   /* index raw rows by day: { moods, checkins, summaries, journal } → { day: { mood, checkin, cards: [personal], notes: [] } } */
   S.index = function (raw) {
-    var by = {}, at = function (d) { return by[d] || (by[d] = { mood: null, checkin: null, cards: [], practical: [], notes: [] }); };
+    var by = {}, at = function (d) { return by[d] || (by[d] = { mood: null, checkin: null, checkins: [], cards: [], practical: [], notes: [], health: null }); };
     (raw.moods || []).forEach(function (m) { if (!m.archived_at && m.date) at(day(m.date)).mood = m; });
-    (raw.checkins || []).forEach(function (c) { if (c.archived_at || !c.date) return; var o = at(day(c.date)); if (!o.checkin || (c.source === "me" && o.checkin.source !== "me")) o.checkin = c; });
+    (raw.checkins || []).forEach(function (c) { if (c.archived_at || !c.date) return; var o = at(day(c.date)); o.checkins.push(c); if (c.source === "claude") return; if (!o.checkin || (c.source === "me" && o.checkin.source !== "me")) o.checkin = c; });
     (raw.summaries || []).forEach(function (s) { if (s.archived_at || !s.date) return; (s.cards || []).forEach(function (c) { (c.kind === "personal" ? at(day(s.date)).cards : at(day(s.date)).practical).push(c); }); });
     (raw.journal || []).forEach(function (j) { if (!j.archived_at && j.date && (j.note_type || j.noteType || "reflection") === "reflection") at(day(j.date)).notes.push(j); });
+    (raw.health || []).forEach(function (h) { if (!h.archived_at && h.date && (h.sleep_score != null || h.stress_avg != null)) at(day(h.date)).health = h; });
     return by;
   };
 
-  /* one day's mood from its indexed sources, or null */
+  /* one day's mood from its indexed sources, or null: PPMood.day, reshaped for Spirit */
   S.mood = function (o) {
     if (!o) return null;
-    var out = { amplitude: null, emotion: null, emotion2: null, ampStatus: null, emoStatus: null, source: null, checkin: null };
-    var m = o.mood, c = o.checkin;
-    if (c && c.mood != null) out.checkin = +c.mood;
-    // 1. the owner's own setting
-    if (m && m.amplitude != null) { out.amplitude = +m.amplitude; out.ampStatus = m.status || "confirmed"; out.source = "you"; }
-    if (m && isEmo(m.emotion)) { out.emotion = m.emotion; out.emotion2 = isEmo(m.emotion2) ? m.emotion2 : null; out.emoStatus = m.status || "confirmed"; out.source = out.source || "you"; }
-    // 2. the check-in
-    if (out.amplitude == null && c && c.mood != null) { out.amplitude = S.fromCheckin(c.mood); out.ampStatus = "confirmed"; out.source = out.source || "check-in"; }
-    if (!out.emotion && c && isEmo(c.emotion)) { out.emotion = c.emotion; out.emotion2 = isEmo(c.emotion2) ? c.emotion2 : null; out.emoStatus = "confirmed"; out.source = out.source || "check-in"; }
-    // 3. a guess from personal cards (×2) and journal mood tags (×1)
-    if (out.amplitude == null || !out.emotion) {
-      var wa = 0, sa = 0, em = {};
-      (o.cards || []).forEach(function (k) {
-        if (k.tone != null && !isNaN(+k.tone)) { sa += 2 * clamp(+k.tone, -2, 2); wa += 2; }
-        if (isEmo(k.emotion)) em[k.emotion] = (em[k.emotion] || 0) + 2;
-        if (isEmo(k.emotion2)) em[k.emotion2] = (em[k.emotion2] || 0) + 1;
-      });
-      (o.notes || []).forEach(function (j) {
-        var tags = j.sentiment || [], any = false, lean = 0;
-        tags.forEach(function (t) { var x = S.TAG[t]; if (!x) return; any = true; lean += x[1]; if (x[0]) em[x[0]] = (em[x[0]] || 0) + 1; });
-        if (any) { sa += clamp(lean, -2, 2); wa += 1; }
-      });
-      if (out.amplitude == null && wa) { out.amplitude = clamp(Math.round(sa / wa), -2, 2); out.ampStatus = "guessed"; out.source = out.source || "summary and notes"; }
-      if (!out.emotion) {
-        var ks = Object.keys(em).sort(function (a, b) { return em[b] - em[a] || S.EMOTIONS.indexOf(a) - S.EMOTIONS.indexOf(b); });
-        if (ks.length) { out.emotion = ks[0]; out.emotion2 = ks[1] && em[ks[1]] >= em[ks[0]] / 2 ? ks[1] : null; out.emoStatus = "guessed"; out.source = out.source || "summary and notes"; }
-      }
-    }
-    if (out.amplitude == null && !out.emotion) return null;
+    var M = g.PPMood; if (!M) throw new Error("PPMood (_shared/mood.js) must load before spirit.js");
+    var m = M.day({ own: o.mood, checkins: o.checkins || (o.checkin ? [o.checkin] : []), cards: o.cards, sentiments: [].concat.apply([], (o.notes || []).map(function (j) { return j.sentiment || []; })),
+      sleepScore: o.health ? o.health.sleep_score : null, stressAvg: o.health ? o.health.stress_avg : null });
+    if (!m) return null;
+    var set = !!(o.mood && o.mood.amplitude != null), emoYou = !!(m.emotions[0] && m.emotions[0].by === "you");
+    var out = { amplitude: m.amplitude, emotion: m.emotion, emotion2: m.emotion2,
+      ampStatus: m.amplitude == null ? null : m.fromYou ? (set ? o.mood.status || "confirmed" : "confirmed") : "guessed",
+      emoStatus: m.emotion ? (emoYou ? (o.mood && o.mood.emotion === m.emotion ? o.mood.status || "confirmed" : "confirmed") : "guessed") : null,
+      source: m.fromYou ? (set ? "you" : "check-in") : m.bodyOnly ? "sleep and stress" : "summary and notes",
+      checkin: o.checkin && o.checkin.mood != null ? +o.checkin.mood : null,
+      score: m.score, label: m.label, basisText: m.basisText, bodyOnly: m.bodyOnly, emotions: m.emotions, inputs: m.inputs };
+    if (o.mood && (o.mood.amplitude != null || o.mood.emotion)) out.source = "you";
     out.guessed = out.ampStatus === "guessed" || out.emoStatus === "guessed";
-    out.word = S.word(out.amplitude);
+    out.word = m.word;
     return out;
   };
   S.moods = function (raw) { var by = S.index(raw), out = {}; Object.keys(by).forEach(function (d) { var m = S.mood(by[d]); if (m) out[d] = m; }); return out; };

@@ -2327,3 +2327,103 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   takes the new version, and an open page gets the "Updated, reload" toast.
 - **Merge:** `v2.1` fast-forwarded into `master` and tagged `v2.1-live`. `v2.1` is kept.
 - **Rollback:** see the V2.1 section of `ROLLBACK.md`, written and not run.
+
+# Decisions: Planner V2.2, the Day page built from pillar cards (5 Dec 2026)
+
+## Step 1: setup and backup
+
+- **Branch and tag:** branch `v2.2` from the live `master` (`62d7ea0`), with the live state tagged `live-before-v2.2`.
+- **Backup first:** a full row export through the signed-in app, `backups/production-backup-2026-12-05.json` (local,
+  gitignored): 94 tables, about 10,000 rows.
+  - It holds the same tables as the 4 Dec export, minus the derived search chunks, which can be rebuilt.
+  - Two server-only logs can't be read by the signed-in user, so they aren't in it.
+- **No schema change, so no migration.** The cards were already saved in `day_summaries.cards`; the Day page simply
+  never asked for that column. No saved content was changed.
+  - **Considered:** a backup schema in the database as in earlier rounds. Without a database change there is nothing
+    for it to protect, and the full export covers the data.
+- **What was in the data:** 16 summaries, from 15 Nov to 4 Dec.
+  - Every card's pillar is already a current name (spirit, admin, work, money, people), so there are no old names in
+    the data.
+  - The code still maps old names (planner and Maintenance → admin, Growth → spirit) for anything saved later.
+
+## Step 2: one day mood, the same everywhere
+
+- **One function:** `PPMood.day` in `supabase/functions/_shared/mood.js`. The Day page, Spirit (its two-week graph,
+  its week stat and Home's Spirit tile), the Year grid's Mood view and the connector all call it.
+- **Inputs, in order:**
+  1. **Your own word.** A mood you set or corrected on Spirit (`day_moods`), else your check-in (mood 1–5, else
+     energy 1–5). When it exists it always wins, and the score is that value alone.
+  2. **Read from conversation:** personal cards' tone (−2…+2 → 50 + 25 × tone) and Claude's own check-ins.
+  3. **Note sentiment:** the feeling tags on your notes (joyful 95 … angry 10, the existing table).
+  4. **Sleep and stress:** the sleep score and 100 − stress.
+- **How they combine:** without your word, the score is a weighted mean of what exists: conversation × 3, notes × 2,
+  sleep and stress × 1.
+  - So a conversation reading leads, notes follow, and sleep and stress steady it, or carry it alone.
+- **The label:** 80+ Great, 65+ Good, 50+ Okay, 35+ Mixed, under 35 Low (unchanged).
+- **How it was worked out** is always shown: "from your check-in", "set by you", "from conversation + sleep and
+  stress", "from conversation + your notes + sleep and stress", or "sleep and stress only".
+- **Emotions:** your own first ("your check-in", solid outline), then those read from conversation (dashed, marked
+  "read from conversation"), then those from your notes.
+- **Spirit's −2…+2 scale:** your own value when you set one, else round((score − 50) ÷ 25).
+- **Changes to how it worked before:**
+  - Spirit used to leave sleep and stress out. The brief asks for one mood everywhere, so a day with only sleep and
+    stress now has a guessed mood on Spirit too (dashed, "sleep and stress only").
+  - The Day page used to average your check-in with everything else. Now your check-in decides on its own.
+  - Claude's check-ins (`log_checkin` from conversation) count as a conversation reading, not as yours.
+- **The Year grid's Spirit layer** shows the same score, but only on days when it rests on feelings (your word,
+  conversation or notes). Days with sleep and stress alone stay blank there, as Spirit is about how you felt.
+- **Considered:**
+  - Putting the function inside `spirit.js` or `day.js`. A small file of its own is easier to find and has no other
+    job; every page that needs it loads it first (`ppMoodReady()` in `index.html`).
+  - Fixed precedence (take the highest tier and ignore the rest). It throws away sleep and stress even when they say
+    something, and the brief's own example, "from conversation + sleep and stress", combines them.
+
+## Step 3: the day by pillar (shared builder and connector)
+
+- **Builder:** `PPDay.build` (`_shared/day.js`) now also returns:
+  - `overview`: every bullet of every summary that day (oldest first, so the newest is last), the topics, and any
+    card that can't be filed under a pillar;
+  - `pillars`: Health, Money, Work, People, Spirit, Admin, each only when it has something;
+  - `empty`: the pillars with nothing that day;
+  - `mood`: the full PPMood result.
+  - The older flat sections are kept for Trends and older callers.
+- **Which pillar a card goes to:**
+  - its own pillar, with old names mapped;
+  - without one, a personal card goes to Spirit, and a practical card to the pillar of the day's topics;
+  - a practical card with neither, or one saved under Time, stays in the overview under "Not filed under a pillar".
+    Time has no card, because the day itself is the time view.
+  - A card sits in its main pillar only. Its second pillars don't repeat it, so nothing shows twice.
+  - A personal card filed under People shows in People. Its tone and emotion still count in the day mood.
+- **Tasks and events:** each goes to its own pillar (its link, else its old area). Anything without one goes to Admin,
+  because running life is Admin's job.
+- **People on cards:** a name is matched the way the connector matches it (full name or alias, else a unique first
+  name). An unclear name stays a plain chip, never guessed.
+- **Privacy:**
+  - A person's moments show as one line, cut at 90 characters.
+  - Health shows only a short line when a sick or injured period, or a new body note, falls on the day, with
+    "details stay on Health".
+  - The journal is never shown: Spirit only says how many notes were written that day, with a link to My words.
+    - The old Day page showed each note's first lines. This brief says the journal is never shown here, so that
+      text was removed. The link keeps the notes one click away.
+  - The connector never returns note text either: `get_day` says `notes_written`.
+- **The key number on each header:**
+  - Health: the sleep score (else steps, else the number of workouts);
+  - Money: what was spent;
+  - Work: work tasks done (else the number of project updates);
+  - People: how many people;
+  - Spirit: the mood;
+  - Admin: done / planned.
+- **Project updates** come from the change log (started, finished, a new status, or updated), one line per project.
+  The Day page now also reads project changes in the log.
+- **Connector:**
+  - `get_day` returns the summary, the mood with its inputs and emotions, `from_our_conversations` (bullets and
+    topics), then per pillar the full card text (title, text, kind, tone, emotions, people) and that pillar's data.
+    Pillars with nothing are listed in `nothing_logged`.
+  - The old flat sections are no longer in `get_day`. The same facts now sit under their pillar, so nothing is
+    repeated.
+  - `get_days` (full) uses the same form. The voice `day` line says how the mood was worked out, and which pillars
+    were talked about.
+  - `save_day_summary` is unchanged, apart from its description: each card belongs to a pillar.
+  - No new write tools. Version 2.8.0.
+  - **Considered:** keeping the old flat keys next to the new ones. It would double the answer and give two places for
+    the same fact.

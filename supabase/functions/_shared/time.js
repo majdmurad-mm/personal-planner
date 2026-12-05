@@ -416,9 +416,10 @@
      Every pillar has one score per day, 0–1 (how strong the day was), or bad (red), or null (no data: hatched, never
      "bad"). The formulas are all here, so they can be tuned in one place; DECISIONS.md explains them.
      raw keys used: health (health_daily rows), status (health_status periods), tx (fin_transactions), contacts
-     ([{ date }]), checkins (health_checkins), notes ([{ date, sentiment: [] }]), plus what T.entries reads. */
+     ([{ date }]), checkins (health_checkins), notes ([{ date, sentiment: [] }]), summaries (day_summaries with cards),
+     moods (day_moods), plus what T.entries reads. Mood and Spirit come from PPMood.day (_shared/mood.js), the same day
+     mood as the Day page and Spirit (V2.2). */
   var VAL = { joyful: 95, grateful: 90, motivated: 85, proud: 85, hopeful: 80, calm: 75, reflective: 60, neutral: 50, tired: 35, anxious: 25, stressed: 22, frustrated: 20, sad: 15, angry: 10 };
-  var five = function (n) { return (Math.max(1, Math.min(5, n)) - 1) / 4 * 100; };
   var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; };
   var cap1 = function (v) { return Math.max(0, Math.min(1, v)); };
   T.SCORE = {
@@ -444,9 +445,9 @@
     planner: function (x) { if (x.noData) return null; return { v: cap1(x.min / 90), why: x.min ? T.hours(x.min) + " h of admin" : "quiet" }; },
     // Skills: learning hours; 2 hours is a strong day.
     skills: function (x) { if (x.noData) return null; return { v: cap1(x.min / 120), why: x.min ? T.hours(x.min) + " h learning" : "quiet" }; },
-    // Spirit: mood from check-ins and notes (never typed in); under 35 of 100 is a low mood (red).
+    // Spirit: the day mood when it rests on feelings (your word, conversation or notes), not on sleep and stress alone; under 35 is red.
     spirit: function (x) { if (x.feel == null) return null; return x.feel < 35 ? { v: 0, bad: true, why: "low mood (" + Math.round(x.feel) + "/100)" } : { v: cap1(x.feel / 100), why: "mood " + Math.round(x.feel) + "/100" }; },
-    // Mood view: check-ins and notes, plus sleep and stress (the Day page's mood).
+    // Mood view: the day mood (PPMood.day), the same as on the Day page and in Spirit.
     mood: function (x) { if (x.mood == null) return null; return x.mood < 35 ? { v: 0, bad: true, why: "mood " + Math.round(x.mood) + "/100" } : { v: cap1(x.mood / 100), why: "mood " + Math.round(x.mood) + "/100" }; },
     // Energy view: sleep score and Body Battery high, averaged; under 35 is red.
     energy: function (x) { var a = avg([x.sleep, x.battery].filter(function (v) { return v != null; })); if (a == null) return null; return a < 35 ? { v: 0, bad: true, why: "energy " + Math.round(a) + "/100" } : { v: cap1(a / 100), why: (x.sleep != null ? "sleep score " + x.sleep : "") + (x.sleep != null && x.battery != null ? ", " : "") + (x.battery != null ? "Body Battery high " + x.battery : "") }; }
@@ -469,16 +470,16 @@
       if (e.kind === "task" && p === "work") done[e.date] = (done[e.date] || 0) + 1;
     });
     var ck = {}; (raw.checkins || []).forEach(function (c) { (ck[day10(c.date)] = ck[day10(c.date)] || []).push(c); });
-    var nt = {}; (raw.notes || []).forEach(function (n) { (n.sentiment || []).forEach(function (t) { if (VAL[t] != null) (nt[day10(n.date)] = nt[day10(n.date)] || []).push(VAL[t]); }); });
+    var nt = {}; (raw.notes || []).forEach(function (n) { (n.sentiment || []).forEach(function (t) { if (VAL[t] != null) (nt[day10(n.date)] = nt[day10(n.date)] || []).push(t); }); });
+    var cards = {}; (raw.summaries || []).forEach(function (s) { if (s.archived_at) return; (s.cards || []).forEach(function (c) { if (c && c.kind === "personal") (cards[day10(s.date)] = cards[day10(s.date)] || []).push(c); }); });
+    var own = {}; (raw.moods || []).forEach(function (m) { if (!m.archived_at && m.date) own[day10(m.date)] = m; });
+    var MOOD = (typeof globalThis !== "undefined" ? globalThis : this).PPMood;
     var firstC = Object.keys(con).sort()[0] || null, firstHealth = [Object.keys(H).sort()[0], first.health].filter(Boolean).sort()[0] || null;
     since = { health: firstHealth, money: firstTx, people: [firstC, first.people].filter(Boolean).sort()[0] || null, work: first.work || null, admin: [first.admin, first.planner, first.time].filter(Boolean).sort()[0] || null, spirit: null };
     for (var d = from, n = 0; d <= to && n < 800; d = T.add(d, 1), n++) {
       var b = bd[d] || { pil: {}, total: 0, assumedDate: 0 }, h = H[d] || {}, pil = b.pil || {}, sleep = h.sleep_score != null ? +h.sleep_score : null;
-      var feelParts = [], cks = ck[d] || [];
-      if (nt[d]) feelParts.push(avg(nt[d]));
-      var cm = cks.map(function (c) { return c.mood != null ? five(+c.mood) : c.energy != null ? five(+c.energy) : null; }).filter(function (v) { return v != null; }); if (cm.length) feelParts.push(avg(cm));
-      var feel = feelParts.length ? avg(feelParts) : null, moodParts = feelParts.slice();
-      if (sleep != null) moodParts.push(sleep); if (h.stress_avg != null) moodParts.push(100 - +h.stress_avg);
+      var dm = MOOD ? MOOD.day({ own: own[d], checkins: ck[d] || [], cards: cards[d] || [], sentiments: nt[d] || [], sleepScore: sleep, stressAvg: h.stress_avg }) : null;
+      var moodV = dm && dm.score != null ? dm.score : null, feel = dm && !dm.bodyOnly ? moodV : null;
       var future = d > today, X = function (k) { return !since[k] || d < since[k]; };
       var trainMin = es.filter(function (e) { return e.date === d && e.kind === "workout"; }).reduce(function (a, e) { return a + e.min; }, 0);
       out[d] = { hours: pil, total: b.total || 0, assumed: b.assumedDate || 0, future: future, scores: future ? {} : {
@@ -488,7 +489,7 @@
         work: T.SCORE.work({ noData: X("work"), min: pil.work || 0, done: done[d] || 0 }),
         admin: T.SCORE.planner({ noData: X("admin"), min: (pil.admin || 0) + (pil.planner || 0) + (pil.time || 0) }),
         spirit: T.SCORE.spirit({ feel: feel }),
-        mood: T.SCORE.mood({ mood: moodParts.length ? avg(moodParts) : null }),
+        mood: T.SCORE.mood({ mood: moodV }),
         energy: T.SCORE.energy({ sleep: sleep, battery: h.body_battery_high != null ? +h.body_battery_high : null })
       } };
     }
