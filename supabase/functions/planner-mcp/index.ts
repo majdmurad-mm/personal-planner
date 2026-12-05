@@ -298,7 +298,7 @@ const FOLD = new Set([
   "archive_action", "archive_goal", "archive_project", "archive_item", "archive_record", "restore_item", "restore_record",
   "complete_action", "complete_item", "uncomplete_item",
   "save_note", "save_idea", "save_link", "save_quote", "save_author", "add_note",
-  "list_actions", "list_events", "list_goals", "list_items", "list_notes", "list_people", "list_projects", "list_decisions", "list_proposals", "list_agent_reports", "list_pois", "list_located_items", "list_recent_knowledge", "get_tracker",
+  "list_actions", "list_events", "list_goals", "list_items", "list_notes", "list_people", "list_projects", "list_decisions", "list_proposals", "list_agent_reports", "list_pois", "list_places", "list_located_items", "list_recent_knowledge", "get_tracker",
   "link_item", "link_people", "set_link_kind", "link_scenarios", "link_knowledge", "add_dependency", "remove_dependency",
   "set_recurrence", "end_recurrence", "skip_occurrence", "edit_occurrence",
   "reschedule", "snooze", "make_someday",
@@ -871,6 +871,35 @@ tool("list_pois", {
   },
 });
 
+const PLACE_CATS = ["cafe", "restaurant", "bar", "club", "cinema", "park", "shop", "viewpoint", "other"] as const;
+/* V2.4: places as a list: saved places, places I like / want to go to, and the places I've been (from the visits). */
+tool("list_places", {
+  description: "Places: the owner's saved places, the places they like or want to try, and the places they've been (from the location history: stopped at more than once, with visits, first and last visit and total time). Filters: liked, status (liked, want_to_go), category, near (a place or area name, e.g. 'Neukölln'), been (true: only places from the visits). Use it for 'which cafés do I like in Neukölln?'.",
+  inputSchema: z.object({
+    liked: z.boolean().optional(), status: z.enum(["liked", "want_to_go"]).optional(), category: z.enum(PLACE_CATS).optional(),
+    near: z.string().max(120).optional(), been: z.boolean().optional(), limit: z.number().int().min(1).max(200).optional(),
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    // deno-lint-ignore no-explicit-any
+    let pois = (((await owned("points_of_interest").is("archived_at", null)).data) || []) as any[];
+    let center: { lat: number; lng: number } | null = null;
+    if (a.near) { const g = await geocode(a.near + (/,/.test(a.near) ? "" : ", Berlin"), 1); if (g.hits && g.hits[0]) center = { lat: g.hits[0].lat, lng: g.hits[0].lng }; else return fail('could not find "' + a.near + '"'); }
+    const nearOk = (lat: number, lng: number) => !center || PPPlaces.dist(center.lat, center.lng, lat, lng) <= 2500;
+    const out: any[] = [];
+    if (!a.been) {
+      pois.filter((p) => (a.liked === undefined || !!p.liked === a.liked) && (!a.status || p.status === a.status) && (!a.category || p.category === a.category) && nearOk(p.lat, p.lng))
+        .forEach((p) => out.push({ id: p.id, name: p.name, kind: p.status === "want_to_go" ? "want to go" : p.liked ? "liked" : "saved", category: p.category || null, rating: p.rating || null, note: p.notes || null }));
+    }
+    if (a.been || (a.liked === undefined && !a.status && !a.category)) {
+      // deno-lint-ignore no-explicit-any
+      const vis: any[] = []; let from = 0; for (;;) { const r = await owned("location_visits").is("archived_at", null).select("start_time,end_time,lat,lng").range(from, from + 999); if (r.error || !r.data) break; vis.push(...r.data); if (r.data.length < 1000) break; from += 1000; }
+      const nm = PPPlaces.namesMap(((await owned("location_names")).data) || []);
+      PPPlaces.known(vis, pois, nm).filter((k: any) => nearOk(k.lat, k.lng)).forEach((k: any) => out.push({ name: k.name, kind: "been", visits: k.visits, first: k.first, last: k.last, hours: k.hours, liked: k.liked || undefined }));
+    }
+    return ok({ count: out.length, places: out.slice(0, a.limit || 60) });
+  },
+});
 tool("list_located_items", {
   description:
     "Everything in the planner that carries a location, in one place: saved places, the actions/events that have an address, and the people with a home location. Use this to answer 'what do I have near X' or 'where is everything'.",
@@ -933,7 +962,7 @@ tool("get_location_history", {
       }
       const [pl, nm] = await Promise.all([owned("points_of_interest").is("archived_at", null), owned("location_names")]);
       // deno-lint-ignore no-explicit-any
-      return ok({ from, to, kind: "visits", count: rows.length, visits: rows.map((v: any) => { const n = PPPlaces.name(v.lat, v.lng, pl.data || [], PPPlaces.namesMap(nm.data || [])); return { date: PPPlaces.date(v.start_time), from: PPPlaces.hm(v.start_time), to: PPPlaces.hm(v.end_time), until_date: PPPlaces.date(v.end_time), minutes: Math.round((Date.parse(v.end_time) - Date.parse(v.start_time)) / 60000), place: n.name, lat: +(+v.lat).toFixed(3), lng: +(+v.lng).toFixed(3) }; }) });
+      return ok({ from, to, kind: "visits", count: rows.length, visits: rows.map((v: any) => { const n = PPPlaces.name(v.lat, v.lng, pl.data || [], PPPlaces.namesMap(nm.data || [])); return { date: PPPlaces.date(v.start_time), from: PPPlaces.hm(v.start_time), to: PPPlaces.hm(v.end_time), until_date: PPPlaces.date(v.end_time), minutes: Math.round((Date.parse(v.end_time) - Date.parse(v.start_time)) / 60000), place: n.name, liked_place: n.liked || undefined, lat: +(+v.lat).toFixed(3), lng: +(+v.lng).toFixed(3) }; }) });
     }
     const got = await pingsBetween(new Date(PPPlaces.dayStart(from)).toISOString(), new Date(PPPlaces.dayStart(addDays(to, 1))).toISOString());
     if (got.error) return fail(got.error + " (has migration_location.sql been run?)");
@@ -1010,7 +1039,7 @@ tool("get_day_places", {
     if (r.error) return fail(r.error);
     const x = r.day!;
     // deno-lint-ignore no-explicit-any
-    const stays = x.stays.map((s: any) => ({ from: s.from, to: s.to, minutes: s.minutes, place: s.name, named_by: s.kind === "place" ? "saved place" : s.kind === "area" ? "map area" : "unknown", km_from_home: s.km_from_home, source: s.source }));
+    const stays = x.stays.map((s: any) => ({ from: s.from, to: s.to, minutes: s.minutes, place: s.name, named_by: s.kind === "place" ? "saved place" : s.kind === "area" ? "map area" : "unknown", km_from_home: s.km_from_home, source: s.source, liked_place: s.liked || undefined }));
     // deno-lint-ignore no-explicit-any
     const trips = x.trips.map((t: any) => ({ from: t.from, to: t.to, minutes: t.minutes, mode: t.modeLabel, km: t.distance_m == null ? null : Math.round(t.distance_m / 100) / 10 }));
     return ok({ date: d, source: x.source === "import" ? "Google Timeline import" : x.source === "live" ? "phone (live points)" : null, stays, trips, note: stays.length || trips.length ? undefined : "No location data for this day." });
@@ -3032,26 +3061,59 @@ async function resolvePersonName(ref: string): Promise<{ person?: any; candidate
 const MOMENT_TONE = ["positive", "neutral", "strained", "conflict"] as const;
 /* one moment per mention; a real contact also moves last contact (so the old contact history keeps working) */
 // deno-lint-ignore no-explicit-any
+/* V2.4: planner changes (renamed, pinned to a band, a score override, merged, an alias) are not moments with a person:
+   they go to the person's change history (kind 'change'), never to the Day page or the moments list. */
+const PLANNER_CHANGE = /\b(renamed|pinned|unpinned|inner circle|band|score (override|set)|overrid|merged|alias(es)?|in the planner)\b/i;
 async function addMoment(m: { person?: string; date?: string; summary: string; tone?: string; contact?: boolean; source: string; sourceId?: string | null }): Promise<any> {
   const date = m.date || berlinToday(), tone = (MOMENT_TONE as readonly string[]).includes(String(m.tone)) ? m.tone : "neutral";
   const who = await resolvePersonName(m.person || "");
+  const kind = PLANNER_CHANGE.test(String(m.summary)) && !m.contact ? "change" : "moment";
+  // the same person, the same day and nearly the same line: merge into the moment already there
+  if (who.person) {
+    // deno-lint-ignore no-explicit-any
+    const same = (((await owned("person_moments").eq("person_id", who.person.id).eq("date", date).is("archived_at", null)).data) || []) as any[];
+    const twin = same.find((x) => (x.kind || "moment") === kind && PPDay.nearSame(x.summary, m.summary));
+    if (twin) {
+      const upd: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (m.contact && !twin.is_contact) upd.is_contact = true;
+      if (String(m.summary).trim().length > String(twin.summary).length) upd.summary = String(m.summary).trim().slice(0, 300);
+      if (m.tone && m.tone !== twin.tone) upd.tone = tone;
+      await db.from("person_moments").update(upd).eq("id", twin.id).eq("user_id", OWNER);
+      return { id: twin.id, person: who.person.name, merged: true, tone, contact: !!(m.contact || twin.is_contact), kind };
+    }
+  }
   // deno-lint-ignore no-explicit-any
-  const row: any = { user_id: OWNER, date, summary: String(m.summary).trim().slice(0, 300), tone, is_contact: !!m.contact, source: m.source, source_id: m.sourceId || null };
+  const row: any = { user_id: OWNER, date, summary: String(m.summary).trim().slice(0, 300), tone, is_contact: !!m.contact, source: m.source, source_id: m.sourceId || null, kind };
   if (who.person) { row.person_id = who.person.id; row.status = "matched"; }
   else { row.person_id = null; row.status = "unmatched"; row.name_said = String(m.person || "").slice(0, 120); row.candidates = (who.candidates || []).map((p) => p.id).slice(0, 8); }
   const ins = await db.from("person_moments").insert(row).select().single();
   if (ins.error) return { error: ins.error.message };
   if (who.person && m.contact && (!who.person.last_contact_at || String(who.person.last_contact_at) <= date)) await db.from("people").update({ last_contact_at: date, last_contact_kind: "other" }).eq("id", who.person.id).eq("user_id", OWNER);
-  return { id: ins.data.id, person: who.person ? who.person.name : null, unmatched: !who.person, candidates: (who.candidates || []).length, tone, contact: !!m.contact };
+  return { id: ins.data.id, person: who.person ? who.person.name : null, unmatched: !who.person, candidates: (who.candidates || []).length, tone, contact: !!m.contact, kind: kind === "change" ? "change history (a planner change, not a moment)" : undefined };
 }
 tool("log_person_moment", {
-  description: "Note a moment with someone: what happened, in one line, and how it felt (tone: positive, neutral, strained or conflict). contact: true when the owner was actually in touch (talked, met, messaged): it also sets their last contact. It shows in the person's history on People, and recent strain or conflict marks the tie line. A name that fits more than one person (or nobody) is kept as unmatched and listed under \"Who's this?\" on People, never guessed. Only note what the owner said. Private like notes.",
+  description: "Note a moment with someone: what happened, in one line, and how it felt (tone: positive, neutral, strained or conflict). The same person, day and nearly the same line is merged, not added twice. Planner changes (renamed, pinned to a band, a score override, merged) are kept as the person's change history, not as moments. With id: edit that moment, or archive: true to archive it. contact: true when the owner was actually in touch (talked, met, messaged): it also sets their last contact. It shows in the person's history on People, and recent strain or conflict marks the tie line. A name that fits more than one person (or nobody) is kept as unmatched and listed under \"Who's this?\" on People, never guessed. Only note what the owner said. Private like notes.",
   inputSchema: z.object({
-    person: PERSON_REF, summary: z.string().min(1).max(300).describe("one line, plainly, in the owner's framing"),
+    person: PERSON_REF.optional().describe("the person's id or name (not needed with id)"), summary: z.string().min(1).max(300).optional().describe("one line, plainly, in the owner's framing"),
     tone: z.enum(MOMENT_TONE).optional().describe("default neutral"), contact: z.boolean().optional(), date: DAY_OPT(),
+    id: z.string().optional().describe("V2.4: edit this existing moment (its id from get_day or the person's history): only the fields you pass change; date moves it to another day"),
+    archive: z.boolean().optional().describe("with id: archive the moment (hidden, restorable)"),
   }),
   // deno-lint-ignore no-explicit-any
-  handler: async (a: any) => { const r = await addMoment({ person: a.person, date: a.date, summary: a.summary, tone: a.tone, contact: a.contact, source: whoAmI() === "voice" ? "voice" : "claude" }); return r.error ? fail(r.error) : ok({ ok: true, ...r, note: r.unmatched ? "Kept as unmatched: the owner picks who it was under \"Who's this?\" on People." : undefined }); },
+  handler: async (a: any) => {
+    if (a.id) {
+      const f = await owned("person_moments").eq("id", a.id).maybeSingle();
+      if (!f.data) return fail("no moment with that id");
+      if (a.archive) { const u = await db.from("person_moments").update({ archived_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", a.id).eq("user_id", OWNER); return u.error ? fail(u.error.message) : ok({ ok: true, id: a.id, result: "archived" }); }
+      const upd: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (a.summary) upd.summary = String(a.summary).trim().slice(0, 300);
+      if (a.tone) upd.tone = a.tone; if (a.contact !== undefined) upd.is_contact = !!a.contact; if (a.date) upd.date = a.date;
+      if (a.person) { const w = await resolvePersonName(a.person); if (!w.person) return fail("that name doesn't match exactly one person"); upd.person_id = w.person.id; upd.status = "matched"; upd.name_said = null; }
+      const u = await db.from("person_moments").update(upd).eq("id", a.id).eq("user_id", OWNER).select().single();
+      return u.error ? fail(u.error.message) : ok({ ok: true, id: a.id, result: "changed", moment: { date: u.data.date, line: u.data.summary, tone: u.data.tone, contact: u.data.is_contact } });
+    }
+    if (!a.person || !a.summary) return fail("a new moment needs person and summary");
+    const r = await addMoment({ person: a.person, date: a.date, summary: a.summary, tone: a.tone, contact: a.contact, source: whoAmI() === "voice" ? "voice" : "claude" }); return r.error ? fail(r.error) : ok({ ok: true, ...r, note: r.unmatched ? "Kept as unmatched: the owner picks who it was under \"Who's this?\" on People." : undefined }); },
 });
 
 tool("set_person_situation", {
@@ -3350,7 +3412,7 @@ async function dayRaw(from: string, to: string) {
 // One summary per day (Spirit migration 20261211010100): a new save MERGES into the day's summary. Bullets are
 // appended (no repeats), topics joined, cards merged by title (same title = the newer card replaces the older one).
 // deno-lint-ignore no-explicit-any
-async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: string[]; source?: string; cards?: any[] }, fallbackSource: string) {
+async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: string[]; source?: string; cards?: any[]; mode?: string }, fallbackSource: string) {
   const bullets = (a.summary || []).map((x) => String(x).replace(/^[\s•*-]+/, "").trim()).filter(Boolean).slice(0, 8);
   const cards = (a.cards || []).map((c) => ({ id: crypto.randomUUID(), title: String(c.title).trim().slice(0, 120), summary: String(c.summary).trim().slice(0, 900), kind: c.kind === "personal" ? "personal" : "practical",
     pillar: c.pillar === "planner" ? "admin" : c.pillar || null, second_pillars: (c.second_pillars || []).map((x: string) => x === "planner" ? "admin" : x).filter((x: string) => x && x !== (c.pillar === "planner" ? "admin" : c.pillar)).slice(0, 3), project_id: c.project_id || (c.project_ids || [])[0] || null, project_ids: (c.project_ids || (c.project_id ? [c.project_id] : [])).slice(0, 6), goal_ids: (c.goal_ids || []).slice(0, 6),
@@ -3361,18 +3423,30 @@ async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: s
   const date = a.date || berlinToday(), topics = (a.topics || []).map((t) => String(t).trim().slice(0, 40)).filter(Boolean), source = a.source === "voice" || a.source === "chat" ? a.source : fallbackSource;
   const cur = await db.from("day_summaries").select("*").eq("user_id", OWNER).eq("date", date).is("archived_at", null).maybeSingle();
   if (cur.error) return { error: cur.error.message + (/day_summaries/.test(cur.error.message) ? " (the owner needs to run _Memory/migration_day_summaries.sql first)" : "") };
+  if (cur.data && a.mode === "replace") {
+    // V2.4: replace the day's bullets and cards; the old ones are archived (restorable), never deleted
+    const old = cur.data, at = new Date().toISOString();
+    const archB = (old.archived_bullets || []).concat((old.summary || []).map((t: string) => ({ id: PPDay.bulletId(old.id, t), text: t, archived_at: at, reason: "replaced" })));
+    const archC = (old.archived_cards || []).concat((old.cards || []).map((c: any) => ({ ...c, id: PPDay.cardId(c), archived_at: at, reason: "replaced" })));
+    const u = await db.from("day_summaries").update({ summary: bullets.map((b) => b.slice(0, 300)), topics: topics.slice(0, 12), cards, ...summaryPillars(cards), archived_bullets: archB, archived_cards: archC, updated_at: at }).eq("id", old.id).eq("user_id", OWNER);
+    if (u.error) return { error: u.error.message };
+    const mo = await cardMoments(cards, date, old.id);
+    return { date, bullets: bullets.length, cards: cards.length, replaced: true, archived: { bullets: (old.summary || []).length, cards: (old.cards || []).length }, source: old.source, ...mo };
+  }
   if (cur.data) {
-    const old = cur.data, sum = (old.summary || []).slice(), seen = sum.map((x: string) => x.toLowerCase());
-    for (const b of bullets) if (seen.indexOf(b.toLowerCase()) < 0) { sum.push(b.slice(0, 300)); seen.push(b.toLowerCase()); }
+    // a bullet that is already there (the same or nearly the same words) is skipped, not doubled
+    const old = cur.data, sum = (old.summary || []).slice(); let skipped = 0;
+    for (const b of bullets) { if (sum.some((x: string) => PPDay.nearSame(x, b))) { skipped++; continue; } sum.push(b.slice(0, 300)); }
     const merged = (old.cards || []).slice();
     for (const c of cards) { const i = merged.findIndex((x: { title: string }) => String(x.title).toLowerCase() === c.title.toLowerCase()); if (i >= 0) merged[i] = { ...c, id: merged[i].id }; else merged.push(c); }
     const top = Array.from(new Set([...(old.topics || []), ...topics])).slice(0, 12);
     const u = await db.from("day_summaries").update({ summary: sum.slice(0, 24), topics: top, cards: merged, ...summaryPillars(merged), updated_at: new Date().toISOString() }).eq("id", old.id).eq("user_id", OWNER);
     if (u.error) return { error: u.error.message };
     const mo = await cardMoments(cards, date, old.id);
-    return { date, bullets: bullets.length, cards: cards.length, merged: true, source: old.source, ...mo };
+    return { date, bullets: bullets.length - skipped, skipped_bullets: skipped || undefined, cards: cards.length, merged: true, source: old.source, ...mo };
   }
-  const row = { user_id: OWNER, date, summary: bullets.map((b) => b.slice(0, 300)), topics: topics.slice(0, 8), source, cards, ...summaryPillars(cards) };
+  const uniq: string[] = []; for (const b of bullets) if (!uniq.some((x) => PPDay.nearSame(x, b))) uniq.push(b);
+  const row = { user_id: OWNER, date, summary: uniq.map((b) => b.slice(0, 300)), topics: topics.slice(0, 8), source, cards, ...summaryPillars(cards) };
   const r = await db.from("day_summaries").insert(row).select("id").single();
   if (r.error) return { error: r.error.message };
   const mo = await cardMoments(cards, date, r.data.id);
@@ -3399,11 +3473,12 @@ async function cardMoments(cards: any[], date: string, summaryId: string) {
 const PILLAR_KEYS_ALL = ["health", "money", "time", "work", "people", "spirit", "admin", "skills"];
 const EMOTION_ANY = z.enum(["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"]);
 tool("save_day_summary", {
-  description: "Save a short summary of this conversation to a day, shown on that Day page (the bullets under 'From our conversations', each card in its pillar's card) and returned by get_day. Give every card a pillar; a card without one goes to Spirit when personal, else to the pillar of the topics. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
+  description: "Save a short summary of this conversation to a day, shown on that Day page (the bullets under 'From our conversations', each card in its pillar's card) and returned by get_day. A bullet that is already there (the same or nearly the same words) is skipped; a card with the same title replaces the old one; mode 'replace' replaces all of the day's bullets and cards (the old ones are archived, restorable). To fix one entry use edit_day_entry. Give every card a pillar; a card without one goes to Spirit when personal, else to the pillar of the topics. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
   inputSchema: z.object({
     date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)"),
     summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional().describe("3 to 8 short bullet points (optional when cards are given)"),
     topics: z.array(z.string().max(40)).max(8).optional(), source: z.enum(["chat", "voice"]).optional().describe("defaults to chat"),
+    mode: z.enum(["merge", "replace"]).optional().describe("merge (default): add to the day, skipping bullets already there. replace: the day's bullets and cards become exactly these; the old ones are archived"),
     cards: z.array(z.object({ title: z.string().min(1).max(120), summary: z.string().min(3).max(900).describe("two to four sentences"), kind: z.enum(["practical", "personal"]).describe("practical: work, projects, prompting, admin (feeds Work and the other pillars). personal: how the owner felt, what was on their mind (feeds Spirit)"),
       pillar: z.enum(["health", "money", "time", "work", "people", "spirit", "admin", "planner", "skills"]).optional().describe("admin (planner is the old name and still works)"), second_pillars: z.array(z.enum(["health", "money", "time", "work", "people", "spirit", "admin", "planner"])).max(3).optional(),
       project_id: z.string().optional(), project_ids: z.array(z.string()).max(6).optional(), goal_ids: z.array(z.string()).max(6).optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
@@ -3414,6 +3489,82 @@ tool("save_day_summary", {
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => { const r = await saveDaySummary(a, "chat"); return r.error ? fail(r.error) : ok({ ok: true, ...r, note: "Saved to the Day page. The owner can archive it there." }); },
+});
+/* V2.4: fix one saved entry. Bullets live as text in day_summaries.summary (id = PPDay.bulletId), cards in .cards
+   (id = PPDay.cardId), moments in person_moments. Archived bullets and cards move to archived_bullets / archived_cards
+   (restorable); nothing is deleted. Moving a bullet or card puts it into the other day's summary (made if needed). */
+// deno-lint-ignore no-explicit-any
+async function findEntry(kind: string, id: string): Promise<any> {
+  // deno-lint-ignore no-explicit-any
+  const sums = (((await owned("day_summaries").is("archived_at", null).order("date", { ascending: false }).limit(400)).data) || []) as any[];
+  for (const s of sums) {
+    if (kind === "bullet") { const i = (s.summary || []).findIndex((t: string) => PPDay.bulletId(s.id, t) === id); if (i >= 0) return { sum: s, i }; const j = (s.archived_bullets || []).findIndex((b: any) => b.id === id); if (j >= 0) return { sum: s, j }; }
+    else { const i = (s.cards || []).findIndex((c: any) => PPDay.cardId(c) === id); if (i >= 0) return { sum: s, i }; const j = (s.archived_cards || []).findIndex((c: any) => PPDay.cardId(c) === id); if (j >= 0) return { sum: s, j }; }
+  }
+  return null;
+}
+// deno-lint-ignore no-explicit-any
+async function summaryFor(date: string, like: any) {
+  const cur = await owned("day_summaries").eq("date", date).is("archived_at", null).maybeSingle();
+  if (cur.data) return cur.data;
+  const ins = await db.from("day_summaries").insert({ user_id: OWNER, date, summary: [], topics: [], cards: [], source: like.source || "chat" }).select().single();
+  return ins.data;
+}
+tool("edit_day_entry", {
+  description: "Fix one thing saved to a day: one summary bullet, one card or one person moment, by its id (get_day returns the ids). action archive (hidden, restorable), restore (undo an archive), edit (bullet: text; card: title, text, pillar, tone, emotion; moment: line, tone, contact), move (to date; a moment keeps its person). Nothing is deleted. Use it when the owner says something was wrong, doubled or on the wrong day.",
+  inputSchema: z.object({
+    kind: z.enum(["bullet", "card", "moment"]), id: z.string().min(2), action: z.enum(["archive", "restore", "edit", "move"]),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").optional().describe("move: the day it belongs to"),
+    text: z.string().min(1).max(900).optional().describe("edit: the new text (bullet text, card text or moment line)"),
+    title: z.string().min(1).max(120).optional().describe("edit a card: new title"),
+    pillar: z.enum(["health", "money", "work", "people", "spirit", "admin"]).optional(), tone: z.union([z.number().int().min(-2).max(2), z.enum(MOMENT_TONE)]).optional(),
+    emotion: EMOTION_ANY.optional(), contact: z.boolean().optional(),
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const at = new Date().toISOString();
+    if (a.kind === "moment") {
+      const f = await owned("person_moments").eq("id", a.id).maybeSingle(); if (!f.data) return fail("no moment with that id");
+      const upd: Record<string, unknown> = { updated_at: at };
+      if (a.action === "archive") upd.archived_at = at; else if (a.action === "restore") upd.archived_at = null;
+      else if (a.action === "move") { if (!a.date) return fail("move needs date"); upd.date = a.date; }
+      else { if (a.text) upd.summary = a.text.slice(0, 300); if (typeof a.tone === "string") upd.tone = a.tone; if (a.contact !== undefined) upd.is_contact = !!a.contact; }
+      const u = await db.from("person_moments").update(upd).eq("id", a.id).eq("user_id", OWNER); if (u.error) return fail(u.error.message);
+      return ok({ ok: true, kind: "moment", id: a.id, result: a.action === "move" ? "moved to " + a.date : a.action + "d" });
+    }
+    const f = await findEntry(a.kind, a.id); if (!f) return fail("no " + a.kind + " with that id (get_day lists them)");
+    const s = f.sum, summary = (s.summary || []).slice(), cards = (s.cards || []).slice(), archB = (s.archived_bullets || []).slice(), archC = (s.archived_cards || []).slice();
+    const save = async (row: any, patch: Record<string, unknown>) => { const u = await db.from("day_summaries").update({ ...patch, updated_at: at }).eq("id", row.id).eq("user_id", OWNER); return u.error ? u.error.message : null; };
+    if (a.action === "restore") {
+      if (f.j == null) return fail("it isn't archived");
+      if (a.kind === "bullet") { const b = archB.splice(f.j, 1)[0]; summary.push(b.text); const e = await save(s, { summary, archived_bullets: archB }); return e ? fail(e) : ok({ ok: true, result: "restored", id: PPDay.bulletId(s.id, b.text) }); }
+      const c = archC.splice(f.j, 1)[0]; delete c.archived_at; delete c.reason; cards.push(c); const e = await save(s, { cards, archived_cards: archC, ...summaryPillars(cards) }); return e ? fail(e) : ok({ ok: true, result: "restored", id: PPDay.cardId(c) });
+    }
+    if (f.i == null) return fail("it is archived; restore it first");
+    if (a.kind === "bullet") {
+      const t = summary[f.i];
+      if (a.action === "archive") { summary.splice(f.i, 1); archB.push({ id: a.id, text: t, archived_at: at, reason: "archived" }); const e = await save(s, { summary, archived_bullets: archB }); return e ? fail(e) : ok({ ok: true, result: "archived", id: a.id }); }
+      if (a.action === "edit") { if (!a.text) return fail("edit needs text"); summary[f.i] = a.text.slice(0, 300); archB.push({ id: a.id, text: t, archived_at: at, reason: "edited" }); const e = await save(s, { summary, archived_bullets: archB }); return e ? fail(e) : ok({ ok: true, result: "changed", id: PPDay.bulletId(s.id, summary[f.i]) }); }
+      if (!a.date) return fail("move needs date"); if (a.date === s.date) return fail("it is already on that day");
+      const to = await summaryFor(a.date, s); if (!to) return fail("could not open the other day");
+      summary.splice(f.i, 1); archB.push({ id: a.id, text: t, archived_at: at, reason: "moved to " + a.date });
+      let e = await save(s, { summary, archived_bullets: archB }); if (e) return fail(e);
+      const tsum = (to.summary || []).slice(); if (!tsum.some((x: string) => PPDay.nearSame(x, t))) tsum.push(t);
+      e = await save(to, { summary: tsum }); return e ? fail(e) : ok({ ok: true, result: "moved to " + a.date, id: PPDay.bulletId(to.id, t) });
+    }
+    const c = { ...cards[f.i], id: PPDay.cardId(cards[f.i]) };
+    if (a.action === "archive") { cards.splice(f.i, 1); archC.push({ ...c, archived_at: at, reason: "archived" }); const e = await save(s, { cards, archived_cards: archC, ...summaryPillars(cards) }); return e ? fail(e) : ok({ ok: true, result: "archived", id: c.id }); }
+    if (a.action === "edit") {
+      const nc = { ...c }; if (a.title) nc.title = a.title; if (a.text) nc.summary = a.text; if (a.pillar) nc.pillar = a.pillar; if (typeof a.tone === "number") nc.tone = a.tone; if (a.emotion) nc.emotion = a.emotion;
+      cards[f.i] = nc; archC.push({ ...c, archived_at: at, reason: "edited" }); const e = await save(s, { cards, archived_cards: archC, ...summaryPillars(cards) }); return e ? fail(e) : ok({ ok: true, result: "changed", id: nc.id });
+    }
+    if (!a.date) return fail("move needs date"); if (a.date === s.date) return fail("it is already on that day");
+    const to = await summaryFor(a.date, s); if (!to) return fail("could not open the other day");
+    cards.splice(f.i, 1); archC.push({ ...c, archived_at: at, reason: "moved to " + a.date });
+    let e = await save(s, { cards, archived_cards: archC, ...summaryPillars(cards) }); if (e) return fail(e);
+    const tc = (to.cards || []).filter((x: any) => String(x.title).toLowerCase() !== String(c.title).toLowerCase()).concat([c]);
+    e = await save(to, { cards: tc, ...summaryPillars(tc) }); return e ? fail(e) : ok({ ok: true, result: "moved to " + a.date, id: c.id });
+  },
 });
 const DAY_METRICS = ["sleepScore", "mood", "stressAvg", "steps", "restingHr", "workoutVolume", "tasksDone", "spending"] as const;
 tool("get_day", {
@@ -3473,10 +3624,23 @@ tool("log_metric", {
   },
 });
 
+const PLACE_LIKE = {
+  liked: z.boolean().optional().describe("V2.4: a place I like (or want to go to, with status want_to_go)"),
+  status: z.enum(["liked", "want_to_go"]).optional().describe("liked: been there and like it; want_to_go: want to try it"),
+  category: z.enum(PLACE_CATS).optional(), note: z.string().max(300).optional().describe("a short note"), rating: z.number().int().min(1).max(5).optional(),
+  here: z.boolean().optional().describe("use where the owner is now: the latest phone point (OwnTracks), else the current stay"),
+};
+/* "here": the latest phone point within the last two hours, else the last stay today. Never logged. */
+async function hereNow(): Promise<{ lat?: number; lng?: number; error?: string }> {
+  const p = await owned("gps_pings").order("recorded_at", { ascending: false }).limit(1).select("lat,lng,recorded_at,source");
+  const x = p.data && p.data[0];
+  if (x && Date.now() - Date.parse(x.recorded_at) < 2 * 3600000) return { lat: x.lat, lng: x.lng };
+  return { error: "no recent location from the phone (OwnTracks) in the last two hours; pass an address or a name instead" };
+}
 tool("create_place", {
   description:
-    "Save a place — a named pin on the user's Location map. Give it an `address` and it's geocoded for you; pass `lat`/`lng` instead only if you already know the exact coordinates. Never guess coordinates: pass the address and let the server resolve it.",
-  inputSchema: z.object({
+    "Save a place — a named pin on the user's Location map, or a place the owner likes or wants to try (liked, status, category, note, rating). Give it an `address` (a name like 'Rollberg Kino' works: Berlin is tried first) and it's geocoded for you, or here: true for where the owner is now; pass `lat`/`lng` only if you already know the exact coordinates. Never guess coordinates. 'Call this place X' = here: true with name X.",
+  inputSchema: z.object({ ...PLACE_LIKE,
     name: z.string().describe("what the user calls it, e.g. 'the good bakery'"),
     address: z.string().optional().describe("address or place name to geocode, e.g. 'Torstraße 100, Berlin'"),
     lat: z.number().optional().describe("latitude, decimal degrees — only if you already know it"),
@@ -3485,12 +3649,20 @@ tool("create_place", {
     linkedPeopleIds: z.array(z.string()).optional().describe("ids from list_people"),
   }),
   handler: async (args: any) => {
-    const place = await resolvePlace(args);
+    // deno-lint-ignore no-explicit-any
+    let place: any;
+    if (args.here) { place = await hereNow(); }
+    else {
+      if (args.address && !/,/.test(args.address)) { const b = await resolvePlace({ ...args, address: args.address + ", Berlin" }); if (!b.error && b.lat != null) place = b; }
+      if (!place) place = await resolvePlace(args);
+    }
     if (place.error) return fail(place.error);
-    if (place.lat == null || place.lng == null) return fail("pass either an address to geocode, or both lat and lng");
+    if (place.lat == null || place.lng == null) return fail("pass either an address to geocode, here: true, or both lat and lng");
+    const status = args.status || (args.liked ? "liked" : null);
     const { data, error } = await safeWrite((p) => db.from("points_of_interest").insert(p).select().single(), {
       user_id: OWNER, name: args.name, lat: place.lat, lng: place.lng,
-      notes: args.notes || "", linked_people_ids: args.linkedPeopleIds || [],
+      notes: args.note || args.notes || "", linked_people_ids: args.linkedPeopleIds || [],
+      ...(status ? { liked: true, status } : {}), ...(args.category ? { category: args.category } : {}), ...(args.rating ? { rating: args.rating } : {}), source: whoAmI(),
     });
     if (error) return fail(error.message);
     return ok({ ok: true, id: data.id, lat: place.lat, lng: place.lng, resolvedFrom: place.resolvedFrom || null });
@@ -3499,8 +3671,8 @@ tool("create_place", {
 
 tool("edit_place", {
   description:
-    "Edit a saved place by id — rename it, move it, or change its notes. Only the fields you pass are changed. Passing `address` re-geocodes and moves the pin; passing `lat`/`lng` moves it to exactly those coordinates.",
-  inputSchema: z.object({
+    "Edit a saved place by id — rename it, move it, change its notes, or mark it liked / want to go with a category, note and rating. Only the fields you pass are changed. Passing `address` re-geocodes and moves the pin; passing `lat`/`lng` moves it to exactly those coordinates.",
+  inputSchema: z.object({ ...PLACE_LIKE,
     id: z.string().describe("the place's id (from list kind=pois)"),
     name: z.string().optional(),
     address: z.string().optional().describe("new address to geocode and move the pin to"),
@@ -3514,6 +3686,9 @@ tool("edit_place", {
     if (args.name !== undefined) patch.name = args.name;
     if (args.notes !== undefined) patch.notes = args.notes;
     if (args.linkedPeopleIds !== undefined) patch.linked_people_ids = args.linkedPeopleIds;
+    if (args.note !== undefined) patch.notes = args.note;
+    if (args.status !== undefined) { patch.status = args.status; patch.liked = true; } else if (args.liked !== undefined) { patch.liked = !!args.liked; patch.status = args.liked ? "liked" : null; }
+    if (args.category !== undefined) patch.category = args.category; if (args.rating !== undefined) patch.rating = args.rating;
     // Only touch the coordinates when the caller actually asked to move it — an edit that
     // only renames a place must not silently re-geocode and shift the existing pin.
     if (args.address !== undefined || args.lat !== undefined || args.lng !== undefined) {
@@ -3713,11 +3888,12 @@ tool("upsert_health_day", {
     bodyBatteryNow: pct(), bodyBatteryHigh: pct().describe("the morning peak"), bodyBatteryLow: pct(),
     bodyBatteryCharged: z.number().int().min(0).max(200).nullable().optional(),
     bodyBatteryDrained: z.number().int().min(0).max(200).nullable().optional(),
-    bodyBatteryCurve: z.array(z.tuple([z.number().min(0).max(24), z.number().min(0).max(100)])).max(96).nullable().optional()
+    bodyBatteryCurve: z.array(z.tuple([z.number().min(0).max(24), z.number().min(0).max(100)])).max(480).nullable().optional()
       .describe("optional points across the day as [hour, value], e.g. [[0,41],[6.5,78]]"),
     stressSeries: z.array(z.tuple([z.number().min(0).max(24), z.number().min(-2).max(100)])).max(480).nullable().optional()
       .describe("V2.3: Garmin's stress timeline as [hour, stress], e.g. every 15 or 3 minutes: [[0.25,22],[0.5,25]]. Negative values (Garmin's 'rest' / 'activity' markers) are dropped. Feeds the Day timeline's stress lane"),
     stress_series: z.array(z.tuple([z.number().min(0).max(24), z.number().min(-2).max(100)])).max(480).nullable().optional().describe("same as stressSeries"),
+    body_battery_series: z.array(z.tuple([z.number().min(0).max(24), z.number().min(0).max(100)])).max(480).nullable().optional().describe("V2.4: Garmin's all-day Body Battery as [hour, value] (same as bodyBatteryCurve); feeds the Day timeline's Body battery lane"),
     stressAvg: pct(), stressLowMinutes: mins(), stressMediumMinutes: mins(), stressHighMinutes: mins(),
     steps: z.number().int().min(0).max(100000).nullable().optional(),
     stepsGoal: z.number().int().min(0).max(100000).nullable().optional().describe("Garmin's goal for that day"),
@@ -3739,6 +3915,7 @@ tool("upsert_health_day", {
       stress_high_minutes: a.stressHighMinutes, steps: a.steps, steps_goal: a.stepsGoal, intensity_minutes: a.intensityMinutes,
       active_calories: a.activeCalories, vo2_max: a.vo2Max, training_readiness: a.trainingReadiness, source: a.source,
     };
+    if (a.body_battery_series !== undefined && a.bodyBatteryCurve === undefined) fields.body_battery_curve = a.body_battery_series;
     const ss = a.stressSeries !== undefined ? a.stressSeries : a.stress_series;
     // deno-lint-ignore no-explicit-any
     if (ss !== undefined) fields.stress_series = ss === null ? null : ss.filter((p: any) => p[1] >= 0).map((p: any) => [Math.round(p[0] * 1000) / 1000, Math.round(p[1])]).sort((x: any, y: any) => x[0] - y[0]);
@@ -3750,7 +3927,13 @@ tool("upsert_health_day", {
     const want: Record<string, string> = { hrv_avg: "hrvAvg", hrv_status: "hrvStatus", body_battery_high: "bodyBatteryHigh", body_battery_low: "bodyBatteryLow", training_readiness: "trainingReadiness" };
     const stillEmpty = row.data ? Object.keys(want).filter((k) => row.data[k] == null).map((k) => want[k]) : [];
     await refreshGoalScores().catch(() => null);
-    return ok({ ok: true, date, result: r.result, changed: r.changed, stillEmpty: stillEmpty.length ? stillEmpty : undefined });
+    // V2.4: a day keeps updating until a sync after it ended; list recent days whose last sync was before their end
+    const since = addDays(berlinToday(), -6);
+    // deno-lint-ignore no-explicit-any
+    const recent = (((await owned("health_daily").gte("date", since).lt("date", berlinToday()).is("archived_at", null).select("date,synced_at")).data) || []) as any[];
+    const partial = recent.filter((x) => !x.synced_at || new Date(x.synced_at).getTime() < PPPlaces.dayStart(addDays(String(x.date).slice(0, 10), 1))).map((x) => String(x.date).slice(0, 10)).sort();
+    return ok({ ok: true, date, result: r.result, changed: r.changed, stillEmpty: stillEmpty.length ? stillEmpty : undefined,
+      partial_days: partial.length ? partial : undefined, note: partial.length ? "These past days were last synced before they ended: read them again from Garmin and send them (steps, stress, body battery and the series)." : undefined });
   },
 });
 
@@ -5838,9 +6021,29 @@ tool("list_knowledge_sources", {
   handler: () => odCall("/status"),
 });
 tool("get_sync_status", {
-  description: "Same as list_knowledge_sources, focused on sync: which sources are syncing, last synced time, errors, and whether a reconnect is needed.",
+  description: "When each source last synced: Garmin (health days, with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
   inputSchema: z.object({}),
-  handler: () => odCall("/status"),
+  handler: async () => {
+    // deno-lint-ignore no-explicit-any
+    const one = async (q: any) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
+    const [h, w, l, f, od] = await Promise.all([
+      one(owned("health_daily").is("archived_at", null).order("synced_at", { ascending: false }).limit(10).select("date,synced_at")),
+      one(owned("workouts").is("archived_at", null).order("updated_at", { ascending: false }).limit(1).select("date,updated_at,source")),
+      one(owned("location_settings").select("last_ping_at,paused").maybeSingle()),
+      one(owned("fin_imports").order("created_at", { ascending: false }).limit(1).select("created_at")),
+      // deno-lint-ignore no-explicit-any
+      (odCall("/status") as any).then((r: any) => { try { return JSON.parse(r.content[0].text); } catch { return null; } }, () => null),
+    ]);
+    // deno-lint-ignore no-explicit-any
+    const hs = (h || []) as any[], partial = hs.filter((x) => String(x.date).slice(0, 10) < berlinToday() && (!x.synced_at || new Date(x.synced_at).getTime() < PPPlaces.dayStart(addDays(String(x.date).slice(0, 10), 1)))).map((x) => String(x.date).slice(0, 10));
+    return ok({
+      garmin: hs.length ? { last_sync: hs[0].synced_at, latest_day: String(hs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0].date).slice(0, 10), partial_days: partial.length ? partial : undefined } : null,
+      hevy: w && w[0] ? { last_change: w[0].updated_at, latest_workout: w[0].date } : null,
+      owntracks: l ? { last_point: l.last_ping_at || null, paused: !!l.paused } : { last_point: null, note: "not set up yet" },
+      bank: f && f[0] ? { last_import: f[0].created_at } : null,
+      onedrive: od,
+    });
+  },
 });
 tool("browse_onedrive_folders", {
   description: "List the subfolders of a OneDrive folder (folder names only, never files or contents). Omit folder_id for the top level; use a returned id to go deeper. Code and hidden folders are left out.",
@@ -6392,7 +6595,7 @@ const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place:
 const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed" });
 
 tool("get_time_stat", {
-  description: "The Time stat in short: free hours this week (after sleep, work and booked commitments), how many of them are already planned, what is left from now, and whether work hours or the sleep window are assumptions.",
+  description: "The Time and Place stat in short (the pillar key is time; place works too): free hours this week (after sleep, work and booked commitments), how many of them are already planned, what is left from now, and whether work hours or the sleep window are assumptions.",
   inputSchema: z.object({}),
   handler: async () => { const raw = await timeRaw(); return ok(PPTime.stat(raw)); },
 });
@@ -7085,7 +7288,7 @@ async function characterNow(): Promise<any[]> {
   return PPPillars.character(stats, list);
 }
 tool("get_character", {
-  description: "The character in one call: the pillars (Health, Money, Time, Work, People, Spirit, Admin), each with its stat: value, label, trend, the date the data is from, and status (ok, no_data, or coming for a pillar not built yet).",
+  description: "The character in one call: the pillars (Health, Money, Time and Place, Work, People, Spirit, Admin), each with its stat: value, label, trend, the date the data is from, and status (ok, no_data, or coming for a pillar not built yet).",
   inputSchema: z.object({}),
   handler: async () => ok({ pillars: await characterNow(), data_parts: PPPillars.DATA.map((d: { name: string; holds: string }) => ({ name: d.name, holds: d.holds })) }),
 });
@@ -7100,7 +7303,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.9.0";
+const CONNECTOR_VERSION = "2.10.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7178,11 +7381,11 @@ merged("save_knowledge", "Keep something the owner wants kept. kinds: note, idea
   { when: { kind: "note" }, tool: "save_note" }, { when: { kind: "idea" }, tool: "save_idea", rename: { ideaKind: "kind" } }, { when: { kind: "link" }, tool: "save_link" },
   { when: { kind: "quote" }, tool: "save_quote" }, { when: { kind: "author" }, tool: "save_author" }, { when: { kind: "journal" }, tool: "add_note" },
 ]);
-merged("list", "List records of one kind, with that kind's filters. kinds: actions, events, items (itemKind filters task/event/deadline/block), goals, projects, notes, people, decisions, proposals, agent_reports, pois, located_items, recent_knowledge, tracker.", ["kind"], [
+merged("list", "List records of one kind, with that kind's filters. kinds: actions, events, items (itemKind filters task/event/deadline/block), goals, projects, notes, people, decisions, proposals, agent_reports, pois, places (saved, liked, want to go, and been: filters liked, status, category, near, been), located_items, recent_knowledge, tracker.", ["kind"], [
   { when: { kind: "actions" }, tool: "list_actions" }, { when: { kind: "events" }, tool: "list_events" }, { when: { kind: "items" }, tool: "list_items", rename: { itemKind: "kind" } },
   { when: { kind: "goals" }, tool: "list_goals" }, { when: { kind: "projects" }, tool: "list_projects" }, { when: { kind: "notes" }, tool: "list_notes" },
   { when: { kind: "people" }, tool: "list_people" }, { when: { kind: "decisions" }, tool: "list_decisions" }, { when: { kind: "proposals" }, tool: "list_proposals" },
-  { when: { kind: "agent_reports" }, tool: "list_agent_reports" }, { when: { kind: "pois" }, tool: "list_pois" }, { when: { kind: "located_items" }, tool: "list_located_items" },
+  { when: { kind: "agent_reports" }, tool: "list_agent_reports" }, { when: { kind: "pois" }, tool: "list_pois" }, { when: { kind: "places" }, tool: "list_places" }, { when: { kind: "located_items" }, tool: "list_located_items" },
   { when: { kind: "recent_knowledge" }, tool: "list_recent_knowledge" }, { when: { kind: "tracker" }, tool: "get_tracker" },
 ]);
 merged("link", "Connect two things, or undo it. kinds: item (to a goal/project), people (relation: the link kind; remove:true unlinks), people_kind (change an existing people link), scenarios, knowledge, dependency (remove:true drops it).", ["kind"], [
@@ -7209,7 +7412,7 @@ merged("set_health", "Change the Health page's state. kinds: condition (a long-t
 merged("log_metric", "Log a number. kinds: tracker (a Tracker variable for a day), body (weight_kg, body_fat_pct, muscle_mass_kg, waist_cm, or blood_pressure with systolic/diastolic).", ["kind"], [
   { when: { kind: "tracker" }, tool: "log_metric" }, { when: { kind: "body" }, tool: "log_body_metric" },
 ]);
-merged("upsert_health", "Save synced health data, idempotent (formerly upsert_health_day, upsert_workout, upsert_activity, upsert_routine). kinds: day (one Garmin day; send every field you can read: hrvAvg and hrvStatus come from Garmin's separate per-day HRV call, not the daily summary; also bodyBatteryHigh/Low, trainingReadiness; re-send today later in the day so steps stay current), workout (one Hevy session; ALWAYS send startedAt and durationMinutes), activity (swim, sauna, walk, run…), routine (the Hevy routines and rotation).", ["kind"], [
+merged("upsert_health", "Save synced health data, idempotent (formerly upsert_health_day, upsert_workout, upsert_activity, upsert_routine). kinds: day (one Garmin day; send every field you can read: hrvAvg and hrvStatus come from Garmin's separate per-day HRV call, not the daily summary; also bodyBatteryHigh/Low, trainingReadiness, and the all-day series stressSeries and body_battery_series from Garmin's stress and Body Battery charts; re-send today later in the day, and re-send yesterday once after midnight, so a day is never frozen at an early sync: the reply's partial_days lists days that still need it), workout (one Hevy session; ALWAYS send startedAt and durationMinutes), activity (swim, sauna, walk, run…), routine (the Hevy routines and rotation).", ["kind"], [
   { when: { kind: "day" }, tool: "upsert_health_day" }, { when: { kind: "workout" }, tool: "upsert_workout" },
   { when: { kind: "activity" }, tool: "upsert_activity" }, { when: { kind: "routine" }, tool: "upsert_routine" },
 ]);
@@ -7224,7 +7427,7 @@ merged("memory_read", "Read Claude's memory. actions: get (one entry by key or i
   { when: { action: "get" }, tool: "memory_get" }, { when: { action: "search" }, tool: "memory_search" },
   { when: { action: "overview" }, tool: "memory_overview" }, { when: { action: "topics" }, tool: "memory_topics" },
 ]);
-merged("place", "Places on the Location page. actions: create, edit.", ["action"], [
+merged("place", "Places on the Location page, and places the owner likes or wants to try. actions: create (name with address, a name like 'Rollberg Kino' (Berlin first), or here: true for where the owner is now; liked, status liked|want_to_go, category, note, rating), edit (also rename a place the owner has been: 'call this place X').", ["action"], [
   { when: { action: "create" }, tool: "create_place" }, { when: { action: "edit" }, tool: "edit_place" },
 ]);
 merged("scenario", "Scenarios for a decision. actions: create (under an action, optionally under another scenario), edit.", ["action"], [
@@ -7754,7 +7957,7 @@ vtool("character", "The pillars in two sentences: the stats that exist, and whic
   return PPPillars.say(await characterNow());
 });
 const SERVER_INSTRUCTIONS = [
-  "The planner has seven pillars, what the owner has: Health, Money, Time (the lens on when things happen and where the hours went; it owns no tasks), Work (the job: Google and ArdForm Geo), People, Spirit and Admin (personal-life tasks and admin projects: errands, paperwork, the home, the driving licence; its key is admin, and the old name planner still works). Skills is parked. Each has one stat; get_character gives them all, and a pillar marked coming has no value yet, so never state one. Goals, projects, tasks, events and notes take a pillar (and second_pillars); old area names still work (Career is Work, Maintenance is Admin, Growth is Spirit). get_week gives the Admin week; voice week says it in two sentences.",
+  "The planner has seven pillars, what the owner has: Health, Money, Time and Place (key time; place works too: the lens on when things happen, where the hours went and where the owner was, with the places they've been and like; it owns no tasks), Work (the job: Google and ArdForm Geo), People, Spirit and Admin (personal-life tasks and admin projects: errands, paperwork, the home, the driving licence; its key is admin, and the old name planner still works). Skills is parked. Each has one stat; get_character gives them all, and a pillar marked coming has no value yet, so never state one. Goals, projects, tasks, events and notes take a pillar (and second_pillars); old area names still work (Career is Work, Maintenance is Admin, Growth is Spirit). get_week gives the Admin week; voice week says it in two sentences.",
   "Work has two sides, Google and ArdForm Geo: get_work for both, get_project for one project, project to add or change one, link_to_project to link an email, document, note, task, event, transaction or invoice. Google work is titles, dates and status only: never copy internal employer documents, data or work email into the planner, and never attach amounts to Google projects (that is salary, already in Money).",
   "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
   "The journal is the owner's. Never write a note to it unless the owner asks for that note (add_note with owner_asked: true); otherwise use suggest_journal, which shows on Spirit and becomes an entry only when they accept. Your own observations go to agent memory (From Claude) or a day summary.",

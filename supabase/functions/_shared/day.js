@@ -166,16 +166,16 @@
 
     // conversations with Claude: summaries saved for this date (their own table, never Notes), oldest first
     var sums = on(raw.summaries).filter(function (c) { return !c.archived_at; }).sort(function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")); });
-    var bullets = [], seenB = {}, topics = [], cards = [], unsorted = [];
+    var bullets = [], items = [], seenB = {}, topics = [], cards = [], unsorted = [];
     var conv = sums.map(function (c) {
       var bl = (Array.isArray(c.summary) ? c.summary : String(c.summary || "").split(/\n+/)).map(function (x) { return String(x).replace(/^[\s•*-]+/, "").trim(); }).filter(Boolean);
-      bl.forEach(function (b) { var k = b.toLowerCase(); if (!seenB[k]) { seenB[k] = 1; bullets.push(b); } });
+      bl.forEach(function (b) { var k = b.toLowerCase(); if (!seenB[k]) { seenB[k] = 1; bullets.push(b); items.push({ id: D.bulletId(c.id, b), text: b, summaryId: c.id }); } });
       (c.topics || []).forEach(function (t) { if (topics.indexOf(t) < 0) topics.push(t); });
       var time = clock(c.created_at), source = c.source === "voice" ? "voice" : "chat";
       (Array.isArray(c.cards) ? c.cards : []).forEach(function (k, i) {
         if (!k || (!k.title && !k.summary)) return;
         var p = D.cardPillar(k, c.topics), tone = num(k.tone);
-        var card = { id: k.id || c.id + ":" + i, summaryId: c.id, title: String(k.title || "").trim() || "From our conversation", text: String(k.summary || "").trim(), kind: k.kind === "personal" ? "personal" : "practical",
+        var card = { id: D.cardId(k), summaryId: c.id, title: String(k.title || "").trim() || "From our conversation", text: String(k.summary || "").trim(), kind: k.kind === "personal" ? "personal" : "practical",
           pillar: p, savedPillar: k.pillar || null, tone: tone == null ? null : Math.max(-2, Math.min(2, Math.round(tone))), emotion: k.emotion || null, emotion2: k.emotion2 || null, source: source, time: time,
           people: (k.people || []).map(function (x) { var who = D.findPerson(x.name || x.person, raw.people); return { name: String(x.name || x.person || "").trim(), id: who ? who.id : null, tone: D.PEOPLE_TONE.indexOf(x.tone) >= 0 ? x.tone : "neutral", contact: !!x.contact }; }).filter(function (x) { return x.name; }) };
         card.toneWord = card.tone == null ? null : D.TONE[String(card.tone)];
@@ -193,7 +193,8 @@
 
     // ---- one block per pillar: what we talked about + that pillar's own data ----
     var nameOf = function (id) { var p = (raw.people || []).filter(function (x) { return x.id === id; })[0]; return p ? p.name : null; };
-    var moments = on(raw.moments).filter(function (m) { return !m.archived_at; }).map(function (m) { return { personId: m.person_id || null, name: (m.person_id && nameOf(m.person_id)) || m.name_said || "Someone", tone: D.PEOPLE_TONE.indexOf(m.tone) >= 0 ? m.tone : "neutral", line: short(m.summary, 90), contact: !!m.is_contact, matched: m.status !== "unmatched" && !!m.person_id }; });
+    // only real contact and things that happened: planner changes (kind 'change') stay in the person's change history
+    var moments = on(raw.moments).filter(function (m) { return !m.archived_at && (m.kind || "moment") !== "change"; }).map(function (m) { return { id: m.id || null, personId: m.person_id || null, name: (m.person_id && nameOf(m.person_id)) || m.name_said || "Someone", tone: D.PEOPLE_TONE.indexOf(m.tone) >= 0 ? m.tone : "neutral", line: short(m.summary, 90), contact: !!m.is_contact, matched: m.status !== "unmatched" && !!m.person_id }; });
     var exps = (raw.experiences || []).filter(function (e) { return !e.archived_at && e.status !== "planned" && day10(e.date) <= date && (day10(e.end_date) || day10(e.date)) >= date; }).map(function (e) { return { id: e.id, title: e.title || "An experience", type: e.type || "", place: e.place || null }; });
     var sugg = on(raw.suggestions).filter(function (s) { return !s.archived_at && (s.status || "pending") === "pending"; }).map(function (s) { return { id: s.id, title: s.title || null, text: short(s.text, 160) }; });
     var meals = on(raw.meals).filter(function (m) { return !m.archived_at; }).map(function (m) { return { type: m.meal_type || m.label || "meal", text: short(m.description || m.name || "", 80) || null }; });
@@ -238,7 +239,7 @@
       date: date, weekday: new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" }),
       summary: { sleepScore: health ? health.sleepScore : null, stressAvg: health ? health.stressAvg : null, mood: mood ? mood.score : null, moodBasis: mood ? mood.basisText : null, workout: workouts.length + activities.length > 0, tasksDone: done.length, spending: money ? money.spent : null },
       mood: mood,
-      overview: bullets.length || topics.length || unsorted.length ? { bullets: bullets, topics: topics, unsorted: unsorted } : null,
+      overview: bullets.length || topics.length || unsorted.length ? { bullets: bullets, items: items, topics: topics, unsorted: unsorted } : null,
       summaries: conv.length ? conv : null,
       pillars: pillars, empty: empty,
       // the older flat sections, kept for Trends and older callers
@@ -262,9 +263,10 @@
     if (m === "tasksDone") return day.tasks ? day.tasks.done.length : (day.health || day.sport || day.notes ? 0 : null);
     return day.summary[m] == null ? null : day.summary[m];
   };
-  /* the short form for Claude (get_day): the overview, then per pillar the full card text and that pillar's data. No ids. */
+  /* the short form for Claude (get_day): the overview, then per pillar the full card text and that pillar's data. Every
+     bullet, card and moment has an id (V2.4), for edit_day_entry. */
   var cardOut = function (c) {
-    var o = { title: c.title, text: c.text, kind: c.kind };
+    var o = { id: c.id, title: c.title, text: c.text, kind: c.kind };
     if (c.savedPillar && D.pillarKey(c.savedPillar) !== c.savedPillar) o.saved_as = c.savedPillar;
     if (c.kind === "personal") { o.tone = c.tone; o.tone_word = c.toneWord; o.emotion = c.emotion; o.emotion2 = c.emotion2; o.read_from_conversation = true; }
     if (c.people.length) o.people = c.people.map(function (p) { return { name: p.name, tone: p.tone, matched: !!p.id }; });
@@ -277,9 +279,24 @@
     return m ? { score: m.score, label: m.label, basis: m.basisText, inputs: m.inputs.map(function (p) { return { input: p.name, value: p.v, weight: p.weight, detail: p.t }; }), ignored_because_you_checked_in: m.ignored.length ? m.ignored : undefined,
       emotions: m.emotions.map(function (e) { return e.emotion + (e.by === "you" ? " (your check-in)" : e.by === "conversation" ? " (read from conversation)" : " (from your notes)"); }), amplitude: m.amplitude } : null;
   };
+  /* V2.4: stable ids. A bullet's id is its summary plus a hash of its text (bullets are plain strings in
+     day_summaries.summary), so it survives other bullets being archived or moved. A card without its own id gets one
+     from its title. */
+  D.hash = function (t) { var h = 0x811c9dc5, x = String(t || "").toLowerCase().replace(/\s+/g, " ").trim(); for (var i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return ("0000000" + h.toString(16)).slice(-8); };
+  D.bulletId = function (summaryId, text) { return "b-" + String(summaryId || "").slice(0, 8) + "-" + D.hash(text); };
+  D.cardId = function (k) { return k && k.id ? String(k.id) : "c-" + D.hash(k && k.title); };
+  /* near-duplicate text: the same words (ignoring case, punctuation and words of one or two letters), judged by overlap.
+     Used to skip a bullet that is already there and to merge a moment said twice. */
+  D.words = function (t) { return String(t || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(function (w) { return w.length > 2; }); };
+  D.nearSame = function (a, b) {
+    if (String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase()) return true;
+    var A = {}, B = {}, na = 0, nb = 0, both = 0; D.words(a).forEach(function (w) { if (!A[w]) { A[w] = 1; na++; } }); D.words(b).forEach(function (w) { if (!B[w]) { B[w] = 1; nb++; if (A[w]) both++; } });
+    if (na < 2 || nb < 2) return false;
+    return both / (na + nb - both) >= 0.7 || (Math.min(na, nb) >= 4 && both / Math.min(na, nb) >= 0.9);
+  };
   D.brief = function (day) {
     var o = { date: day.date, weekday: day.weekday, summary: day.summary, mood: D.moodOut(day.mood) };
-    if (day.overview) o.from_our_conversations = { bullets: day.overview.bullets, topics: day.overview.topics, not_filed: day.overview.unsorted.length ? day.overview.unsorted.map(cardOut) : undefined, note: "saved by Claude, not in the owner's notes" };
+    if (day.overview) o.from_our_conversations = { bullets: day.overview.items.map(function (b) { return { id: b.id, text: b.text }; }), topics: day.overview.topics, not_filed: day.overview.unsorted.length ? day.overview.unsorted.map(cardOut) : undefined, note: "saved by Claude, not in the owner's notes" };
     o.pillars = {};
     (day.pillars || []).forEach(function (p) {
       var d = p.data || {}, x = { key_number: p.key_number ? p.key_number.value + " " + p.key_number.label : null, conversation: p.conversation.map(cardOut) }, data = {};
@@ -288,7 +305,7 @@
         if (d.activities) data.activities = d.activities; if (d.meals) data.meals = d.meals; if (d.privateNote) data.private = d.privateNote; }
       if (p.key === "money") { if (d.spent != null) data.spent = d.spent; if (d.received != null) data.received = d.received; if (d.transactions) data.transactions = d.transactions.map(function (t) { return { counterparty: t.counterparty || t.description, amount: t.amount, category: t.category || null }; }); }
       if (p.key === "work") { if (d.updates) data.project_updates = d.updates.map(function (u) { return u.title + ": " + u.what; }); }
-      if (p.key === "people") { if (d.contacts) data.in_touch = d.contacts.map(function (c) { return c.name + " (" + ({ call: "talked", met: "met", message: "messaged" }[c.kind] || "in touch") + ")"; }); if (d.moments) data.moments = d.moments.map(function (m) { return { name: m.name, tone: m.tone, line: m.line, contact: m.contact }; }); }
+      if (p.key === "people") { if (d.contacts) data.in_touch = d.contacts.map(function (c) { return c.name + " (" + ({ call: "talked", met: "met", message: "messaged" }[c.kind] || "in touch") + ")"; }); if (d.moments) data.moments = d.moments.map(function (m) { return { id: m.id, name: m.name, tone: m.tone, line: m.line, contact: m.contact }; }); }
       if (p.key === "spirit") { if (d.energy != null) data.energy = d.energy; if (d.checkinNote) data.checkin_note = d.checkinNote; if (d.dailyLog) data.daily_log = d.dailyLog; if (d.experiences) data.experiences = d.experiences.map(function (e) { return e.title + (e.type ? " (" + e.type + ")" : ""); });
         if (d.suggestion) data.journal_suggestion = d.suggestion.title || "a suggested journal entry"; if (d.notesWritten) data.notes_written = d.notesWritten; }
       if (d.tasks) data.tasks = taskOut(d.tasks); if (d.events) data.events = evOut(d.events);

@@ -71,7 +71,7 @@
   P.name = function (lat, lng, places, names, o) {
     o = o || {}; var best = null, bd = Infinity;
     (places || []).forEach(function (p) { if (p.archived_at || p.lat == null) return; var d = P.dist(lat, lng, p.lat, p.lng); if (d <= P.NAME_RADIUS && d < bd) { bd = d; best = p; } });
-    if (best) return { name: best.name, kind: "place", place_id: best.id || null };
+    if (best) return { name: best.name, kind: "place", place_id: best.id || null, liked: !!best.liked && best.status !== "want_to_go", want: best.status === "want_to_go", category: best.category || null };
     var map = names && !Array.isArray(names) ? names : null, k = P.key(lat, lng), n = map ? map[k] : (names || []).filter(function (r) { return r.key === k; })[0];
     if (n && (n.name || n.area || n.city)) {
       var homeCity = o.homeCity || "Berlin", local = n.name || n.area || n.city;
@@ -109,13 +109,14 @@
     var home = P.home(raw.places);
     var stays = vis.sort(function (x, y) { return x.start - y.start; }).map(function (v) {
       var c = clipTo(v, a, b), nm = P.name(v.lat, v.lng, raw.places, names, o);
-      return { start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(v.start), to: P.hm(v.end), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((v.end - v.start) / 60000),
-        lat: v.lat, lng: v.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, key: P.key(v.lat, v.lng), source: v.source, km_from_home: home ? Math.round(P.dist(home.lat, home.lng, v.lat, v.lng) / 100) / 10 : null };
+      return { startMs: v.start, endMs: v.end, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(v.start), to: P.hm(v.end), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((v.end - v.start) / 60000),
+        lat: v.lat, lng: v.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, home: /^(home|zuhause)$/i.test(nm.name), work: /^(work|office|büro)$/i.test(nm.name), key: P.key(v.lat, v.lng), source: v.source, km_from_home: home ? Math.round(P.dist(home.lat, home.lng, v.lat, v.lng) / 100) / 10 : null };
     });
     var trips = trp.sort(function (x, y) { return x.start - y.start; }).map(function (t) {
       var c = clipTo(t, a, b), m = P.mode(t.mode);
       return { start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(t.start), to: P.hm(t.end), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((t.end - t.start) / 60000),
-        mode: m.k, modeLabel: m.label, icon: m.icon, distance_m: t.distance_m == null ? null : Math.round(t.distance_m), source: t.source };
+        mode: m.k, modeLabel: m.label, icon: m.icon, distance_m: t.distance_m == null ? null : Math.round(t.distance_m), source: t.source,
+        a: t.from && t.from.lat != null ? { lat: +t.from.lat, lng: +t.from.lng } : null, b: t.to && t.to.lat != null ? { lat: +t.to.lat, lng: +t.to.lng } : null, startMs: t.start, endMs: t.end };
     });
     return { date: d, stays: stays, trips: trips, source: src };
   };
@@ -196,6 +197,35 @@
     return out;
   };
 
+  /* V2.4: the places I've been: stays clustered within 150 m; a spot stopped at more than once is a known place, named
+     like any stay (saved place, else the cached area). [{ key, lat, lng, name, kind, visits, first, last, hours, liked }],
+     most visited first. Optional from/to (dates) limit the stays counted. */
+  P.known = function (visits, places, names, o) {
+    o = o || {}; var map = Array.isArray(names) ? P.namesMap(names) : (names || {}), cl = [];
+    (visits || []).forEach(function (v) {
+      if (v.archived_at) return; var d = P.date(v.start_time); if ((o.from && d < o.from) || (o.to && d > o.to)) return;
+      var lat = +v.lat, lng = +v.lng, h = Math.max(0, (P.ms(v.end_time) - P.ms(v.start_time)) / 3600000), c = null;
+      for (var i = 0; i < cl.length; i++) if (P.dist(cl[i].lat, cl[i].lng, lat, lng) <= P.NAME_RADIUS) { c = cl[i]; break; }
+      if (!c) { c = { lat: lat, lng: lng, n: 0, hours: 0, first: d, last: d }; cl.push(c); }
+      c.n++; c.hours += h; if (d < c.first) c.first = d; if (d > c.last) c.last = d;
+    });
+    return cl.filter(function (c) { return c.n > (o.min || 1); }).map(function (c) {
+      var nm = P.name(c.lat, c.lng, places, map, o);
+      return { key: P.key(c.lat, c.lng), lat: c.lat, lng: c.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, visits: c.n, first: c.first, last: c.last, hours: Math.round(c.hours * 10) / 10 };
+    }).sort(function (a, b) { return b.visits - a.visits || b.hours - a.hours; });
+  };
+  /* Hours per saved place per week or month: { rows: [{ place, periods: { "2026-W48" | "2026-11": hours } }] }. */
+  P.timeAt = function (visits, places, by, o) {
+    o = o || {}; var out = {};
+    var per = function (d) { if (by === "month") return d.slice(0, 7); var x = new Date(d + "T12:00:00Z"), day = (x.getUTCDay() + 6) % 7; x.setUTCDate(x.getUTCDate() - day + 3); var y = x.getUTCFullYear(), w1 = new Date(Date.UTC(y, 0, 4)); return y + "-W" + ("0" + (1 + Math.round(((x - w1) / 86400000 - 3 + ((w1.getUTCDay() + 6) % 7)) / 7))).slice(-2); };
+    (visits || []).forEach(function (v) {
+      if (v.archived_at) return; var d = P.date(v.start_time); if ((o.from && d < o.from) || (o.to && d > o.to)) return;
+      var nm = P.name(+v.lat, +v.lng, places, {}, o); if (nm.kind !== "place") return;
+      var r = out[nm.name] || (out[nm.name] = { place: nm.name, liked: !!nm.liked, total: 0, periods: {} }), h = Math.max(0, (P.ms(v.end_time) - P.ms(v.start_time)) / 3600000), k = per(d);
+      r.periods[k] = Math.round(((r.periods[k] || 0) + h) * 10) / 10; r.total += h;
+    });
+    return Object.keys(out).map(function (k) { out[k].total = Math.round(out[k].total * 10) / 10; return out[k]; }).sort(function (a, b) { return b.total - a.total; });
+  };
   /* Per month, how many distinct spots (about 100 m) had a stay: { "YYYY-MM": n }. */
   P.monthDensity = function (visits, pings) {
     var m = {}, add = function (t, lat, lng) { var k = P.date(t).slice(0, 7); (m[k] || (m[k] = {}))[P.key(lat, lng)] = 1; };
