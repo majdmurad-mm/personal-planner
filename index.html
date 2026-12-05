@@ -5534,8 +5534,8 @@
     showSection("day"); renderAll();
   }
   function dayGoBack(b){
+    if(b.section){ dayBack = null; showSection(b.section); renderAll(); return; }   // back to a page outside Time (the Command Center)
     if(history.state && history.state.ppDayBack){ history.back(); return; }   // the hashchange below reopens Time where it was
-    if(b.section){ dayBack = null; showSection(b.section); renderAll(); return; }
     timeWant = { tab:b.tab, zoom:b.zoom, year:b.year, layer:b.layer }; dayBack = null; showSection("time"); renderAll();
   }
   window.addEventListener("hashchange", function(){
@@ -21061,7 +21061,7 @@
       onOpenWorkout: commandOpenWorkout, onSetWorkoutTime: commandSetWorkoutTime, onOpenWaiting: function(){ openWaitDrawer(inboxPending().length ? "proposals" : inboxUnread().length ? "reports" : "history"); },
       onGo: function(where){ var map = { health:"health", people:"people", finance:"finance", knowledge:"knowledge", work:null }; if(map[where]){ showSection(map[where]); renderAll(); } else if(commandHandle) commandHandle.setView("week"); },
       onOpenGoal: function(id){ openGoalDetailPage(id); },
-      onOpenDay: function(date){ openDay(date); },
+      onOpenDay: function(date){ openDay(date, activeSection === "time" ? { tab:"present", label:"Back to Present" } : activeSection === "command" ? { section:"command", label:"Back to the Command Center" } : null); },
       onOpenProject: function(id){ editProject(id); },
       onNewGoal: function(){ openGoalModal(null); },
       onNewProject: function(){ openProjectModal(null, null); }
@@ -21615,7 +21615,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "19", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "20", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
   var MOOD_VER = "1", moodLoading = null;
   function ppMoodReady(){

@@ -2511,3 +2511,9 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
       parked pillars. They're not from this round.
 - **Versions:** connector 2.8.0, service worker BUILD `2026-12-05-v2.2`. A normal reload takes the new version, and an
   open page gets the "Updated, reload" toast.
+- **[← Back] everywhere a day opens from:** the Year grid (as before), the Life map, Present (through its embedded
+  Today view), and the Command Center.
+  - The Week inside Time now hands over to the Admin planner, so it doesn't open days itself. The Week's back link is
+    still in place for when it does.
+  - A way back to a page outside Time goes straight there, without a history step.
+- TIME_VER is now 20.

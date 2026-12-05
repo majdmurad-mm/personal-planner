@@ -285,7 +285,7 @@
             return Math.ceil(wr.getBoundingClientRect().bottom - mt.getBoundingClientRect().bottom - (pn ? pn.offsetHeight : 0) + outer) + 2; } : null,
           onChapter: function (id) { S.panel = { type: "chapter", id: id }; showPanel(); },
           onStation: function (s) { S.panel = { type: "station", s: s }; showPanel(); },
-          onDay: function (d) { call("onOpenDay", d); }, onProject: function () { call("onGo", "work"); } });
+          onDay: function (d) { call("onOpenDay", d, { tab: S.tab, zoom: S.zoom, label: S.tab === "future" ? "Back to Future" : "Back to the Life map" }); }, onProject: function () { call("onGo", "work"); } });
         metro.setData(metroData(M, S.tab === "future"));
         var lgd = root.querySelector(".tm-legend"); if (lgd && window.ResizeObserver && S.tab === "past") new ResizeObserver(function () { if (metro) metro.theme(); }).observe(lgd);   // the legend re-wraps (fonts, width): fit the map again
       }
