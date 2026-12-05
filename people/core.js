@@ -77,7 +77,10 @@
     (raw.moments || []).forEach(function (m) {
       if (m.archived_at) return;
       if (m.status === "unmatched") { unmatched.push({ id: m.id, date: m.date, said: m.name_said || "?", summary: m.summary, tone: m.tone, candidates: (m.candidates || []).map(function (id) { return byId[id]; }).filter(Boolean) }); return; }
-      var p = m.status === "matched" && byId[m.person_id]; if (p) p.moments.push({ id: m.id, date: String(m.date).slice(0, 10), t: m.summary, tone: m.tone || "neutral", contact: !!m.is_contact, src: m.source });
+      var p = m.status === "matched" && byId[m.person_id]; if (!p) return;
+      // V2.4: planner changes (renamed, pinned, a score override, merged) are the change history, never moments
+      if ((m.kind || "moment") === "change") { (p.changes || (p.changes = [])).push({ id: m.id, date: String(m.date).slice(0, 10), t: m.summary }); return; }
+      p.moments.push({ id: m.id, date: String(m.date).slice(0, 10), t: m.summary, tone: m.tone || "neutral", contact: !!m.is_contact, src: m.source });
     });
     unmatched.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     P.forEach(function (p) {

@@ -316,6 +316,11 @@
       return '<li><span class="tone t-' + esc(m.tone) + '"><i aria-hidden="true"></i>' + TW[m.tone] + "</span><span>" + esc(m.t) + '<small>' + C.fmtDay(m.date) + (m.contact ? " · in touch" : "") + (m.src === "day_summary" ? " · from a day summary" : m.src === "voice" ? " · by voice" : "") + "</small></span></li>";
     }).join("") + "</ul>" + (p.moments.length > 8 ? '<p class="soft">and ' + (p.moments.length - 8) + " earlier</p>" : "") + "</div>";
   }
+  /* V2.4: the change history (planner changes kept apart from moments), collapsed */
+  function changesHtml(p) {
+    var ch = p.changes || []; if (!ch.length) return "";
+    return '<details class="row changes"><summary class="pp-label">Change history (' + ch.length + ')</summary><ul class="mlist">' + ch.map(function (c) { return "<li><span>" + esc(c.t) + "<small>" + C.fmtDay(c.date) + " · a change in the planner</small></span></li>"; }).join("") + "</ul></details>";
+  }
   function connHtml(p) {
     var sc = p.sc, tieNote = "their circle and " + (/not set/.test(sc.tieType) ? "a steady tie (not set yet; set it below)" : "a " + sc.tieType + " tie");
     var toneNote = sc.mentions90 ? sc.toneWord + " · " + sc.pos + " positive, " + sc.neu + " neutral, " + sc.neg + " strained in 90 days" : "no recent mentions, so neutral";
@@ -339,7 +344,7 @@
     if (S.open === "sit") h += '<textarea id="sitText" aria-label="How things are with ' + esc(first) + '" placeholder="How are things with ' + esc(first) + ' right now?"></textarea><div class="acts"><button class="pp-btn br primary sm" id="sitSave">Save note</button><button class="pp-btn br sm" data-open="">Cancel</button></div>';
     else h += (s ? "<p>" + esc(s.t) + '</p><span class="by">' + by(s) + '<button class="pp-link" data-hide="' + s.id + '">Hide</button></span>' : '<p class="empty">Nothing written yet. Write a line here, or tell Claude how things are with ' + esc(first) + ".</p>") + '<div class="acts"><button class="pp-btn br sm" data-open="sit">' + (s ? "Write an update" : "Write a note") + "</button></div>";
     if (p.sits.length > 1) h += '<details class="hist"><summary>Earlier notes (' + (p.sits.length - 1) + ")</summary><ul>" + p.sits.slice(1).map(function (x) { return "<li>" + esc(x.t) + '<span class="by">' + by(x) + '<button class="pp-link" data-hide="' + x.id + '">Hide</button></span></li>'; }).join("") + "</ul></details>";
-    h += momentsHtml(p);
+    h += momentsHtml(p) + changesHtml(p);
     h += profileHtml(p, first);
     h += '</div><div class="chips">' + chip("quality", "Tie · " + QL[p.quality]) + chip("energy", p.energy === "neutral" ? "Energy" : (p.energy === "nourishing" ? "← " : "→ ") + EN[p.energy]) + chip("rhythm", p.rhythm ? "Rhythm · " + C.rhythmText(p.rhythm) : "No rhythm") + (p.rel === "Family" || p.rel === "Partner" || p.kinRole ? chip("kin", p.kinRole ? C.KIN[p.kinRole] + (p.kinSide ? " · " + C.SIDE[p.kinSide].toLowerCase() : "") : "Family role") : "") + "</div>" +
       opts("quality", "What kind of tie", Object.keys(QL).map(function (q) { return [q, QL[q]]; }), p.qualitySet ? p.quality : "") +

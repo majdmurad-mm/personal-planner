@@ -4,6 +4,14 @@
 (function () {
   var H = window.PPH = window.PPH || {};
   var fmt = H.fmt, esc = H.esc, dstr = H.dstr, wday = H.wday, st = H.st, STATUS = H.STATUS, clock = H.clock, dd = H.dayDiff, pad2 = H.pad2;
+  /* V2.4: running totals of a day not yet synced after it ended are partial: say so, with the last sync time */
+  function partialNote(row) {
+    if (!row || !row.date) return "";
+    var d = String(row.date).slice(0, 10), end = new Date(d + "T00:00:00"); end.setDate(end.getDate() + 1);
+    var at = row.synced_at ? new Date(row.synced_at) : null;
+    if (at && at >= end) return "";
+    return " · partial" + (at ? " (synced " + pad2(at.getHours()) + ":" + pad2(at.getMinutes()) + ")" : "");
+  }
   var ic = function (s) { return '<b class="ic ' + s + '" aria-hidden="true">' + STATUS[s].icon + "</b> "; };
   var ago = function (n) { return n == null ? "" : n === 0 ? "today" : n === 1 ? "yesterday" : n < 14 ? n + " days ago" : n < 60 ? Math.round(n / 7) + " weeks ago" : Math.round(n / 30) + " months ago"; };
   var span = function (n) { return n == null ? "" : n < 14 ? n + (n === 1 ? " day" : " days") : n < 60 ? Math.round(n / 7) + " weeks" : Math.round(n / 30.4) + " months"; };
@@ -104,7 +112,7 @@
     var meals = (M.raw.meals || []), tIso = H.iso(now), today = meals.filter(function (m) { return String(m.date).slice(0, 10) === tIso; }), prot = today.reduce(function (a, m) { return a + (+m.protein_g || 0); }, 0);
     var p7 = []; for (var q = 6; q >= 0; q--) { var dk = H.iso(H.addDays(now, -q)), lm = meals.filter(function (m) { return String(m.date).slice(0, 10) === dk; }); p7.push(lm.length ? lm.reduce(function (a, m) { return a + (+m.protein_g || 0); }, 0) : null); }
     out.push(pillarCard(3, "nutrition", "more", "Nutrition", meals.length ? ["good", "Logged"] : ["none", "Coming later"], meals.length ? (today.length ? Math.round(prot) : "–") : "–", meals.length ? "g protein" : "", meals.length ? (today.length ? today.length + (today.length === 1 ? " meal" : " meals") + " logged today" : "Nothing logged today") : "Calories and protein from MyFitnessPal, once connected",
-      meals.length ? bars(p7, { label: "Protein per day, last 7 days" }) : '<div class="pviz-empty">Nothing is guessed</div>', [T.active_calories != null ? ["Burned today", fmt(+T.active_calories) + " kcal active"] : null, ["Steps today", T.steps != null ? fmt(+T.steps) + " of " + fmt(M.cfg.stepsGoal) : "not reported"]], meals.length ? "protein logged" : "coming later"));
+      meals.length ? bars(p7, { label: "Protein per day, last 7 days" }) : '<div class="pviz-empty">Nothing is guessed</div>', [T.active_calories != null ? ["Burned today", fmt(+T.active_calories) + " kcal active" + partialNote(T)] : null, ["Steps today", T.steps != null ? fmt(+T.steps) + " of " + fmt(M.cfg.stepsGoal) + partialNote(T) : "not reported"]], meals.length ? "protein logged" : "coming later"));
     /* 4 vitals */
     var rhr = T.resting_hr != null ? +T.resting_hr : null, hs = M.vitals.heart.s, bp = M.bp[M.bp.length - 1];
     out.push(pillarCard(4, "vitals", "vitals", "Vitals", [hs, hs === "none" ? "No data" : M.vitals.heart.label], rhr == null ? "–" : rhr, rhr == null ? "" : "bpm resting", (T.hrv_avg != null ? "HRV " + T.hrv_avg + " ms" : M.hrvNever ? "HRV not provided by your watch" : "No HRV reading") + (M.ready != null ? ' · <span class="plink" data-detail="readiness">ready ' + M.ready + "</span>" : ""),
