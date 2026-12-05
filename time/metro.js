@@ -34,8 +34,9 @@
   var CAP = { places: 4, study: 4, people: 3, health: 2, money: 2, spirit: 1, projects: 3 };
   /* station size by milestone kind: big = turning points (with a burst), medium = notable, small = the rest */
   M.SIZE = { education: 3, work: 3, move: 3, travel: 2, health: 2, personal: 2, relationship: 2, money: 2, spirit: 2, event: 1, deadline: 2, due: 2, other: 1 };
-  /* Places shows only where the owner lived (last edits, 4 Dec): no station ever sits on it. A move shows as the switch
-     between place chapters; life events go to Spirit or their pillar's lane. */
+  /* Places shows where the owner lived (last edits, 4 Dec). A move shows as the switch between place chapters; life
+     events go to Spirit or their pillar's lane. V2.3: the only stations on Places are trips away from Berlin found in
+     the location history (milestones with legacy_table "location"): small, or medium for 3+ days or another country. */
   M.LANE_OF = { education: "study", work: "study", move: "spirit", travel: "spirit", personal: "people", relationship: "people", health: "health", money: "money", spirit: "spirit", event: "people", deadline: "projects", due: "projects", other: "spirit" };
   M.chapterLane = function (c) { return c.kind === "place" ? "places" : c.kind === "education" || c.kind === "work" ? "study" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people"; };
   var R = { 1: 3.5, 2: 5.5, 3: 8 };
@@ -130,7 +131,7 @@
       var st = [];
       (d.milestones || []).forEach(function (m) {
         var dir = m.direction === "high" ? 1 : m.direction === "low" ? -1 : 0;
-        var lk = dir ? "spirit" : (m.lane || M.LANE_OF[m.kind] || "spirit"); if (lk === "places") lk = m.kind === "travel" || m.kind === "move" ? "spirit" : "people";
+        var lk = dir ? "spirit" : (m.lane || M.LANE_OF[m.kind] || "spirit"); if (lk === "places" && !m.trip) lk = m.kind === "travel" || m.kind === "move" ? "spirit" : "people";   // V2.3: trips found in the location history are the one kind of station on Places
         var ln = L[lk] || L.spirit, sub = 0;
         // a chapter link only picks the sub-lane, and only when the chapter runs on the same lane (never pulls a milestone onto Places)
         if (m.chapter_id && !dir) { var c = ch.filter(function (x) { return x.id === m.chapter_id; })[0]; if (c && M.chapterLane(c) === ln.key) { var it = ln.items.filter(function (x) { return x.id === c.id; })[0]; sub = it ? it.sub : 0; } }

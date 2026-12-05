@@ -27,6 +27,12 @@
     function cellStyle(day) {
       var L = S.layer, info = S.data.days[day];
       if (o.cell) { var cx = o.cell(day, info); if (cx) return cx; }
+      if (L === "places") {   // V2.3: home all day / around Berlin / travelling, from the location history
+        var pd = S.data.places && S.data.places[day];
+        if (info && info.future) return { cls: "plain" };
+        if (!pd) return { cls: "none" };
+        return pd.state === "away" ? { cls: "good", style: "--c:var(--p-people);--o:1" } : pd.state === "around" ? { cls: "good", style: "--c:var(--p-time);--o:0.7" } : { cls: "quiet", style: "--c:var(--p-time);--o:0.25" };
+      }
       if (!info || info.future) return { cls: "plain" };
       if (L === "all") return { cls: info.total ? "mix" : "plain" };
       var sc = info.scores[L];
@@ -44,6 +50,13 @@
     function label(day) {
       if (o.cell) { var lc = o.cell(day, S.data.days[day]); if (lc && lc.label) return lc.label; }
       var info = S.data.days[day], d = new Date(day + "T12:00:00"), head = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+      if (S.layer === "places") {
+        var pd = S.data.places && S.data.places[day];
+        if (info && info.future) return head + ": ahead";
+        if (!pd) return head + ": no location data";
+        var km = String(Math.round(pd.maxKm)) + " km";
+        return head + ": " + (pd.state === "away" ? "travelling, up to " + km + " from Home" + (pd.awayHours ? ", " + String(pd.awayHours).replace(".", ",") + " h away" : "") : pd.state === "around" ? "around Berlin, up to " + km + " from Home" : "home all day");
+      }
       if (!info || info.future) return head + (info && info.future ? ": ahead" : ": no data");
       var parts = [];
       if (S.layer === "all") {

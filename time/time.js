@@ -9,7 +9,7 @@
 (function () {
   var T = window.PPTime, P = window.PPTimePage = {};
   var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"]], ZOOMS = [["life", "Life"], ["year", "Year"]];   // the Week moved to the Planner pillar (3 Dec): a week link opens the Planner
-  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["admin", "Admin"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"]];
+  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["admin", "Admin"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"], ["places", "Places"]];
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var h1 = function (min) { if (min == null) return "—"; var h = Math.round(min / 6) / 10; return String(h).replace(".", ",") + " h"; };
   var hNum = function (h) { return h == null ? "—" : String(Math.round(h * 10) / 10).replace(".", ","); };
@@ -45,6 +45,8 @@
       var G = T.goals(raw); M.goals = G;
       (raw.goals || []).forEach(function (g) { var x = G.dated.concat(G.undated).filter(function (r) { return r.id === g.id; })[0]; if (x) x.pillar = T.pillarOfGoal(g); });
       var far = G.dated.length ? G.dated[G.dated.length - 1].due : today; M.end = [T.add(today, 365 * 4), "2030-12-31", far].sort().pop();
+      // V2.3: where the owner was each day (home, around Berlin, travelling), from the location history
+      M.places = raw.location && window.PPPlaces ? window.PPPlaces.days(raw.location).days : null;
       M.week = T.week(raw, T.monday(today)); M.stat = T.stat(raw); M.load = T.load(raw, 12);
       M.proposed = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.source === "proposed"; }).map(function (c) { return { type: "Chapter", title: c.title, when: span(c), id: c.id }; })
         .concat((raw.milestones || []).filter(function (m) { return !m.archived_at && m.source === "proposed"; }).map(function (m) { return { type: "Milestone", title: m.title, when: T.sayDate(T.milestoneDate(m), T.milestonePrecision(m)), id: m.id }; }));
@@ -58,7 +60,7 @@
     function metroData(M, future) {
       var raw = S.raw, today = M.today, ix = M.ix;
       var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", direction: c.direction || null, strength: c.strength || null, importance: c.importance || null, pillar: c.kind === "education" || c.kind === "work" ? "work" : c.kind === "place" ? "time" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people" }; });
-      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, importance: m.importance || null, sub: m.kind }; });
+      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, importance: m.importance || null, sub: m.kind, trip: m.legacy_table === "location", lane: m.legacy_table === "location" ? "places" : null, note: m.note || null }; });
       if (future) {
         var tl = T.timeline(raw, today, M.end, "year");
         (tl.events || []).forEach(function (e) { if (e.date > today) ms.push({ id: "e:" + e.id + e.date, title: e.title, date: e.date, precision: "day", kind: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "travel" : "event", pillar: T.areaPillar(e.area) || "people", lane: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "places" : null, sub: "event" }); });
@@ -75,6 +77,12 @@
       (raw.checkins || []).forEach(function (c) { if (c.date) ticks.push({ date: day10(c.date), lane: "spirit" }); });
       (raw.tx || []).forEach(function (t) { if (t.date && !t.internal && t.kind !== "internal") ticks.push({ date: day10(t.date), lane: "money" }); });   // counts only, never amounts
       (raw.summaries || []).forEach(function (d) { ticks.push({ date: day10(d.date), lane: "places" }); });
+      // V2.3: density on Places: one tick per distinct spot (about 100 m) with a stay that day, so busy months stand out
+      if (raw.location && window.PPPlaces) {
+        var PL = window.PPPlaces, seenP = {}, addP = function (t, lat, lng) { var dd = PL.date(t), k = dd + "|" + PL.key(lat, lng); if (seenP[k]) return; seenP[k] = 1; ticks.push({ date: dd, lane: "places" }); };
+        (raw.location.visits || []).forEach(function (v) { addP(v.start_time, v.lat, v.lng); });
+        PL.group(raw.location.pings || []).stays.forEach(function (st) { addP(st.start, st.lat, st.lng); });
+      }
       (raw.contacts || []).forEach(function (c) { ticks.push({ date: c.date, lane: "people" }); });
       var projects = (raw.projects || []).filter(function (p) { return !p.archived_at; }).map(function (p) {
         var start = day10(p.start_date) || day10(p.created_at); if (!start) return null;
@@ -167,6 +175,7 @@
         '<div id="matrix" class="tm-matrix"></div>' + yearLegend() + '<div class="tm-below">' + spentCard(M) + "</div>";
     }
     function yearLegend() {
+      if (S.layer === "places") return '<p class="pp-legend tm-legend"><span><i class="lg sq faded" style="--c:var(--p-time)"></i>home all day</span><span><i class="lg sq" style="--c:var(--p-time)"></i>around Berlin</span><span><i class="lg sq" style="--c:var(--p-people)"></i>travelling (more than 50 km from Home)</span><span><i class="lg hatch"></i>no location data (before March 2025, or a gap)</span><span class="tm-keys">hover or focus a day for where you were</span></p>';
       if (S.layer === "all") return '<p class="pp-legend tm-legend">' + T.PILLARS.filter(function (p) { return p !== "skills"; }).map(function (p) { return '<span><i class="lg sq" style="' + pv(p) + '"></i>' + T.pillarName(p) + "</span>"; }).join("") + '<span><i class="lg plain"></i>nothing recorded</span><span class="tm-keys">strip width = share of the day’s hours · lighter = fewer hours · hover for the numbers</span></p>';
       var nm = S.layer === "mood" ? "Mood" : S.layer === "energy" ? "Energy" : T.pillarName(S.layer), col = S.layer === "mood" ? "spirit" : S.layer === "energy" ? "health" : S.layer;
       return '<p class="pp-legend tm-legend">' + (S.layer === "money" ? '<span><i class="lg sq" style="--c:var(--p-money)"></i>more received</span><span><i class="lg sq" style="--c:color-mix(in srgb,var(--p-bad) 50%,var(--p-money))"></i>both</span><span><i class="lg sq" style="--c:var(--p-bad)"></i>more spent</span><span><i class="lg sq faded" style="--c:var(--p-money)"></i>little moved</span>'
@@ -260,7 +269,7 @@
 
     /* ---------- render ---------- */
     function yearScores(y) {
-      if (!scoreCache[y]) scoreCache[y] = T.dayScores(S.raw, y + "-01-01", y + "-12-31");
+      if (!scoreCache[y]) { scoreCache[y] = T.dayScores(S.raw, y + "-01-01", y + "-12-31"); scoreCache[y].places = (S.M && S.M.places) || null; }
       return scoreCache[y];
     }
     function teardown() { if (metro) metro.destroy(); metro = null; if (matrix) matrix.destroy(); matrix = null; if (week) week.destroy(); week = null; if (todayHandle && todayHandle.destroy) todayHandle.destroy(); todayHandle = null; }
