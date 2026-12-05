@@ -871,7 +871,7 @@ tool("list_pois", {
   },
 });
 
-const PLACE_CATS = ["cafe", "restaurant", "bar", "club", "cinema", "park", "shop", "viewpoint", "other"] as const;
+const PLACE_CATS = ["home", "work", "sport", "friends", "shopping", "cafe", "restaurant", "bar", "club", "cinema", "park", "shop", "viewpoint", "other"] as const;
 /* V2.4: places as a list: saved places, places I like / want to go to, and the places I've been (from the visits). */
 tool("list_places", {
   description: "Places: the owner's saved places, the places they like or want to try, and the places they've been (from the location history: stopped at more than once, with visits, first and last visit and total time). Filters: liked, status (liked, want_to_go), category, near (a place or area name, e.g. 'Neukölln'), been (true: only places from the visits). Use it for 'which cafés do I like in Neukölln?'.",
@@ -3672,9 +3672,10 @@ tool("create_place", {
 
 tool("edit_place", {
   description:
-    "Edit a saved place by id — rename it, move it, change its notes, or mark it liked / want to go with a category, note and rating. Only the fields you pass are changed. Passing `address` re-geocodes and moves the pin; passing `lat`/`lng` moves it to exactly those coordinates.",
+    "Edit a saved place — by id, by its name (place), or the saved place where the owner is now (here: true, within 150 m) — rename it, move it, change its notes, or mark it liked / want to go with a category, note and rating. category (home, work, sport, friends, shopping, cafe, restaurant, …) decides how stays there are labelled on the Day page and the Life map (the saved place wins over Google's guess); changing it re-labels the stays there. 'This place is my gym' = here: true, category sport. 'Holmes Place is sport' = place 'Holmes Place', category sport. Only the fields you pass are changed. Passing `address` re-geocodes and moves the pin; passing `lat`/`lng` moves it to exactly those coordinates.",
   inputSchema: z.object({ ...PLACE_LIKE,
-    id: z.string().describe("the place's id (from list kind=pois)"),
+    id: z.string().optional().describe("the place's id (from list kind=pois); or give place, or here: true"),
+    place: z.string().max(120).optional().describe("V2.5: the saved place's name instead of its id"),
     name: z.string().optional(),
     address: z.string().optional().describe("new address to geocode and move the pin to"),
     lat: z.number().optional(),
@@ -3683,6 +3684,27 @@ tool("edit_place", {
     linkedPeopleIds: z.array(z.string()).optional().describe("replaces the existing set"),
   }),
   handler: async (args: any) => {
+    // V2.5: find the place by id, by name, or the nearest saved place to where the owner is now
+    // deno-lint-ignore no-explicit-any
+    let row: any = null;
+    if (args.id) row = ((await owned("points_of_interest").eq("id", args.id).limit(1)).data || [])[0] || null;
+    else if (args.place) {
+      // deno-lint-ignore no-explicit-any
+      const all = (((await owned("points_of_interest").is("archived_at", null)).data) || []) as any[], q = String(args.place).toLowerCase();
+      const hits = all.filter((x) => String(x.name).toLowerCase() === q); const loose = hits.length ? hits : all.filter((x) => String(x.name).toLowerCase().indexOf(q) >= 0);
+      if (loose.length > 1) return fail('more than one saved place matches "' + args.place + '": ' + loose.slice(0, 5).map((x) => x.name).join(", ") + ". Pass its id.");
+      row = loose[0] || null; if (!row) return fail('no saved place called "' + args.place + '". Save it first with place action create.');
+    } else if (args.here) {
+      const h = await hereNow(); if (h.error) return fail(h.error);
+      // deno-lint-ignore no-explicit-any
+      const all = (((await owned("points_of_interest").is("archived_at", null)).data) || []) as any[];
+      // deno-lint-ignore no-explicit-any
+      let best: any = null, bd = 1e12; all.forEach((x) => { const d = PPPlaces.dist(h.lat!, h.lng!, x.lat, x.lng); if (d < bd) { bd = d; best = x; } });
+      if (!best || bd > 150) return fail("no saved place within 150 m of where you are now. Save it with place action create, here: true, and a name.");
+      row = best;
+    } else return fail("pass id, place (its name) or here: true");
+    if (!row) return fail("no saved place with that id");
+    args.id = row.id;
     const patch: Record<string, unknown> = {};
     if (args.name !== undefined) patch.name = args.name;
     if (args.notes !== undefined) patch.notes = args.notes;
@@ -3701,7 +3723,15 @@ tool("edit_place", {
     if (Object.keys(patch).length === 0) return fail("nothing to update — pass at least one field");
     const { error } = await safeWrite((p) => db.from("points_of_interest").update(p).eq("id", args.id).eq("user_id", OWNER), patch);
     if (error) return fail(error.message);
-    return ok({ ok: true, lat: patch.lat ?? null, lng: patch.lng ?? null });
+    // V2.5: a new category re-labels the stays at this place (within 150 m); stays elsewhere keep theirs
+    let relabelled = 0;
+    if (args.category !== undefined) {
+      const lat = +(patch.lat ?? row.lat), lng = +(patch.lng ?? row.lng), dLat = 0.0015, dLng = 0.0015 / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+      const vs = ((await owned("location_visits").select("id,lat,lng").gte("lat", lat - dLat).lte("lat", lat + dLat).gte("lng", lng - dLng).lte("lng", lng + dLng)).data || []) as { id: string; lat: number; lng: number }[];
+      const ids = vs.filter((v) => PPPlaces.dist(lat, lng, +v.lat, +v.lng) <= 150).map((v) => v.id);
+      for (let i = 0; i < ids.length; i += 200) { const up = await db.from("location_visits").update({ category: args.category }).in("id", ids.slice(i, i + 200)).eq("user_id", OWNER); if (!up.error) relabelled += Math.min(200, ids.length - i); }
+    }
+    return ok({ ok: true, place: patch.name ?? row.name, category: args.category ?? row.category ?? null, stays_relabelled: args.category !== undefined ? relabelled : undefined, lat: patch.lat ?? null, lng: patch.lng ?? null });
   },
 });
 
@@ -6538,6 +6568,13 @@ tool("get_body", {
 const TIME_HINT = " (have the Time V2 migrations in supabase/migrations been run?)";
 const CH_KINDS = ["place", "education", "work", "relationship", "money", "spirit", "other"] as const;
 const MS_KINDS = ["education", "work", "move", "travel", "personal", "health", "money", "spirit", "other"] as const;
+// V2.5: the Life timeline's rows and their lines (a row's main line first). An item without a line goes by its kind.
+const LIFE_ROWS: Record<string, string[]> = { places: ["places.residence", "places.trips", "places.daily"], study: ["work.main", "work.courses", "work.projects"], people: ["people.main", "people.friends", "people.family"], health: ["health.main", "health.training", "health.sleep"], spirit: ["spirit.main", "spirit.experiences", "spirit.mood"], money: ["money.main", "money.loans", "money.networth"] };
+const LIFE_LINES = ["places.residence", "places.trips", "work.main", "work.courses", "work.projects", "people.main", "people.friends", "people.family", "health.main", "spirit.main", "spirit.experiences", "money.main", "money.loans"] as const;
+const LINE_DESC = "the line on the Life timeline: places.residence (where I lived), places.trips, work.main (school, degrees, jobs), work.courses, work.projects, people.main (relationships), people.friends, people.family, health.main, spirit.main, spirit.experiences, money.main (jobs and income), money.loans. Default: by kind";
+const chLine = (c: { line?: string | null; kind?: string }) => c.line || ({ place: "places.residence", education: "work.main", work: "work.main", relationship: "people.main", money: "money.main" } as Record<string, string>)[c.kind || ""] || "spirit.main";
+const msLine = (m: { line?: string | null; kind?: string; legacy_table?: string | null }) => m.line || (m.legacy_table === "location" ? "places.trips" : ({ move: "places.residence", travel: "places.trips", education: "work.main", work: "work.main", health: "health.main", money: "money.main", personal: "people.main" } as Record<string, string>)[m.kind || ""] || "spirit.main");
+const rowOf = (line: string) => Object.keys(LIFE_ROWS).find((k) => LIFE_ROWS[k].includes(line)) || "spirit";
 // Spirit highs and lows (Time Life): a high moment rises above the Spirit baseline, a hard one dips below; strength 1 small, 2 medium, 3 big
 const IMPORTANCE = z.enum(["small", "medium", "big"]).describe("small, medium or big: dot size and whether it gets a label");
 const DIRECTION = z.enum(["high", "low"]).describe("Spirit: high for a high moment, low for a hard one");
@@ -6591,9 +6628,9 @@ async function timeFind(table: string, key: string | undefined, label: string, a
   return { row: hit[0] };
 }
 // deno-lint-ignore no-explicit-any
-const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, proposed: c.source === "proposed" });
+const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, proposed: c.source === "proposed", line: chLine(c), row: rowOf(chLine(c)) });
 // deno-lint-ignore no-explicit-any
-const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed" });
+const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed", line: msLine(m), row: rowOf(msLine(m)) });
 
 tool("get_time_stat", {
   description: "The Time and Place stat in short (the pillar key is time; place works too): free hours this week (after sleep, work and booked commitments), how many of them are already planned, what is left from now, and whether work hours or the sleep window are assumptions.",
@@ -6627,9 +6664,10 @@ tool("get_time", {
   },
 });
 tool("get_timeline", {
-  description: "The life timeline between two dates: chapters (with lane), milestones, and for zoom year or week also events, deadlines and project due dates; goals with a due date as bars. zoom life gives chapters and milestones only.",
-  inputSchema: z.object({ from: WHEN.optional().describe("default: the birth date in settings"), to: WHEN.optional().describe("default: today"), zoom: z.enum(["life", "year", "week"]).optional().describe("default life over 3 years, else year") }),
-  handler: async (a: { from?: string; to?: string; zoom?: string }) => {
+  description: "The life timeline between two dates: chapters (with lane), milestones, and for zoom year or week also events, deadlines and project due dates; goals with a due date as bars. zoom life gives chapters and milestones only. Every chapter and milestone says its row (places, study, people, health, spirit, money) and line (e.g. places.residence, places.trips, work.projects); rows limits the answer to those rows.",
+  inputSchema: z.object({ from: WHEN.optional().describe("default: the birth date in settings"), to: WHEN.optional().describe("default: today"), zoom: z.enum(["life", "year", "week"]).optional().describe("default life over 3 years, else year"),
+    rows: z.array(z.enum(["places", "study", "people", "health", "spirit", "money"])).max(6).optional().describe("only these Life timeline rows, e.g. [\"places\"]") }),
+  handler: async (a: { from?: string; to?: string; zoom?: string; rows?: string[] }) => {
     const raw = await timeRaw({ life: true, sleep: false }), T = PPTime, s = T.settings(raw.settings);
     const f = a.from ? timeWhen(a.from) : null, t = a.to ? timeWhen(a.to) : null;
     if ((a.from && !f) || (a.to && !t)) return fail("from and to must be YYYY, YYYY-MM or YYYY-MM-DD");
@@ -6641,6 +6679,15 @@ tool("get_timeline", {
     if (to < from) return fail("to is before from");
     const zoom = a.zoom || (T.diff(from, to) > 365 * 3 ? "life" : "year"), out = T.timeline(raw, from, to, zoom);
     if (zoom === "week") out.hours = T.hoursByArea(raw, from, to);
+    // V2.5: row and line on every chapter and milestone; the rows filter
+    // deno-lint-ignore no-explicit-any
+    const cById: Record<string, any> = {}, mById: Record<string, any> = {}; raw.chapters.forEach((c: any) => { cById[c.id] = c; }); raw.milestones.forEach((m: any) => { mById[m.id] = m; });
+    // deno-lint-ignore no-explicit-any
+    out.chapters = (out.chapters || []).map((c: any) => { const ln = chLine(cById[c.id] || c); return { ...c, line: ln, row: rowOf(ln) }; });
+    // deno-lint-ignore no-explicit-any
+    out.milestones = (out.milestones || []).map((m: any) => { const ln = msLine(mById[m.id] || m); return { ...m, line: ln, row: rowOf(ln) }; });
+    if (a.rows && a.rows.length) { const keep = new Set(a.rows); // deno-lint-ignore no-explicit-any
+      out.chapters = out.chapters.filter((c: any) => keep.has(c.row)); out.milestones = out.milestones.filter((m: any) => keep.has(m.row)); out.rows = a.rows; }
     if (!raw.chapters.length && !raw.milestones.length) out.note = "No chapters or milestones yet. Add them with the chapter and milestone tools.";
     return ok(out);
   },
@@ -6652,7 +6699,8 @@ tool("chapter", {
     title: z.string().min(1).max(120).optional(), kind: z.enum(CH_KINDS).optional(), place: z.string().max(120).optional(),
     start: WHEN.optional(), end: WHEN.optional(), ongoing: z.boolean().optional().describe("true clears the end date"),
     area: z.enum(AREA_INPUT).optional(), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), summary: z.string().max(600).optional(),
-    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional().describe("small, medium or big: the size of its end stations and how strongly its name shows (\"make Weimar big\")"),
+    direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional().describe("small, medium or big: the size of its end stations and how strongly its name shows (\"make that city big\")"),
+    line: z.enum(LIFE_LINES).optional().describe(LINE_DESC),
     link: z.object({ kind: z.enum(["note", "doc"]), id: z.string().uuid() }).optional().describe("attach a note (journal id) or a Knowledge document (item id)"),
     unlink: z.string().uuid().optional().describe("id of a linked note or document to detach"),
   }),
@@ -6662,7 +6710,8 @@ tool("chapter", {
     if ((a.start && !st) || (a.end && !en)) return fail("start and end must be YYYY, YYYY-MM or YYYY-MM-DD");
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
-    for (const k of ["title", "kind", "place", "colour", "summary", "direction", "strength", "importance"]) if (a[k] !== undefined) p[k] = a[k];
+    for (const k of ["title", "kind", "place", "colour", "summary", "direction", "strength", "importance", "line"]) if (a[k] !== undefined) p[k] = a[k];
+    if (a.action === "add" && !p.line && p.kind) p.line = chLine({ kind: p.kind });
     if (a.area !== undefined) p.area = normArea(a.area);
     if (st) { p.start_date = st.date; p.start_precision = st.precision; }
     if (en) { p.end_date = en.date; p.end_precision = en.precision; }
@@ -6705,18 +6754,19 @@ tool("chapter", {
   },
 });
 tool("milestone", {
-  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). Trips away from Berlin found in the location history (6+ hours more than 50 km from Home) appear as proposed travel milestones on the Life map's Places lane, titled like 'City, 3–5 May 2026': confirm one, rename it (edit with a new title) or archive it when it is wrong (it is not found again). The page updates by itself. Only store what the owner said.",
+  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). Trips away from home found in the location history (6+ hours more than 50 km from Home) are added confirmed as travel milestones on Places › Trips (line places.trips), titled like 'City, 3–5 May 2026': rename one (edit with a new title) or archive it when it is wrong (it is not found again). line moves an item to another line of its row, e.g. a course to work.courses. The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed milestone"), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
     direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional(),
+    line: z.enum(LIFE_LINES).optional().describe(LINE_DESC),
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
     const w = a.date ? timeWhen(a.date) : null; if (a.date && !w) return fail("date must be YYYY, YYYY-MM or YYYY-MM-DD");
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
-    for (const k of ["title", "kind", "note", "direction", "strength", "importance"]) if (a[k] !== undefined) p[k] = a[k];
+    for (const k of ["title", "kind", "note", "direction", "strength", "importance", "line"]) if (a[k] !== undefined) p[k] = a[k];
     if (p.direction && !p.kind && a.action === "add") p.kind = "spirit";
     if (w) { p.date = w.precision === "day" ? w.date : null; p.year = w.precision === "day" ? null : +w.date.slice(0, 4); p.month = w.precision === "month" ? +w.date.slice(5, 7) : null; }
     if (a.chapter !== undefined) { if (!a.chapter) p.chapter_id = null; else { const c = await timeFind("life_chapters", a.chapter, "chapter"); if (c.error) return fail(c.error); p.chapter_id = c.row.id; } }
@@ -6732,7 +6782,7 @@ tool("milestone", {
       // deno-lint-ignore no-explicit-any
       const same = ((await owned("milestones").is("archived_at", null).eq("title", a.title)).data || []).filter((m: any) => PPTime.milestoneDate(m) === w.date);
       if (same.length) return ok({ ok: true, result: "already there", milestone: milestoneOut(same[0]) });
-      const ins = await db.from("milestones").insert({ ...p, kind: p.kind || "other", user_id: OWNER, source: whoAmI() }).select().single();
+      const ins = await db.from("milestones").insert({ ...p, kind: p.kind || "other", line: p.line || msLine({ kind: p.kind || "other" }), user_id: OWNER, source: whoAmI() }).select().single();
       if (ins.error) return fail(ins.error.message + TIME_HINT);
       return ok({ ok: true, result: "added", milestone: milestoneOut(ins.data) });
     }
@@ -7304,7 +7354,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.10.0";
+const CONNECTOR_VERSION = "2.11.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7428,7 +7478,7 @@ merged("memory_read", "Read Claude's memory. actions: get (one entry by key or i
   { when: { action: "get" }, tool: "memory_get" }, { when: { action: "search" }, tool: "memory_search" },
   { when: { action: "overview" }, tool: "memory_overview" }, { when: { action: "topics" }, tool: "memory_topics" },
 ]);
-merged("place", "Places on the Location page, and places the owner likes or wants to try. actions: create (name with address, a place's name (Berlin first), or here: true for where the owner is now; liked, status liked|want_to_go, category, note, rating), edit (also rename a place the owner has been: 'call this place X').", ["action"], [
+merged("place", "Places on the Location page, and places the owner likes or wants to try. actions: create (name with address, a place's name (Berlin first), or here: true for where the owner is now; liked, status liked|want_to_go, category, note, rating), edit (by id, by name with place, or here: true for the saved place where the owner is now; also rename a place the owner has been: 'call this place X'; category decides how stays there are labelled: 'this place is my gym' = edit here: true category sport, 'Holmes Place is sport' = edit place 'Holmes Place' category sport).", ["action"], [
   { when: { action: "create" }, tool: "create_place" }, { when: { action: "edit" }, tool: "edit_place" },
 ]);
 merged("scenario", "Scenarios for a decision. actions: create (under an action, optionally under another scenario), edit.", ["action"], [
