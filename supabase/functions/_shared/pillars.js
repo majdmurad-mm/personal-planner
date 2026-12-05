@@ -140,7 +140,7 @@
     var disp = has ? [m.word ? m.word + (m.emotion ? " · " + m.emotion : "") : null, l ? "life force " + l.value : null].filter(Boolean).join(" · ") : null;
     var trend = l ? l.trend : m.trend || null;
     return Object.assign(P.stat("spirit", { value: !has ? null : l ? l.value : m.avg, display: disp, label: "mood · life force", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
-      note: !has ? "No mood or experiences yet." : (m.words ? "Week: " + m.words : "No mood this week") + (l ? "; life force " + l.value : "") }), { mood: m, life_force: l });
+      note: !has ? "No mood or experiences yet." : (m.words ? "Week: " + m.words : "No mood this week") + (l ? "; life force " + l.value : "") }), { mood: m, life_force: l, curve: st.curve || null });
   };
   /* Planner: admin tasks done this week against planned, and how many Planner tasks are overdue (PPPlan.stat). */
   P.plannerStat = function (st) {

@@ -6,7 +6,7 @@
 // connection; this just gets the UI itself on screen fast and offline-tolerant.
 // Bump BUILD on every release (the old caches are dropped on activate). Code files go network-first anyway, so a new
 // deploy shows on a normal reload even if this is forgotten; the bump only clears out old copies.
-var BUILD = "2026-12-05-v2.5";
+var BUILD = "2026-12-05-v2.7";
 var CACHE_NAME = "planner-shell-v7-" + BUILD;
 var SHELL_FILES = ["./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 

@@ -207,3 +207,10 @@ html[data-theme="dark"] .term.nv.ppui{ color-scheme:dark; }
 .nv.ppui .nv-btn:active{ box-shadow:var(--inset); }
 .nv.ppui .side-link-badge{ box-shadow:var(--elev-list); }
 @media (prefers-reduced-motion:reduce){ .nv.ppui .side-link:hover .nv-ic{ transform:none; } }
+
+/* V2.7: on phones the sidebar button has its own space at the top of the page (the page already keeps 56 px free above its content; the button now scrolls away with it
+   instead of floating over the content); with the drawer open it stays fixed as the close button */
+@media (max-width:820px), (max-height:500px) and (orientation:landscape){
+  .sidebar-toggle-btn, html[data-sidebar-collapsed] .sidebar-toggle-btn{ position:absolute; }
+  html[data-mobile-menu-open] .sidebar-toggle-btn{ position:fixed; }
+}

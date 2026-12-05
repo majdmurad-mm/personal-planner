@@ -3013,3 +3013,124 @@ coordinates, place names of private spots, people's names or notes appear in thi
 - Report only, see the V2.5 report. One change made because it is part of this round's own files: the committed
   migration 019100 and its rollback no longer name places or dates (the full owner copy is in `data/private/v25/`,
   gitignored), and two example texts that used a real place name were made neutral.
+
+# V2.7: durations on the Life timeline, mood as the Spirit curve, people on trips, place names, phone (5 Dec 2026)
+
+The first V2.7 brief and its add-on ran together (the add-on arrived before the first was finished). Where they
+disagree, the add-on won. V2.6 (security and Netlify) stayed on the shelf: no `v2.6` branch, no Netlify config and no
+rotated keys were found in the repo. Names, places and dates of the owner's own data are not written here.
+
+## Durations
+
+**`until` + `until_precision` + `ongoing` on milestones.** `until` is a date like `date`; a month or a year means its
+last day, and the precision is kept. `ongoing` runs to today and clears `until`. A check keeps `until` on or after the
+start and never together with `ongoing`. *Why:* the same precision rules as the start, one place for "still going".
+*Other options:* an `end_date` copied from chapters (two names for one idea); a duration in days (cannot say "March").
+
+**Edit the existing milestone, never add a second.** Both connectors' `milestone` tools take `until` and `ongoing`
+on add and edit; `until: null` with `ongoing: false` makes a point again. The voice tool can now edit (by title or id).
+The tool texts and the server instructions say in plain words that "lasted" or "still going" sets these on that
+milestone. History: the existing `log_activity` trigger already logs every milestone change, so each edit can be
+undone from the activity log; the edit result also returns what it `was`.
+
+**Trips are stretches; short ones at least 6 px; overlapping stretches merge.** The 14 trip milestones got `until`
+from their own titles (owner data step in `data/private/v27/`); new trips from the location history are saved with
+their last day. On the Life map a trip is a bar from its first to the end of its last day; stretches that overlap or
+sit within 16 px become one marker with the count, drawn over their whole span. *Other options:* a dot with a tail
+(harder to read), no merging (overlapping bars hide each other).
+
+**Other stretches draw as a bar on their own line, with an arrow while ongoing.** Spirit stretches are the curve
+itself (no bar), with a small cap at the end, or "ongoing" written at today.
+
+**Changing kind without a line moves the milestone.** When an edit gives a new kind and no line, the line follows the
+kind (personal → people.main). *Why:* the brief's "changing kind didn't move it". An explicit line still wins.
+
+## The Spirit curve (replaces the mood sub-line)
+
+**One shared function, `PPSpirit.curve` (`_shared/spirit.js`).** The Life map, the Spirit page (a six-month line under
+the mood graph) and `get_spirit_stat` (`curve.today`, `curve.week_avg`, a word, `from_mood`) call it, so they agree.
+Values run from -1 to +1, 0 is the baseline; no numbers are shown on the pages.
+
+**Without daily mood, the moments shape it.** A point is a raised-cosine bump 12 days wide per strength. A stretch eases
+in over 5 days, holds its full depth for its whole length and eases back over 30 days per strength. Ongoing holds up
+to today and lifts only slowly: depth × 1 / (1 + years / 4). Lows and highs combine as the highest high plus the lowest
+low, so two lows of one hard time stay one continuous line instead of deepening each other. *Other options:* summing
+every moment (a run of lows would fall off the scale); exponential decay (no plateau, so a stretch would not hold).
+
+**With daily mood, the mood sets the line; a stretch bounds it.** The mood is PPMood.day (the owner's word, then
+conversation, then sleep and stress), amplitude / 2, averaged over the 7 days around each day, gaps skipped. On mood
+days a low stretch keeps the line at least as low as the stretch, a high stretch at least as high (the add-on's rule;
+the first brief's version, where a good day could lift the line a third of the way, was replaced). Points do not bound
+the mood. *Consequence, said plainly:* while an ongoing low is deep, better days do not lift the line above it; lower
+days still show.
+
+**No jump.** The mix weight is the share of the 7 days around a day that have a mood, so the line moves gradually from
+the moment-shaped past into the mood-driven present. The test checks the largest day-to-day step there is under 0.2.
+
+**Hover shows the raw day.** Hovering the Spirit line shows that day's mood in words and where it came from.
+
+**Legend:** "Spirit: daily mood where logged, otherwise your high and low moments." (`PPSpirit.CURVE_LEGEND`).
+
+**Care around the hard time.** No score, no "recovery" or "improving" wording on the map, the Spirit page or in the
+tool texts; the stat gives a word ("below your baseline") and the server instructions ask Claude never to speak of
+scores or recovery around a loss.
+
+## Experiences
+
+**One purple, `--p-experience`: #7A4CC2 light, #B79AF2 dark.** Used on the Life map, the Spirit page (pins, cards,
+size dots) and the Day page (a dot by each experience), sized by how big it was. *Why:* distinct from every pillar
+colour and from the slate of hard moments. Experiences no longer get a twin dot on the Spirit main line.
+
+## People
+
+**Trips attached to people: a link table `milestone_people`** (milestone, person, optional role with / visiting /
+stayed with), owner-only RLS, archived never deleted, logged in the activity log. Both connectors: `people` (set),
+`add_person`, `remove_person` on `milestone`; `get_person_context` returns `tripsTogether`, `lastTripTogether` and
+`experiencesShared`; `get_timeline` lists people per milestone. Experiences keep their existing `people` array (it is
+already a link both ways), so no second table. *Other options:* a people array on milestones (no role, no history).
+
+**The 8 trip links from the brief were made; the notes were kept.** The two summer-festival trips and one late-autumn
+trip also match experiences that list the same person, but the brief did not list them, so they were left unlinked
+and are named in the report as a suggestion.
+
+**Where the shared trips show.** Hover and the trip's detail panel list the people; the person's page has "Trips
+together" and "Experiences shared", newest first; on the People row each shared trip is a small marker on that
+person's line (Close friends or Family where they are in one, else the main line).
+
+**People's homes.** `edit_person` takes `location`, `homeAddress` (geocoded server-side), `homeLat`/`homeLng` and
+`homePlaceId` (a saved place by id or name); `people.home_place_id` makes the pin follow the place. A new voice tool
+`person` sets where someone lives and their home. The Places map page has no people layer; the map with people pins is
+the Location page, and its pins now follow a home place.
+
+## Places
+
+**Names.** Visits within 75 m of a saved place now count under that place (nearest wins); split rows of one saved place
+are merged; a cluster Google marked mostly as home and not a saved place is labelled "Former home · street (until
+month)"; a spot without its own cached name takes the nearest cached name within 250 m; the rest are named by the new
+`place-names` edge function (OpenStreetMap reverse geocoding, cached in `location_names`, 25 per call, most visited
+first, one request a second, no coordinates in its logs; the spots go in the request body, never a URL).
+
+**The two Homes.** In the data there is one saved Home and all its stays are within a few metres; the second row came
+from the list's greedy clustering splitting the stays around one saved place. Fixed by the merge above (a duplicate,
+nothing to archive). The previous flat was a separate cluster under its street name; it is now a saved place of its
+own (added by the owner on 5 Dec).
+
+**Geocoding 403.** Nominatim refuses some cloud servers' addresses with HTTP 403 (no key or quota is involved; it
+works from the owner's computer). The connector and the naming function now fall back to Photon (photon.komoot.io, the
+same OpenStreetMap data, no key); the error names each service that failed. *Other options:* a keyed geocoder (a
+secret to manage and a third party with the owner's addresses).
+
+## Phone and speed
+
+**Present no longer waits for the location history.** It was read (with up to three city lookups, a second apart)
+before the first draw. It now loads after the first draw and is handed to the page when it arrives; only the Places
+page waits for it. The Command Center's scripts and reads start alongside the Time data when Present opens. Locally
+Present drew in about 1.1 s (about 3 s before).
+
+**Phone layout (under 640 px).** Date under the title (the stray separator is gone), the work-hours note on one line,
+the four tabs compact enough to fit, on Places the map first at 60 % of the screen with the range and layers below in
+rows that scroll sideways, the sidebar button scrolls away with the page header instead of floating over content, the
+Life map opens on the last two years (drag sideways, pinch to zoom; the row labels stay on the left).
+
+**Mini map on trip hover** uses the Places page's basemap (Esri canvas base and labels) for single trips and bundles,
+on hover and on tap.

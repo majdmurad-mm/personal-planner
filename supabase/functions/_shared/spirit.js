@@ -151,11 +151,82 @@
     return { base: Math.round(base * 100) / 100, types: types, people: people, hidden: group(function (e) { return [e.type]; }).filter(function (x) { return x.n < S.MIN_EXAMPLES; }).length };
   };
 
+  /* ---------- V2.7: the Spirit curve (the Spirit row's main line on the Life timeline) ----------
+     One value per day, from -1 (as low as a big hard moment) to +1 (as high as a big high one), 0 = the baseline.
+     MOMENTS: Spirit milestones and chapters the owner gave a direction (high or low) and a strength (1–3).
+       a point     a short raised-cosine bump around its day, 12 days wide per strength, then back on the baseline
+       a stretch   (milestone with until, or a chapter) eases in over 5 days, holds its full depth for its whole length,
+                   then eases back gradually over 30 days per strength
+       ongoing     (milestone ongoing, or a chapter without an end) holds up to today and lifts only slowly: its depth
+                   is strength/3 × 1 / (1 + years since it began / 4)
+       Lows and highs combine as (the highest high) + (the lowest low), so overlapping lows never deepen each other and a
+       hard time running into another stays one continuous line.
+     DAILY MOOD (PPMood.day via S.moods: the owner's word, then the reading from conversation, then sleep and stress):
+       amplitude / 2, averaged over the 7 days around a day (days without a mood are skipped, never 0).
+     BLEND: w = the share of those 7 days (up to today) that have a mood. Where w is 0 the moments shape the line; where
+       it is 1 the mood sets it; in between the two are mixed, so the move from the moment-shaped past into the
+       mood-driven present has no jump. A stretch on mood days is a bound (V2.7 add-on): a low stretch keeps the line
+       at least as low as the stretch says (a lower mood still shows), a high stretch at least as high, so one good day
+       never erases a long hard time. Single moments (points) do not bound the mood; the day's own mood speaks for it.
+     The Spirit page, get_spirit_stat and the Life map all call this. */
+  S.CURVE = { pointDays: 12, easeIn: 5, tailDays: 30, liftYears: 4 };
+  var dateOf = function (r) { if (r.date) return day(r.date); if (r.start_date) return day(r.start_date); if (r.year) return r.year + "-" + (r.month ? (r.month < 10 ? "0" : "") + r.month : "01") + "-01"; return null; };
+  /* the moments in milestones and chapters (rows as stored, or as metro/the page shape them) */
+  S.moments = function (milestones, chapters) {
+    var out = [];
+    (milestones || []).forEach(function (m) {
+      if (m.archived_at || (m.direction !== "high" && m.direction !== "low")) return; var d = dateOf(m); if (!d) return;
+      out.push({ id: m.id, title: m.title, start: d, end: m.ongoing ? null : day(m.until) || null, ongoing: !!m.ongoing, stretch: !!(m.ongoing || m.until), dir: m.direction === "high" ? 1 : -1, amp: +m.strength || 2 });
+    });
+    (chapters || []).forEach(function (c) {
+      if (c.archived_at || (c.direction !== "high" && c.direction !== "low")) return; var d = day(c.start_date || c.start); if (!d) return;
+      var e = day(c.end_date || c.end); out.push({ id: c.id, title: c.title, start: d, end: e || null, ongoing: !e, stretch: true, dir: c.direction === "high" ? 1 : -1, amp: +c.strength || 2 });
+    });
+    return out;
+  };
+  /* one moment's value on day d (signed) */
+  S.momentAt = function (m, d, today) {
+    var C = S.CURVE, A = m.dir * m.amp / 3, rel = days(m.start, d);
+    if (!m.stretch) { var hw = C.pointDays * m.amp, dd = Math.abs(rel); return dd < hw ? A * 0.5 * (1 + Math.cos(Math.PI * dd / hw)) : 0; }
+    if (rel < 0) return rel > -C.easeIn ? A * 0.5 * (1 - Math.cos(Math.PI * (rel + C.easeIn) / C.easeIn)) : 0;
+    if (m.ongoing) return d > today ? 0 : A / (1 + rel / 365.25 / C.liftYears);
+    var len = days(m.start, m.end); if (rel <= len) return A;
+    var tail = C.tailDays * m.amp, after = rel - len; return after < tail ? A * 0.5 * (1 + Math.cos(Math.PI * after / tail)) : 0;
+  };
+  /* the moments alone on day d: { hi, lo, v } */
+  S.momentsAt = function (moments, d, today) {
+    var hi = 0, lo = 0; (moments || []).forEach(function (m) { var v = S.momentAt(m, d, today); if (v > hi) hi = v; if (v < lo) lo = v; });
+    return { hi: hi, lo: lo, v: Math.max(-1, Math.min(1, hi + lo)) };
+  };
+  /* the curve from..to (dates): [{ date, value, moments, mood (that day's amplitude / 2, or null), w }] */
+  S.curve = function (o) {
+    var moods = o.moods || {}, mo = o.moments || [], st = mo.filter(function (m) { return m.stretch; }), today = o.today, out = [], amp = function (d) { var m = moods[d]; return m && m.amplitude != null ? m.amplitude / 2 : null; };
+    var to = o.to && o.to < today ? o.to : today;
+    for (var d = o.from; d <= to; d = add(d, 1)) {
+      var ms = S.momentsAt(mo, d, today), sum = 0, n = 0, slots = 0;
+      for (var k = -3; k <= 3; k++) { var dk = add(d, k); if (dk > today) continue; slots++; var a = amp(dk); if (a != null) { sum += a; n++; } }
+      var w = slots ? n / slots : 0, v = ms.v;
+      if (n) {
+        var m7 = sum / n, bl = m7, sv = S.momentsAt(st, d, today).v;
+        if (sv < 0) bl = Math.min(m7, sv); else if (sv > 0) bl = Math.max(m7, sv);   // a stretch bounds the mood
+        v = (1 - w) * ms.v + w * bl;
+      }
+      out.push({ date: d, value: Math.round(v * 1000) / 1000, moments: Math.round(ms.v * 1000) / 1000, mood: amp(d), w: Math.round(w * 100) / 100 });
+    }
+    return out;
+  };
+  /* a calm word for a curve value (no scores, no "improving": just where the line is) */
+  S.curveWord = function (v) { return v == null ? null : v <= -0.15 ? "below your baseline" : v >= 0.15 ? "above your baseline" : "near your baseline"; };
+  S.CURVE_LEGEND = "Spirit: daily mood where logged, otherwise your high and low moments.";
+
   /* ---------- the stat ---------- */
   S.stat = function (raw, today) {
     var moods = S.moods(raw), w = S.week(moods, today), set = S.settings(raw.settings), lf = S.lifeForce(raw.experiences, today, set);
+    var cv = S.curve({ moods: moods, moments: S.moments(raw.milestones, raw.chapters), from: add(today, -6), to: today, today: today });
+    var now = cv.length ? cv[cv.length - 1] : null, wk = cv.length ? cv.reduce(function (a, b) { return a + b.value; }, 0) / cv.length : null;
     return { mood: { avg: w.avg, word: w.word, emotion: w.emotion, words: w.words, trend: w.trend, known_days: w.known },
-      life_force: lf ? { value: lf.value, trend: S.lifeTrend(raw.experiences, today, set), since_last: lf.sinceLast, explain: S.explain(lf) } : null, as_of: today };
+      life_force: lf ? { value: lf.value, trend: S.lifeTrend(raw.experiences, today, set), since_last: lf.sinceLast, explain: S.explain(lf) } : null,
+      curve: now ? { today: now.value, week_avg: Math.round(wk * 1000) / 1000, word: S.curveWord(now.value), from_mood: now.w, legend: S.CURVE_LEGEND } : null, as_of: today };
   };
   /* one or two gentle sentences, no journal text */
   S.say = function (st) {

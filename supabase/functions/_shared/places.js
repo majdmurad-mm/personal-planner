@@ -7,7 +7,9 @@
      gps_pings: live points (app GPS, OwnTracks) and the imported points. A day that has imported visits uses them;
      any other day groups its pings into stays: 10+ minutes within 100 m. Gaps between stays are trips.
    NAMES, in order: a saved place within 150 m (Home, Work, Places and map) → a cached reverse-geocoded area
-     (street or neighbourhood; the city is added when it is not the home city) → "Unknown place".
+     (street or neighbourhood; the city is added when it is not the home city), its own ~100 m cell first, else the
+     nearest cached name within 250 m (V2.7) → "Unknown place". The place-names edge function fills the cache
+     server-side (OpenStreetMap reverse geocoding, cached in location_names, no coordinates in its logs).
    DAYS AWAY: "away" (the Year matrix's travelling) = a stay more than 50 km from Home that day; a trip is a run of away
      days with at least one day of 6+ hours that far, named by the city where most of the time was spent. "around" = a
      stay 2+ km from Home but not away; "home" = otherwise. Home is the home of that time: the last stay Google marked
@@ -16,7 +18,7 @@
    Times are Europe/Berlin. */
 (function (g) {
   var P = {}, TZ = "Europe/Berlin";
-  P.STAY_MIN = 10; P.STAY_RADIUS = 100; P.NAME_RADIUS = 150; P.AWAY_KM = 50; P.AWAY_HOURS = 6; P.AROUND_KM = 2;
+  P.STAY_MIN = 10; P.STAY_RADIUS = 100; P.NAME_RADIUS = 150; P.NAME_NEAR = 250; P.MATCH_RADIUS = 75; P.AWAY_KM = 50; P.AWAY_HOURS = 6; P.AROUND_KM = 2;
   var dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
   var hmFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -82,6 +84,8 @@
     (places || []).forEach(function (p) { if (p.archived_at || p.lat == null) return; var d = P.dist(lat, lng, p.lat, p.lng); if (d <= P.NAME_RADIUS && d < bd) { bd = d; best = p; } });
     if (best) return { name: best.name, kind: "place", place_id: best.id || null, liked: !!best.liked && best.status !== "want_to_go", want: best.status === "want_to_go", category: best.category || null };
     var map = names && !Array.isArray(names) ? names : null, k = P.key(lat, lng), n = map ? map[k] : (names || []).filter(function (r) { return r.key === k; })[0];
+    // V2.7: no name for this ~100 m cell: the nearest cached name within 250 m (a street or venue next door)
+    if (!n || !(n.name || n.area || n.city)) { var nb = null, nd = P.NAME_NEAR; (map ? Object.keys(map).map(function (x) { return map[x]; }) : (names || [])).forEach(function (r) { if (!r || r.lat == null || !(r.name || r.area || r.city)) return; var dd = P.dist(lat, lng, +r.lat, +r.lng); if (dd <= nd) { nd = dd; nb = r; } }); if (nb) n = nb; }
     if (n && (n.name || n.area || n.city)) {
       var homeCity = o.homeCity || "Berlin", local = n.name || n.area || n.city;
       var label = n.city && n.city !== homeCity && local !== n.city ? local + ", " + n.city : local;
@@ -97,6 +101,15 @@
     var street = a.road || a.pedestrian || a.footway || a.square || null, area = a.neighbourhood || a.quarter || a.suburb || a.city_district || a.village || a.hamlet || null;
     var city = a.city || a.town || a.village || a.municipality || a.county || a.state || null;
     return { key: P.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: street || area || (j && j.name) || null, area: area, city: city, country: a.country || null, country_code: a.country_code ? String(a.country_code).toUpperCase() : null };
+  };
+  /* V2.7: Photon (photon.komoot.io, OpenStreetMap data, no key) answers when Nominatim refuses a server (it blocks some
+     cloud addresses with HTTP 403). The same row shape as fromNominatim. */
+  P.photonReverseUrl = function (lat, lng) { return "https://photon.komoot.io/reverse?lang=en&lat=" + (+lat).toFixed(4) + "&lon=" + (+lng).toFixed(4); };
+  P.fromPhoton = function (lat, lng, j) {
+    var f = j && j.features && j.features[0], a = (f && f.properties) || {};
+    var venue = a.osm_key && a.osm_key !== "place" && a.osm_key !== "highway" && a.osm_key !== "building" ? a.name : null;
+    var street = a.street || (a.osm_key === "highway" ? a.name : null), area = a.district || a.locality || a.suburb || null, city = a.city || a.town || a.village || a.county || a.state || null;
+    return { key: P.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: venue || street || area || null, area: area, city: city, country: a.country || null, country_code: a.countrycode ? String(a.countrycode).toUpperCase() : null };
   };
   P.reverseUrl = function (lat, lng) { return "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=17&accept-language=en&lat=" + (+lat).toFixed(4) + "&lon=" + (+lng).toFixed(4); };
 
@@ -211,19 +224,32 @@
      like any stay (saved place, else the cached area). [{ key, lat, lng, name, kind, visits, first, last, hours, liked }],
      most visited first. Optional from/to (dates) limit the stays counted. */
   P.known = function (visits, places, names, o) {
-    o = o || {}; var map = Array.isArray(names) ? P.namesMap(names) : (names || {}), cl = [];
+    o = o || {}; var map = Array.isArray(names) ? P.namesMap(names) : (names || {}), cl = [], byPlace = {};
+    var saved = (places || []).filter(function (p) { return !p.archived_at && p.lat != null && p.lng != null; });
     (visits || []).forEach(function (v) {
       if (v.archived_at) return; var d = P.date(v.start_time); if ((o.from && d < o.from) || (o.to && d > o.to)) return;
       var lat = +v.lat, lng = +v.lng, h = Math.max(0, (P.ms(v.end_time) - P.ms(v.start_time)) / 3600000), c = null;
-      for (var i = 0; i < cl.length; i++) if (P.dist(cl[i].lat, cl[i].lng, lat, lng) <= P.NAME_RADIUS) { c = cl[i]; break; }
-      if (!c) { c = { lat: lat, lng: lng, n: 0, hours: 0, first: d, last: d }; cl.push(c); }
+      // V2.7: a stay within 75 m of a saved place belongs to that place (the nearest), wherever the other stays drift
+      var sp = null, sd = P.MATCH_RADIUS; saved.forEach(function (p) { var dd = P.dist(lat, lng, +p.lat, +p.lng); if (dd <= sd) { sd = dd; sp = p; } });
+      if (sp) { var pk = sp.id || sp.name; c = byPlace[pk]; if (!c) { c = byPlace[pk] = { lat: +sp.lat, lng: +sp.lng, n: 0, hours: 0, first: d, last: d, homeN: 0, homeLast: null, fixed: true }; cl.push(c); } }
+      else for (var i = 0; i < cl.length; i++) if (!cl[i].fixed && P.dist(cl[i].lat, cl[i].lng, lat, lng) <= P.NAME_RADIUS) { c = cl[i]; break; }
+      if (!c) { c = { lat: lat, lng: lng, n: 0, hours: 0, first: d, last: d, homeN: 0, homeLast: null }; cl.push(c); }
       c.n++; c.hours += h; if (d < c.first) c.first = d; if (d > c.last) c.last = d;
-      c.lat += (lat - c.lat) / c.n; c.lng += (lng - c.lng) / c.n;   // the middle of its visits names it
+      if (/^(HOME|INFERRED_HOME)$/.test(v.semantic_type || "")) { c.homeN++; if (!c.homeLast || d > c.homeLast) c.homeLast = d; }
+      if (!c.fixed) { c.lat += (lat - c.lat) / c.n; c.lng += (lng - c.lng) / c.n; }   // the middle of its visits names it (a saved place keeps its own point)
     });
-    return cl.filter(function (c) { return c.n > (o.min || 1); }).map(function (c) {
-      var nm = P.name(c.lat, c.lng, places, map, o);
-      return { key: P.key(c.lat, c.lng), lat: c.lat, lng: c.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, visits: c.n, first: c.first, last: c.last, hours: Math.round(c.hours * 10) / 10 };
-    }).sort(function (a, b) { return b.visits - a.visits || b.hours - a.hours; });
+    var MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], my = function (d) { return MONS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); };
+    var rows = cl.map(function (c) {
+      var nm = P.name(c.lat, c.lng, places, map, o), r = { key: P.key(c.lat, c.lng), lat: c.lat, lng: c.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, visits: c.n, first: c.first, last: c.last, hours: c.hours, homeN: c.homeN, homeLast: c.homeLast };
+      // V2.7: a home before the saved Home (Google marked most stays there as home): "Former home · <street>, until <month>"
+      if (nm.kind !== "place" && c.homeN >= 5 && c.homeN >= c.n / 2) { r.formerHome = true; r.name = "Former home" + (nm.kind === "area" ? " · " + nm.name : "") + " (until " + my(c.homeLast) + ")"; r.kind = "home"; }
+      return r;
+    });
+    // V2.7: two clusters that both fall in the same saved place (the stays drift around it) are one row, not two
+    var bySaved = {}, out = [];
+    rows.forEach(function (r) { var k = r.kind === "place" ? r.place_id || "n:" + r.name : null; if (!k) { out.push(r); return; } var m = bySaved[k]; if (!m) { bySaved[k] = r; out.push(r); return; }
+      var t = m.visits + r.visits; m.lat = (m.lat * m.visits + r.lat * r.visits) / t; m.lng = (m.lng * m.visits + r.lng * r.visits) / t; m.visits = t; m.hours += r.hours; if (r.first < m.first) m.first = r.first; if (r.last > m.last) m.last = r.last; });
+    return out.filter(function (r) { return r.visits > (o.min || 1); }).map(function (r) { r.hours = Math.round(r.hours * 10) / 10; delete r.homeN; delete r.homeLast; return r; }).sort(function (a, b) { return b.visits - a.visits || b.hours - a.hours; });
   };
   /* Hours per saved place per week or month: { rows: [{ place, periods: { "2026-W48" | "2026-11": hours } }] }. */
   P.timeAt = function (visits, places, by, o) {

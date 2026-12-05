@@ -143,16 +143,32 @@ async function geocode(query: string, limit = 1): Promise<{ hits: GeoHit[]; erro
       "https://nominatim.openstreetmap.org/search?format=json&limit=" + limit + "&q=" + encodeURIComponent(query),
       { headers: { "Accept": "application/json", "User-Agent": NOMINATIM_UA } },
     );
-    if (!res.ok) return { hits: [], error: "geocoder returned HTTP " + res.status };
+    if (!res.ok) return photon(query, limit, "Nominatim (openstreetmap.org) returned HTTP " + res.status);
     const rows = await res.json();
-    if (!Array.isArray(rows)) return { hits: [], error: "geocoder returned an unexpected response" };
+    if (!Array.isArray(rows)) return photon(query, limit, "Nominatim (openstreetmap.org) returned an unexpected response");
     return {
       hits: rows.map((r: any) => ({
         lat: Number(r.lat), lng: Number(r.lon), displayName: String(r.display_name || query),
       })).filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng)),
     };
   } catch (e) {
-    return { hits: [], error: "geocoder unreachable: " + ((e as Error).message || String(e)) };
+    return photon(query, limit, "Nominatim (openstreetmap.org) was unreachable (" + ((e as Error).message || String(e)) + ")");
+  }
+}
+// V2.7: Nominatim refuses some cloud servers with HTTP 403 (the 5 Dec failure: no key or quota involved, the server's
+// address was blocked). Photon (photon.komoot.io, the same OpenStreetMap data, no key) answers instead. When both fail
+// the error names both services. Nothing here is a secret; queries are never logged.
+async function photon(query: string, limit: number, why: string): Promise<{ hits: GeoHit[]; error?: string }> {
+  try {
+    const res = await fetch("https://photon.komoot.io/api/?lang=en&limit=" + limit + "&q=" + encodeURIComponent(query), { headers: { "Accept": "application/json", "User-Agent": NOMINATIM_UA } });
+    if (!res.ok) return { hits: [], error: "address lookup failed: " + why + ", and Photon (photon.komoot.io) returned HTTP " + res.status + ". Pass lat and lng instead." };
+    const j = await res.json();
+    // deno-lint-ignore no-explicit-any
+    const hits = ((j && j.features) || []).map((f: any) => { const p = f.properties || {}, c = (f.geometry && f.geometry.coordinates) || []; return { lat: Number(c[1]), lng: Number(c[0]), displayName: [p.name, p.street && p.housenumber ? p.street + " " + p.housenumber : p.street, p.city || p.town || p.village, p.country].filter(Boolean).join(", ") || query }; })
+      .filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng));
+    return hits.length ? { hits } : { hits: [], error: "address lookup found nothing for that address (" + why + "; Photon found no match). Pass lat and lng instead." };
+  } catch (e) {
+    return { hits: [], error: "address lookup failed: " + why + ", and Photon (photon.komoot.io) was unreachable. Pass lat and lng instead." };
   }
 }
 function validCoords(lat: unknown, lng: unknown): boolean {
@@ -2975,9 +2991,13 @@ tool("create_person", {
 });
 
 tool("edit_person", {
-  description: "Edit an existing person by id: name, relationship, contact, notes, group, job, about (what they do), or birthday (shows in People's Coming up). Only the fields you pass are changed. For things found online use save_person_research instead of notes.",
+  description: "Edit an existing person by id (or exact name): name, relationship, contact, notes, group, job, about (what they do), birthday (shows in People's Coming up), and V2.7 where they live: location (the text, e.g. 'Rome, Italy'), their home pin from homeAddress (geocoded server-side) or homeLat/homeLng, or homePlaceId (a saved place's id or name: their home pin then follows that place; null unlinks it). Only the fields you pass are changed. For things found online use save_person_research instead of notes.",
   inputSchema: z.object({
-    id: z.string(),
+    id: z.string().describe("the person's id, or their name (must match exactly one person)"),
+    location: z.string().max(160).nullable().optional().describe("V2.7: where they live, as text ('Rome, Italy'); null clears it"),
+    homeAddress: z.string().max(300).nullable().optional().describe("V2.7: their home address; geocoded server-side when no homeLat/homeLng are given; null clears the home pin"),
+    homeLat: z.number().min(-90).max(90).optional(), homeLng: z.number().min(-180).max(180).optional(),
+    homePlaceId: z.string().max(160).nullable().optional().describe("V2.7: a saved place (id or name) that is their home; their pin follows it; null unlinks"),
     name: z.string().optional(),
     relationship: z.enum(RELATIONSHIPS).optional(),
     contact: z.string().optional(),
@@ -2991,6 +3011,27 @@ tool("edit_person", {
   }),
   handler: async (args: any) => {
     const patch: Record<string, unknown> = {};
+    // V2.7: an id or a name
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(args.id || ""))) { const fp = await findPerson(args.id); if (fp.error) return fail(fp.error); args.id = fp.person.id; }
+    if (args.location !== undefined) patch.location = args.location ? String(args.location).trim() : null;
+    let homeNote: string | undefined;
+    if (args.homePlaceId !== undefined) {
+      if (args.homePlaceId === null || args.homePlaceId === "") patch.home_place_id = null;
+      else {
+        const all = ((await owned("points_of_interest").is("archived_at", null)).data || []) as any[], key = String(args.homePlaceId).trim().toLowerCase();
+        let hit = all.filter((p) => p.id === args.homePlaceId); if (!hit.length) hit = all.filter((p) => String(p.name).toLowerCase() === key); if (!hit.length) hit = all.filter((p) => String(p.name).toLowerCase().includes(key));
+        if (hit.length !== 1) return fail(hit.length ? "more than one saved place matches \"" + args.homePlaceId + "\": " + hit.slice(0, 5).map((p) => p.name).join(", ") : "no saved place called \"" + args.homePlaceId + "\"");
+        patch.home_place_id = hit[0].id; patch.home_lat = hit[0].lat; patch.home_lng = hit[0].lng; homeNote = "home pin follows the saved place " + hit[0].name;
+      }
+    }
+    if (args.homeAddress !== undefined || (args.homeLat !== undefined && args.homeLng !== undefined)) {
+      if (args.homeAddress === null && args.homeLat === undefined) { patch.home_address = null; patch.home_lat = null; patch.home_lng = null; patch.home_place_id = null; }
+      else {
+        const r = await resolvePlace({ address: args.homeAddress || undefined, lat: args.homeLat, lng: args.homeLng });
+        if (r.error) return fail(r.error);
+        patch.home_address = args.homeAddress || null; patch.home_lat = r.lat; patch.home_lng = r.lng; patch.home_place_id = null; homeNote = "home pin set" + (r.resolvedFrom ? " (" + r.resolvedFrom + ")" : "");
+      }
+    }
     if (args.job !== undefined) patch.job = args.job || null;
     if (args.about !== undefined) patch.about = args.about || null;
     if (args.birthdayMonth !== undefined) patch.birthday_month = args.birthdayMonth;
@@ -3003,7 +3044,7 @@ tool("edit_person", {
     if (args.socialGroup !== undefined) patch.social_group = args.socialGroup || null;
     const { error } = await safeWrite((p) => db.from("people").update(p).eq("id", args.id).eq("user_id", OWNER), patch);
     if (error) return fail(error.message);
-    return ok({ ok: true });
+    return ok({ ok: true, changed: Object.keys(patch).filter((k) => k !== "home_lat" && k !== "home_lng"), home: homeNote });
   },
 });
 
@@ -3315,7 +3356,7 @@ tool("save_person_research", {
 
 tool("get_person_context", {
   description:
-    "Everything the planner knows about one person, in one call: profile, where they stand (circle, quality, energy, rhythm), last contact, the current situation note and recent history, who they are linked to, open actions and upcoming events linked to them, and recent notes that mention them. Call this before advising the user about someone or before writing a new situation note.",
+    "Everything the planner knows about one person, in one call: V2.7 tripsTogether (newest first, so 'when did I last travel with Sam?' is lastTripTogether), experiencesShared, profile, where they stand (circle, quality, energy, rhythm), last contact, the current situation note and recent history, who they are linked to, open actions and upcoming events linked to them, and recent notes that mention them. Call this before advising the user about someone or before writing a new situation note.",
   inputSchema: z.object({
     person: PERSON_REF,
     history: z.number().int().min(0).max(30).optional().describe("how many earlier situation notes to include (default 5)"),
@@ -3333,6 +3374,13 @@ tool("get_person_context", {
       owned("person_profile_notes").eq("person_id", p.id).eq("kind", "research").is("archived_at", null).order("noted_on", { ascending: false }).limit(10),   // never kind 'opinion'
       owned("person_moments").eq("person_id", p.id).is("archived_at", null).order("date", { ascending: false }).limit(30),
     ]);
+    // V2.7: trips and other milestones together (milestone_people) and the experiences shared, newest first
+    const [tripR, expR] = await Promise.all([
+      db.from("milestone_people").select("role,milestone_id").eq("user_id", OWNER).eq("person_id", p.id).is("archived_at", null).then(async (lr: any) => { const ls = lr.data || [], ids = ls.map((x: any) => x.milestone_id); if (!ids.length) return { data: [] }; const ms = ((await db.from("milestones").select("id,title,date,year,month,until,ongoing,kind,line,legacy_table,archived_at").eq("user_id", OWNER).in("id", ids)).data || []) as any[]; return { data: ls.map((x: any) => ({ role: x.role, milestones: ms.find((m) => m.id === x.milestone_id) || null })) }; }),
+      owned("experiences").contains("people", [p.id]).is("archived_at", null).order("date", { ascending: false }).limit(30),
+    ]);
+    // deno-lint-ignore no-explicit-any
+    const together = ((tripR.data || []) as any[]).filter((x) => x.milestones && !x.milestones.archived_at).map((x) => ({ id: x.milestones.id, title: x.milestones.title, from: PPTime.milestoneDate(x.milestones), to: x.milestones.until ? String(x.milestones.until).slice(0, 10) : null, trip: msLine(x.milestones) === "places.trips", role: x.role || "with" })).sort((a, b) => String(b.from).localeCompare(String(a.from)));
     // deno-lint-ignore no-explicit-any
     const moms = (momR.error ? [] : (momR.data || [])) as any[];
     const err = sitR.error || linkR.error;
@@ -3346,6 +3394,10 @@ tool("get_person_context", {
     const sits = (sitR.data || []).map((x) => ({ id: x.id, text: x.text, notedOn: x.noted_on, author: x.author }));
     const days = p.last_contact_at ? Math.round((Date.parse(today) - Date.parse(p.last_contact_at)) / 86400000) : null;
     return ok({
+      tripsTogether: together.filter((t) => t.trip), momentsTogether: together.filter((t) => !t.trip), lastTripTogether: together.filter((t) => t.trip)[0] || null,
+      // deno-lint-ignore no-explicit-any
+      experiencesShared: (expR.error ? [] : (expR.data || [])).map((e: any) => ({ id: e.id, title: e.title, date: e.date, end: e.end_date || null, type: e.type })),
+      homePlaceId: p.home_place_id || null, hasHomePin: p.home_lat != null,
       id: p.id, name: p.name, relationship: p.relationship, socialGroup: p.social_group, location: p.location, yearMet: p.year_met, notes: p.notes, job: p.job || null, about: p.about || null,
       research: resR.error ? [] : (resR.data || []).map((x) => ({ id: x.id, text: x.text, sources: x.sources, notedOn: x.noted_on, author: x.author })),
       closeness: p.closeness ?? null, closenessFrom: p.closeness_source === "from_circle" ? "from circle" : p.closeness_source || null, band: p.closeness != null ? PPPeopleScore.closeName(PPPeopleScore.closeBand(p.closeness)) : null,
@@ -6630,7 +6682,46 @@ async function timeFind(table: string, key: string | undefined, label: string, a
 // deno-lint-ignore no-explicit-any
 const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, proposed: c.source === "proposed", line: chLine(c), row: rowOf(chLine(c)) });
 // deno-lint-ignore no-explicit-any
-const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed", line: msLine(m), row: rowOf(msLine(m)) });
+const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), until: m.until ? String(m.until).slice(0, 10) : null, until_precision: m.until ? m.until_precision || "day" : null, ongoing: !!m.ongoing, stretch: !!(m.until || m.ongoing), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed", line: msLine(m), row: rowOf(msLine(m)) });
+// V2.7: until / ongoing on a milestone patch. until null turns a stretch back into a point; ongoing true clears until.
+// deno-lint-ignore no-explicit-any
+function msSpan(a: any, p: Record<string, any>): string | null {
+  if (a.until !== undefined) {
+    if (a.until === null || a.until === "") { p.until = null; p.until_precision = null; }
+    else { const u = timeWhen(a.until); if (!u) return "until must be YYYY, YYYY-MM or YYYY-MM-DD (or null for a point)"; p.until = u.precision === "day" ? u.date : u.precision === "month" ? PPTime.add(PPTime.add(u.date.slice(0, 8) + "01", 32).slice(0, 8) + "01", -1) : u.date.slice(0, 4) + "-12-31"; p.until_precision = u.precision; if (a.ongoing === undefined) p.ongoing = false; }
+  }
+  if (a.ongoing === true) { p.ongoing = true; p.until = null; p.until_precision = null; }
+  else if (a.ongoing === false) p.ongoing = false;
+  return null;
+}
+// V2.7 add-on: the people on a milestone (a trip, a moment), as real links (milestone_people), both ways.
+// deno-lint-ignore no-explicit-any
+async function msPeopleOf(ids: string[]): Promise<Record<string, { id: string; name: string; role: string | null }[]>> {
+  const out: Record<string, { id: string; name: string; role: string | null }[]> = {}; if (!ids.length) return out;
+  const r = await db.from("milestone_people").select("milestone_id,person_id,role").eq("user_id", OWNER).is("archived_at", null).in("milestone_id", ids);
+  // deno-lint-ignore no-explicit-any
+  const links = (r.data || []) as any[], pids = [...new Set(links.map((x) => x.person_id))], nm: Record<string, string> = {};
+  // deno-lint-ignore no-explicit-any
+  if (pids.length) ((await db.from("people").select("id,name").eq("user_id", OWNER).in("id", pids)).data || []).forEach((p: any) => { nm[p.id] = p.name; });
+  links.forEach((x) => { (out[x.milestone_id] = out[x.milestone_id] || []).push({ id: x.person_id, name: nm[x.person_id] || "", role: x.role || null }); });
+  return out;
+}
+/* set (exactly these people), add (one or more) or remove (one or more) people on a milestone; names must match one person */
+// deno-lint-ignore no-explicit-any
+async function msPeopleSet(mid: string, o: { set?: string[]; add?: string[]; remove?: string[]; role?: string | null }): Promise<{ error?: string; added: string[]; removed: string[] }> {
+  const res = { added: [] as string[], removed: [] as string[] };
+  const find = async (list: string[]) => { const ids: { id: string; name: string }[] = []; for (const ref of list) { const f = await findPerson(ref); if (f.error) return { error: ref + ": " + f.error }; ids.push({ id: f.person.id, name: f.person.name }); } return { ids }; };
+  const cur = ((await msPeopleOf([mid]))[mid] || []).map((x) => ({ person_id: x.id, people: { name: x.name } })) as any[];
+  let addL: { id: string; name: string }[] = [], remL: { id: string; name: string }[] = [];
+  if (o.set) { const f = await find(o.set); if ("error" in f) return { ...res, error: f.error }; addL = f.ids!.filter((p) => !cur.some((c) => c.person_id === p.id)); remL = cur.filter((c) => !f.ids!.some((p) => p.id === c.person_id)).map((c) => ({ id: c.person_id, name: c.people ? c.people.name : "" })); }
+  if (o.add) { const f = await find(o.add); if ("error" in f) return { ...res, error: f.error }; addL = addL.concat(f.ids!.filter((p) => !cur.some((c) => c.person_id === p.id) && !addL.some((x) => x.id === p.id))); }
+  if (o.remove) { const f = await find(o.remove); if ("error" in f) return { ...res, error: f.error }; remL = remL.concat(f.ids!.filter((p) => cur.some((c) => c.person_id === p.id) && !remL.some((x) => x.id === p.id))); }
+  for (const p of addL) { const ins = await db.from("milestone_people").insert({ user_id: OWNER, milestone_id: mid, person_id: p.id, role: o.role || "with", source: whoAmI() === "voice" ? "voice" : "claude" }); if (ins.error) return { ...res, error: ins.error.message }; res.added.push(p.name); }
+  for (const p of remL) { const up = await db.from("milestone_people").update({ archived_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("milestone_id", mid).eq("person_id", p.id).eq("user_id", OWNER).is("archived_at", null); if (up.error) return { ...res, error: up.error.message }; res.removed.push(p.name); }
+  return res;
+}
+const MS_PEOPLE_DESC = "V2.7: the people on it (a trip's companions, who was there): people sets exactly these (names or ids), add_person / remove_person add or take off one or more (\"I was in Rome with Sam\" → add_person Sam; \"take Alex off that trip\" → remove_person Alex). A name must match one person. The links work both ways: the person's page lists the trips together.";
+const MS_SPAN_DESC = "V2.7: a milestone can last. until (YYYY, YYYY-MM or YYYY-MM-DD) makes it a stretch that ends that day (a month or a year means its last day); ongoing: true means it is still going (it runs to today and until is cleared). until: null with ongoing: false turns a stretch back into a single point. When the owner says a hard or good time \"lasted until March\", \"went on for weeks\" or \"is still going\", set until or ongoing on THAT milestone (edit it) instead of adding a second one.";
 
 tool("get_time_stat", {
   description: "The Time and Place stat in short (the pillar key is time; place works too): free hours this week (after sleep, work and booked commitments), how many of them are already planned, what is left from now, and whether work hours or the sleep window are assumptions.",
@@ -6685,7 +6776,9 @@ tool("get_timeline", {
     // deno-lint-ignore no-explicit-any
     out.chapters = (out.chapters || []).map((c: any) => { const ln = chLine(cById[c.id] || c); return { ...c, line: ln, row: rowOf(ln) }; });
     // deno-lint-ignore no-explicit-any
-    out.milestones = (out.milestones || []).map((m: any) => { const ln = msLine(mById[m.id] || m); return { ...m, line: ln, row: rowOf(ln) }; });
+    const pplBy = await msPeopleOf((out.milestones || []).map((m: any) => m.id).filter((x: string) => mById[x]));
+    // deno-lint-ignore no-explicit-any
+    out.milestones = (out.milestones || []).map((m: any) => { const r0 = mById[m.id] || m, ln = msLine(r0); return { ...m, line: ln, row: rowOf(ln), until: r0.until ? String(r0.until).slice(0, 10) : null, ongoing: !!r0.ongoing, people: (pplBy[m.id] || []).map((x) => x.name) }; });
     if (a.rows && a.rows.length) { const keep = new Set(a.rows); // deno-lint-ignore no-explicit-any
       out.chapters = out.chapters.filter((c: any) => keep.has(c.row)); out.milestones = out.milestones.filter((m: any) => keep.has(m.row)); out.rows = a.rows; }
     if (!raw.chapters.length && !raw.milestones.length) out.note = "No chapters or milestones yet. Add them with the chapter and milestone tools.";
@@ -6754,12 +6847,18 @@ tool("chapter", {
   },
 });
 tool("milestone", {
-  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). Trips away from home found in the location history (6+ hours more than 50 km from Home) are added confirmed as travel milestones on Places › Trips (line places.trips), titled like 'City, 3–5 May 2026': rename one (edit with a new title) or archive it when it is wrong (it is not found again). line moves an item to another line of its row, e.g. a course to work.courses. The page updates by itself. Only store what the owner said.",
+  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). Trips away from home found in the location history (6+ hours more than 50 km from Home) are added confirmed as travel milestones on Places › Trips (line places.trips), titled like 'City, 3–5 May 2026': rename one (edit with a new title) or archive it when it is wrong (it is not found again). line puts it on any row and sub-line (e.g. a course on work.courses, meeting someone on people.main); without line it goes by kind (personal → People, spirit → Spirit, travel → Places › Trips), and changing kind without a line moves it to that kind's row. " + MS_SPAN_DESC + " " + MS_PEOPLE_DESC + " Every change is kept in the milestone's history (activity log) and can be undone. The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed milestone"), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
     direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional(),
     line: z.enum(LIFE_LINES).optional().describe(LINE_DESC),
+    until: WHEN.nullable().optional().describe("V2.7: the last day of a stretch (YYYY, YYYY-MM or YYYY-MM-DD); null turns it back into a point"),
+    ongoing: z.boolean().optional().describe("V2.7: true = still going (runs to today, clears until); false = not ongoing"),
+    people: z.array(z.string().max(120)).max(20).optional().describe("V2.7: exactly these people are on it (names or ids); [] takes everyone off"),
+    add_person: z.array(z.string().max(120)).max(20).optional().describe("V2.7: add these people to it"),
+    remove_person: z.array(z.string().max(120)).max(20).optional().describe("V2.7: take these people off it (the link is archived)"),
+    role: z.enum(["with", "visiting", "stayed with"]).optional().describe("V2.7: how the added people were there (default with)"),
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
@@ -6767,7 +6866,10 @@ tool("milestone", {
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
     for (const k of ["title", "kind", "note", "direction", "strength", "importance", "line"]) if (a[k] !== undefined) p[k] = a[k];
+    const spanErr = msSpan(a, p); if (spanErr) return fail(spanErr);
     if (p.direction && !p.kind && a.action === "add") p.kind = "spirit";
+    // V2.7: a new kind without a line moves the milestone to that kind's row (personal → people.main)
+    if (a.action === "edit" && p.kind && a.line === undefined) p.line = msLine({ kind: p.kind });
     if (w) { p.date = w.precision === "day" ? w.date : null; p.year = w.precision === "day" ? null : +w.date.slice(0, 4); p.month = w.precision === "month" ? +w.date.slice(5, 7) : null; }
     if (a.chapter !== undefined) { if (!a.chapter) p.chapter_id = null; else { const c = await timeFind("life_chapters", a.chapter, "chapter"); if (c.error) return fail(c.error); p.chapter_id = c.row.id; } }
     if (a.action === "confirm") {
@@ -6779,22 +6881,33 @@ tool("milestone", {
     }
     if (a.action === "add") {
       if (!a.title || !w) return fail("a new milestone needs a title and a date (a year is enough)");
+      if (p.until && p.until < w.date) return fail("the end (until) is before the start");
       // deno-lint-ignore no-explicit-any
       const same = ((await owned("milestones").is("archived_at", null).eq("title", a.title)).data || []).filter((m: any) => PPTime.milestoneDate(m) === w.date);
       if (same.length) return ok({ ok: true, result: "already there", milestone: milestoneOut(same[0]) });
       const ins = await db.from("milestones").insert({ ...p, kind: p.kind || "other", line: p.line || msLine({ kind: p.kind || "other" }), user_id: OWNER, source: whoAmI() }).select().single();
       if (ins.error) return fail(ins.error.message + TIME_HINT);
-      return ok({ ok: true, result: "added", milestone: milestoneOut(ins.data) });
+      let ppl: { added: string[]; removed: string[]; error?: string } | null = null;
+      if (a.people || a.add_person) { ppl = await msPeopleSet(ins.data.id, { set: a.people, add: a.add_person, role: a.role }); if (ppl.error) return fail("added the milestone, but not its people: " + ppl.error); }
+      return ok({ ok: true, result: "added", milestone: { ...milestoneOut(ins.data), people: (await msPeopleOf([ins.data.id]))[ins.data.id] || [] } });
     }
     const f = await timeFind("milestones", a.milestone, "milestone"); if (f.error) return fail(f.error);
     if (a.action === "archive") {
       const up = await db.from("milestones").update({ archived_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
       return ok({ ok: true, result: "archived", milestone: f.row.title });
     }
-    if (!Object.keys(p).length) return fail("nothing to change");
+    const wantsPeople = a.people !== undefined || a.add_person !== undefined || a.remove_person !== undefined;
+    if (!Object.keys(p).length && !wantsPeople) return fail("nothing to change");
+    let pplRes: { added: string[]; removed: string[]; error?: string } | null = null;
+    if (wantsPeople) { pplRes = await msPeopleSet(f.row.id, { set: a.people, add: a.add_person, remove: a.remove_person, role: a.role }); if (pplRes.error) return fail(pplRes.error); }
+    if (!Object.keys(p).length) return ok({ ok: true, result: "changed", milestone: { ...milestoneOut(f.row), people: (await msPeopleOf([f.row.id]))[f.row.id] || [] }, people_added: pplRes!.added, people_removed: pplRes!.removed });
+    {
+      const start = w ? w.date : PPTime.milestoneDate(f.row), end = p.until !== undefined ? p.until : f.row.until ? String(f.row.until).slice(0, 10) : null;
+      if (end && start && end < start) return fail("the end (until) is before the start (" + start + ")");
+    }
     const up = await db.from("milestones").update({ ...p, source: f.row.source === "proposed" ? whoAmI() : f.row.source, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER).select().single();
     if (up.error) return fail(up.error.message);
-    return ok({ ok: true, result: "changed", milestone: milestoneOut(up.data) });
+    return ok({ ok: true, result: "changed", milestone: { ...milestoneOut(up.data), people: (await msPeopleOf([up.data.id]))[up.data.id] || [] }, people_added: pplRes ? pplRes.added : undefined, people_removed: pplRes ? pplRes.removed : undefined, was: { until: f.row.until ? String(f.row.until).slice(0, 10) : null, ongoing: !!f.row.ongoing, line: msLine(f.row) } });
   },
 });
 tool("habit", {
@@ -7143,7 +7256,7 @@ const EXP_TYPE = z.enum(["travel", "concert", "event", "nice", "inspiration"]);
 async function spiritRaw(fromDays = 400) {
   const today = berlinToday(), from = addDays(today, -fromDays);
   const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
-  const [moods, checkins, summaries, journal, experiences, settings, health] = await Promise.all([
+  const [moods, checkins, summaries, journal, experiences, settings, health, milestones, chapters] = await Promise.all([
     rows(db.from("day_moods").select("date,amplitude,emotion,emotion2,status,source,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
     rows(db.from("health_checkins").select("*").eq("user_id", OWNER).gte("date", from)),
     rows(db.from("day_summaries").select("date,cards,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
@@ -7151,8 +7264,11 @@ async function spiritRaw(fromDays = 400) {
     rows(db.from("experiences").select("*").eq("user_id", OWNER).is("archived_at", null)),
     rows(db.from("spirit_settings").select("*").eq("user_id", OWNER).limit(1)),
     rows(db.from("health_daily").select("date,sleep_score,stress_avg,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
+    // V2.7: the Spirit curve (PPSpirit.curve) also reads the Spirit highs and lows, with their stretches
+    rows(db.from("milestones").select("id,title,date,year,month,until,ongoing,direction,strength,archived_at").eq("user_id", OWNER).is("archived_at", null).not("direction", "is", null)),
+    rows(db.from("life_chapters").select("id,title,start_date,end_date,direction,strength,archived_at").eq("user_id", OWNER).is("archived_at", null).not("direction", "is", null)),
   ]);
-  return { today, moods, checkins, summaries, journal, experiences, settings: settings[0] || null, health };
+  return { today, moods, checkins, summaries, journal, experiences, settings: settings[0] || null, health, milestones, chapters };
 }
 tool("suggest_journal", {
   description: "Suggest a journal entry for a day. It is stored as a draft that shows on the Spirit page with [ Add to journal ] and [ Dismiss ]; it becomes a journal entry ONLY when the owner accepts it (on the page, or by saying yes, then journal_suggestion accept). Never write to the journal directly.",
@@ -7244,7 +7360,7 @@ tool("experience", {
 });
 async function spiritStatNow() { const raw = await spiritRaw(); const st = PPSpirit.stat(raw, raw.today); return { stat: PPPillars.spiritStat(st), say: PPSpirit.say(st), st }; }
 tool("get_spirit_stat", {
-  description: "The Spirit stat: mood over the past week (average amplitude as low, neutral or good, the main emotion, a short summary in words, trend) and life force today (0-100, trend, days since the last experience). 'say' is one or two gentle sentences for 'how am I doing?'. No journal text.",
+  description: "The Spirit stat: mood over the past week (average amplitude as low, neutral or good, the main emotion, a short summary in words, trend), life force today (0-100, trend, days since the last experience) and V2.7 curve: the Spirit curve the Life timeline and the Spirit page draw (today and the 7-day average from -1 to +1, 0 = baseline, with a word; from_mood is how much of it the daily mood sets, the rest is the high and low moments). 'say' is one or two gentle sentences for 'how am I doing?'. No journal text.",
   inputSchema: z.object({}),
   handler: async () => { const s = await spiritStatNow(); return ok({ ...s.stat, say: s.say }); },
 });
@@ -7354,7 +7470,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.11.0";
+const CONNECTOR_VERSION = "2.12.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7702,6 +7818,13 @@ vtool("find", "Search everything and say the top three results.", z.object({ que
   if (!hits.length) return "Nothing found for " + a.query + ".";
   return (res.total > 3 ? "Top three: " : "Found: ") + hits.map((h) => (names[h.type] || h.type) + " " + h.title + (h.date && ["task", "deadline", "event", "block"].includes(h.type) ? ", " + vDay(h.date) : "")).join("; ") + ".";
 });
+vtool("person", "Where someone lives: set their location (a city, e.g. 'Rome, Italy') and their home: a saved place's name (their pin follows it) or an address. 'Sam lives in Rome', 'Sam's home is the saved place Sam's flat'.", z.object({ person: z.string().min(2).max(120), location: z.string().max(160).optional().describe("where they live, as text"), home: z.string().max(300).optional().describe("a saved place's name, or an address") }), async (a) => {
+  if (!a.location && !a.home) return "What should change: where they live, or their home?";
+  let res = vOut(await ALL_DEFS.edit_person.handler({ id: a.person.trim(), location: a.location ? a.location.trim() : undefined, homePlaceId: a.home ? a.home.trim() : undefined }));
+  if (res.error && a.home && /no saved place/.test(res.error)) res = vOut(await ALL_DEFS.edit_person.handler({ id: a.person.trim(), location: a.location ? a.location.trim() : undefined, homeAddress: a.home.trim() }));
+  if (res.error) return "I couldn't change that: " + res.error;
+  return "Done" + (a.location ? ": lives in " + a.location.trim() : "") + (res.home ? (a.location ? "; " : ": ") + res.home : "") + ".";
+});
 vtool("contact", "Log that you talked to someone, with an optional short note.", z.object({ person: z.string().min(2).max(120), note: z.string().max(400).optional() }), async (a) => {
   const pe = await db.from("people").select("id,name").eq("user_id", OWNER).is("archived_at", null).limit(2000);
   // deno-lint-ignore no-explicit-any
@@ -7994,11 +8117,30 @@ vtool("week", "How the week looks, in two short sentences: the busy days, open a
   const free = PPTime.sayWeek(await timeRaw()).split(/(?<=\.)\s/)[0];
   return PPPlan.say(w) + (free ? " " + free : "");
 });
-vtool("milestone", "Add a milestone to the life timeline: what happened and when (a date, a month like 2014-09, or just a year). A Spirit high or low takes direction and strength.", z.object({ title: z.string().min(2).max(160), when: z.string().min(4).max(10).describe("YYYY, YYYY-MM or YYYY-MM-DD"), kind: z.enum(MS_KINDS).optional(), direction: DIRECTION.optional(), strength: STRENGTH.optional() }), async (a) => {
+vtool("milestone", "Add or change a milestone on the life timeline. add: what happened (title) and when (a date, a month like 2014-09, or just a year). edit: which one (milestone: its title or id) and only what changes. A Spirit high or low takes direction and strength. line puts it on any row (people.main for meeting someone, places.trips for a trip, spirit.main, work.main …). A milestone can last: until is its last day (\"that low lasted until March\" → until 2025-03), ongoing: true means it is still going (\"this is still ongoing\"), and until: null with ongoing: false makes it a single point again. When the owner says a hard or good time lasted or is still going, edit THAT milestone instead of adding a new one.", z.object({
+  action: z.enum(["add", "edit"]).optional().describe("default add"), milestone: z.string().max(200).optional().describe("edit: the title (or id) of the milestone to change"),
+  title: z.string().min(2).max(160).optional().describe("add: what happened; edit: a new title"), when: z.string().min(4).max(10).optional().describe("YYYY, YYYY-MM or YYYY-MM-DD"),
+  until: z.string().min(4).max(10).nullable().optional().describe("the last day of the stretch (YYYY, YYYY-MM or YYYY-MM-DD); null = a single point again"),
+  ongoing: z.boolean().optional().describe("true = still going; false = not ongoing"),
+  kind: z.enum(MS_KINDS).optional(), direction: DIRECTION.optional(), strength: STRENGTH.optional(), line: z.enum(LIFE_LINES).optional().describe(LINE_DESC),
+  people: z.array(z.string().max(120)).max(20).optional().describe("exactly these people were on it (names)"),
+  add_person: z.array(z.string().max(120)).max(20).optional().describe("add these people to it (\"I was in Rome with Sam\")"),
+  remove_person: z.array(z.string().max(120)).max(20).optional().describe("take these people off it (\"take Alex off that trip\")"),
+}), async (a) => {
+  const span =(m: { date: string; precision: string; until: string | null; until_precision: string | null; ongoing: boolean }) => m.ongoing ? ", from " + PPTime.sayDate(m.date, m.precision) + ", still going" : m.until ? ", " + PPTime.sayDate(m.date, m.precision) + " to " + PPTime.sayDate(m.until, m.until_precision || "day") : ", " + PPTime.sayDate(m.date, m.precision);
+  if ((a.action || "add") === "edit") {
+    if (!a.milestone) return "Which milestone? Say its title.";
+    if (a.when && !timeWhen(a.when)) return "When was it? Say a year, a month and year, or a full date.";
+    const res = vOut(await ALL_DEFS.milestone.handler({ action: "edit", milestone: a.milestone.trim(), title: a.title?.trim(), date: a.when?.trim(), until: a.until === undefined ? undefined : a.until === null ? null : a.until.trim(), ongoing: a.ongoing, kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, people: a.people, add_person: a.add_person, remove_person: a.remove_person }));
+    if (res.error) return "I couldn't change that milestone: " + res.error;
+    const m = res.milestone, who = (m.people || []).map((x: { name: string }) => x.name);
+    return "Changed " + m.title + span(m) + (a.line || a.kind ? ", on " + m.line.replace(/\..*$/, "").replace("work", "study and work") : "") + (a.people || a.add_person || a.remove_person ? (who.length ? ", with " + who.join(", ") : ", with nobody on it now") : "") + ".";
+  }
+  if (!a.title || !a.when) return "What happened, and when? A year is enough.";
   const w = timeWhen(a.when); if (!w) return "When was it? Say a year, a month and year, or a full date.";
-  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength }));
+  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, until: a.until ? a.until.trim() : undefined, ongoing: a.ongoing, people: a.people, add_person: a.add_person }));
   if (res.error) return "I couldn't add that milestone: " + res.error;
-  return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + ", " + PPTime.sayDate(w.date, w.precision) + ".";
+  return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + span(res.milestone) + ".";
 });
 vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due.", z.object({}), async () => {
   const raw = await workRaw(false);
@@ -8012,7 +8154,7 @@ const SERVER_INSTRUCTIONS = [
   "Work has two sides, Google and ArdForm Geo: get_work for both, get_project for one project, project to add or change one, link_to_project to link an email, document, note, task, event, transaction or invoice. Google work is titles, dates and status only: never copy internal employer documents, data or work email into the planner, and never attach amounts to Google projects (that is salary, already in Money).",
   "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
   "The journal is the owner's. Never write a note to it unless the owner asks for that note (add_note with owner_asked: true); otherwise use suggest_journal, which shows on Spirit and becomes an entry only when they accept. Your own observations go to agent memory (From Claude) or a day summary.",
-  "Spirit: at the end of a day or when asked, save_day_summary with small cards: practical ones (work, projects, prompting, admin) and personal ones (how the owner felt, what was on their mind) kept apart; for personal cards add tone and emotion as your guess. mood sets or corrects a day (the owner's word always wins); log_checkin takes the owner's emotion; experience logs travel, concerts, events, nice things and inspiration (they fill life force); get_spirit_stat and explain_life_force answer how they are doing. Never read journal text aloud unless asked.",
+  "Spirit: at the end of a day or when asked, save_day_summary with small cards: practical ones (work, projects, prompting, admin) and personal ones (how the owner felt, what was on their mind) kept apart; for personal cards add tone and emotion as your guess. mood sets or corrects a day (the owner's word always wins); log_checkin takes the owner's emotion; experience logs travel, concerts, events, nice things and inspiration (they fill life force); get_spirit_stat and explain_life_force answer how they are doing. The Spirit curve (the Spirit row on the Life timeline, curve in get_spirit_stat) follows the daily mood where it is logged and the high and low moments everywhere else; around a hard time (a loss, grief) never speak of scores, recovery or improving. Never read journal text aloud unless asked.",
   "The user's personal planner (one person, Europe/Berlin time).",
   "For 'what's my day', a morning check-in or any voice conversation, call get_today_overview first: one small call with times and titles. Use get_agenda, list_* or search tools only when more detail is needed.",
   "In voice mode the answer is spoken: keep it short, lead with times and titles, never read out ids, JSON or long lists, and prefer one tool call over several.",
@@ -8021,7 +8163,7 @@ const SERVER_INSTRUCTIONS = [
   "Health: what the owner ate goes to log_meal (you estimate each item, with how sure you are), aches, injuries and conditions to body_note (it asks which side when unclear), weight, waist and blood pressure to log_measurement. get_body and get_food read them back.",
   "For money from the banks, the owner signs in to each bank in the browser and approves 2FA; you read balances and transactions and send them with push_finance (get_finance view freshness lists what to read and how). Read-only: never click anything that moves money, and never keep a full IBAN or card number.",
   "Money: get_money_stat for the stat, get_finance views net_worth, spending, loans and investments for detail; finance_to_check and categorise for transactions the rules could not place; update_balance or log_transaction for a number the owner tells you. If a read missed an account or a month, say so rather than guessing.",
-  "Time: get_time_stat for free hours this week, get_time for hours per area and the busiest weeks, get_timeline for the life timeline. The owner builds the timeline by talking: chapter and milestone add, edit or archive (store only what the owner said; a year or a month is enough when the day is unknown). habit lists, edits, pauses or ticks habits. Durations marked default are assumptions: say so when totals depend on them.",
+  "Time: get_time_stat for free hours this week, get_time for hours per area and the busiest weeks, get_timeline for the life timeline. The owner builds the timeline by talking: chapter and milestone add, edit or archive (store only what the owner said; a year or a month is enough when the day is unknown). A milestone can last: when the owner says a hard or good time lasted ('that low lasted until March', 'the Rome trip was the whole week') or is still going, edit that milestone with until (its last day) or ongoing: true instead of adding a second one; until: null with ongoing: false makes it a single point again. line puts a milestone on any row (meeting someone goes on people.main). A trip or moment takes the people on it as real links (milestone people, add_person, remove_person; voice milestone too): 'I was in Rome with Sam' adds Sam to that trip; never keep companions only in the note. get_person_context lists the trips together. Where someone lives: edit_person location, and their home as homePlaceId (a saved place; the pin follows it) or homeAddress (geocoded); voice person does the same. habit lists, edits, pauses or ticks habits. Durations marked default are assumptions: say so when totals depend on them.",
 ].join(" ");
 async function withInstructions(res: Response, instructions = SERVER_INSTRUCTIONS): Promise<Response> {
   try {

@@ -214,3 +214,6 @@ Planner V2.4. Dry run with the rollback in a rolled-back transaction first (0181
 | (data, owner-approved in the brief) | 2026-12-05 | the kept moment's line (from the app); 4 Dec steps refreshed from Garmin Connect's page (values not recorded here) |
 | 20261220019000_v25_backup | 2026-12-05 | Supabase SQL editor (backup_20261220: life_chapters, milestones, points_of_interest, location_visits) |
 | 20261220019100_v25_lines | 2026-12-05 | same session, after a dry run (line columns and backfill, visit categories, poi categories, milestone source 'location'; the owner-specific data steps from data/private/v25/) |
+| 20261221020000_v27_backup | 2026-12-05 | Supabase SQL editor (backup_20261221: milestones, life_chapters, location_names, points_of_interest) |
+| 20261221020100_v27_durations | 2026-12-05 | same session (until, until_precision, ongoing; owner data step from data/private/v27: trip ends, one continuous low and its ongoing part, one milestone to People) |
+| 20261221020200_v27_people_links | 2026-12-05 | same session (milestone_people, people.home_place_id and home_address; owner data step: trip links, two high stretches, one person's home; backup_20261221.people first) |

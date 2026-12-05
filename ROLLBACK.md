@@ -1,3 +1,34 @@
+# Rolling back V2.7: durations, the Spirit curve, people on trips, place names, phone (written 5 Dec 2026, not run)
+
+`live-before-v2.7` is the live state before this round (`728a8dc`, V2.5). `v2.7-live` is what went live.
+
+## 1. The website and the connector
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.7 -- .
+git commit -m "Roll back to live-before-v2.7"
+git push origin master
+```
+
+- Pages redeploys; the connector goes back to 2.11.0 on its own (the push touches `supabase/functions/**`).
+- The `place-names` function stays deployed but nothing calls it; delete it in Supabase › Edge Functions if wanted.
+- The V2.5 pages ignore the new columns and table, so the website can go back without touching the database.
+
+## 2. The database (only if needed, after the website), in this order
+
+1. `supabase/migrations/rollback/20261221020200_v27_people_links.down.sql`: keeps the trip links in
+   `backup_20261221.milestone_people`, restores people's location text and home pins, drops the table and the two
+   people columns.
+2. `supabase/migrations/rollback/20261221020100_v27_durations.down.sql`: puts milestone lines back from
+   `backup_20261221` and drops `until`, `until_precision` and `ongoing` (every stretch becomes a point again).
+3. `supabase/migrations/rollback/20261221020000_v27_backup.down.sql`: keeps the backup schema (drop it by hand later).
+
+Full exports from before the round: `backups/production-backup-2026-12-05-v27.json` (data) and
+`backups/production-schema-2026-12-05-v27.json` (schema), both local and gitignored.
+
 # Rolling back V2.5: Life timeline rows, the map page, connector 2.11.0 (written 5 Dec 2026, not run)
 
 `live-before-v2.5` is the live state before this round (`c44dabd`, V2.4 plus its rollback notes). `v2.5-live` is what

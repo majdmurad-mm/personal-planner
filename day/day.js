@@ -146,7 +146,7 @@
         h += moodHtml(d.mood);
         h += kv([d.energy != null ? ["Energy", d.energy + " of 5"] : null, d.checkinNote ? ["Your note", esc(d.checkinNote)] : null]);
         if (d.dailyLog) h += lab("Daily log") + '<p class="chips">' + d.dailyLog.map(function (t) { return chip(esc(t)); }).join("") + "</p>";
-        if (d.experiences) h += lab("Experiences", "<small> · they fill life force</small>") + list(d.experiences.map(function (e) { return li(esc(e.title), esc([e.type, e.place].filter(Boolean).join(" · "))); }));
+        if (d.experiences) h += lab("Experiences", "<small> · they fill life force</small>") + list(d.experiences.map(function (e) { return li(esc(e.title), esc([e.type, e.place].filter(Boolean).join(" · ")), "xp xp-" + (e.size || "medium")); }));
         if (d.suggestion) h += lab("Journal suggestion") + '<div class="sugg"><b>' + esc(d.suggestion.title || "A suggested entry") + "</b>" + (d.suggestion.text ? "<span>" + esc(d.suggestion.text) + "</span>" : "") + '<small>A suggestion from Claude. Add it to your journal on the Spirit page.</small></div>';
         if (d.notesWritten) h += '<p class="priv">' + d.notesWritten + (d.notesWritten === 1 ? " note" : " notes") + ' written this day. Your notes stay in My words. <button type="button" class="lnk" data-notes>Open My words</button></p>';
       }

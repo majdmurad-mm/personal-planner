@@ -6,12 +6,12 @@
 .sp.ppui{
   --ui-accent:#3F3A33;--ui-accent-ink:#F4F1EB;--ui-accent-soft:#E2DED6;--ui-glow:rgba(63,58,51,.28);--ui-fill:#3F3A33;--ui-fill-ink:#F4F1EB;--glow-c:#3F3A33;
   --e-happy:#B07D0C;--e-calm:#1F8C6A;--e-sad:#3E66B8;--e-angry:#A8452F;--e-anxious:#7B5BA8;--e-tired:#857561;--e-overwhelmed:#8A3574;--e-none:#8A877E;
-  --sym-on:#FFFFFF;
+  --sym-on:#FFFFFF;--p-experience:#7A4CC2;
   min-height:100vh;min-height:100dvh;background:var(--ui-paper);padding:0 0 40px}
 .sp.ppui[data-theme=dark]{
   --ui-accent:#F4F1EA;--ui-accent-ink:#16191D;--ui-accent-soft:#2C3036;--ui-glow:rgba(244,241,234,.30);--ui-fill:#E9E5DC;--ui-fill-ink:#16191D;--glow-c:#F4F1EA;
   --e-happy:#B4881F;--e-calm:#33A47F;--e-sad:#6A8CDE;--e-angry:#C9684F;--e-anxious:#9C80CF;--e-tired:#9E8C70;--e-overwhelmed:#C254A8;--e-none:#6A6F76;
-  --sym-on:#101317}
+  --sym-on:#101317;--p-experience:#B79AF2}
 button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3,h4,p{margin:0}
 [hidden]{display:none!important}
@@ -190,3 +190,17 @@ details>summary{cursor:pointer;font:500 12px var(--ui-mono);text-transform:upper
 .mg-x{grid-column:2;position:relative;height:16px;font:400 12px/1 var(--ui-mono);color:var(--ui-muted)}
 .mg-x span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.mp{transition:none}}
+
+/* V2.7: experiences are purple everywhere (Life timeline, Spirit, Day) */
+.pin circle:not(.hit){stroke:var(--p-experience)}
+.pin.t-travel circle:not(.hit){fill:var(--p-experience)}
+.xc header .ic{color:var(--p-experience);stroke:var(--p-experience)}
+.size i{border-color:var(--p-experience)}
+.size.s-small i:nth-child(1),.size.s-medium i:nth-child(-n+2),.size.s-big i{background:var(--p-experience)}
+
+/* V2.7: the Spirit curve (same line as the Life timeline's Spirit row) */
+.cvw{margin-top:14px}.cvl{display:block;width:100%;height:70px;margin-top:6px}
+.cvl .base{stroke:var(--ui-line-strong);stroke-width:1;vector-effect:non-scaling-stroke}
+.cvl .from{stroke:var(--ui-line);stroke-dasharray:3 4;vector-effect:non-scaling-stroke}
+.cvl .ln{fill:none;stroke:var(--ui-ink);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.cvs{font-size:14px;margin-top:4px}

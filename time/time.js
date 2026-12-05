@@ -66,9 +66,12 @@
     function metroData(M, future) {
       var raw = S.raw, today = M.today, ix = M.ix;
       var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, line: c.line || LINE_OF_KIND[c.kind] || "spirit.main", start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", direction: c.direction || null, strength: c.strength || null, importance: c.importance || null, pillar: c.kind === "education" || c.kind === "work" ? "work" : c.kind === "place" ? "time" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people" }; });
-      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { var ln = MS_LINE(m); return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, line: ln, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, importance: m.importance || null, sub: m.kind, trip: ln === "places.trips", lane: null, note: m.note || null }; });
-      // experiences (concerts, nice moments, travel highlights) are small stations on Spirit › Experiences
-      (raw.experiences || []).forEach(function (e) { if (e.archived_at || e.status === "planned" || !e.date) return; ms.push({ id: "x:" + e.id, title: e.title || "An experience", date: day10(e.date), precision: "day", kind: "spirit", line: "spirit.experiences", importance: "small", sub: e.type || "experience", experience: true }); });
+      // V2.7: the people on each milestone (milestone_people), by name
+      var pName = {}; (raw.people || []).forEach(function (p) { pName[p.id] = p.name; }); var onMs = {}; (raw.msPeople || []).forEach(function (l) { if (pName[l.person_id]) (onMs[l.milestone_id] = onMs[l.milestone_id] || []).push({ id: l.person_id, name: pName[l.person_id], role: l.role }); });
+      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { var ln = MS_LINE(m); return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, line: ln, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, importance: m.importance || null, sub: m.kind, trip: ln === "places.trips", lane: null, note: m.note || null,
+        until: m.ongoing ? null : day10(m.until) || null, until_precision: m.until_precision || "day", ongoing: !!m.ongoing, people: (onMs[m.id] || []).map(function (x) { return x.name; }) }; });   // V2.7: a milestone can last, and has its people
+      // experiences (concerts, nice moments, travel highlights) are purple stations on Spirit › Experiences, sized by how big
+      (raw.experiences || []).forEach(function (e) { if (e.archived_at || e.status === "planned" || !e.date) return; ms.push({ id: "x:" + e.id, title: e.title || "An experience", date: day10(e.date), precision: "day", kind: "spirit", line: "spirit.experiences", size: e.size || "medium", sub: e.type || "experience", experience: true }); });
       if (future) {
         var tl = T.timeline(raw, today, M.end, "year");
         (tl.events || []).forEach(function (e) { if (e.date > today) { var trip = /trip|travel|flight|urlaub|holiday/i.test(e.title); ms.push({ id: "e:" + e.id + e.date, title: e.title, date: e.date, precision: "day", kind: trip ? "travel" : "event", line: trip ? "places.trips" : "people.main", pillar: T.areaPillar(e.area) || "people", trip: trip, sub: "event" }); } });
@@ -93,6 +96,9 @@
       var who = {}; (raw.peopleKinds || []).forEach(function (p) { who[p.id] = p.relationship === "Family" ? "people.family" : p.relationship === "Friend" && p.band != null && +p.band <= 2 ? "people.friends" : "people"; });
       (raw.contacts || []).forEach(function (c) { ticks.push({ date: c.date, lane: (c.person && who[c.person]) || "people" }); });
       (raw.moments || []).forEach(function (m) { if (m.archived_at || m.kind === "change" || !m.person_id) return; var l = who[m.person_id]; if (l && l !== "people") ticks.push({ date: day10(m.date), lane: l }); });
+      // V2.7: a trip shared with someone is a small marker on that person's line of the People row (friends, family, else the main line)
+      (raw.milestones || []).forEach(function (m) { if (m.archived_at || MS_LINE(m) !== "places.trips" || !onMs[m.id]) return; var d0 = T.milestoneDate(m); if (!d0) return;
+        onMs[m.id].forEach(function (x) { var l = who[x.id] && who[x.id] !== "people" ? who[x.id] : "people.main"; ms.push({ id: "tp:" + m.id + ":" + x.id, title: String(m.title).split(",")[0] + " with " + x.name, date: d0, precision: "day", kind: "personal", line: l, importance: "small", sub: "trip together", together: true }); }); });
       // Places › Daily trips: one tick per distinct spot with a stay that day (zoomed out it bundles per month)
       var daily = [];
       if (raw.location && window.PPPlaces) {
@@ -117,17 +123,30 @@
       if (nw.length) { var lo = Math.min.apply(null, nw.map(function (x) { return x[1]; })), hi = Math.max.apply(null, nw.map(function (x) { return x[1]; })); nw = nw.map(function (x) { return [x[0], hi > lo ? (x[1] - lo) / (hi - lo) : 0.5]; }); }
       var bands = [];
       if (sl.length) bands.push({ lane: "health.sleep", pts: weekly(sl), label: "sleep and stress" });
-      if (md.length) bands.push({ lane: "spirit.mood", pts: weekly(md), label: "mood" });
+      // V2.7: mood is no longer a band: it is the Spirit main curve (spiritCurve below)
       if (nw.length) bands.push({ lane: "money.networth", pts: nw, label: "net worth (shape only)" });
-      return { laneColours: (raw.settings && raw.settings.life_lane_colours) || {}, today: today, birth: M.birth, end: M.end, chapters: chapters.concat(loans.map(function (l) { return Object.assign({ kind: "money", pillar: "money", start_precision: "day", end_precision: "day" }, l); })), milestones: ms, ticks: ticks.filter(function (t) { return t.date && t.date >= M.birth; }), projects: projects, health: health, bands: bands, daily: daily };
+      return { laneColours: (raw.settings && raw.settings.life_lane_colours) || {}, today: today, birth: M.birth, end: M.end, chapters: chapters.concat(loans.map(function (l) { return Object.assign({ kind: "money", pillar: "money", start_precision: "day", end_precision: "day" }, l); })), milestones: ms, ticks: ticks.filter(function (t) { return t.date && t.date >= M.birth; }), projects: projects, health: health, bands: bands, daily: daily, spirit: spiritCurve(M) };
+    }
+    /* V2.7: the Spirit row's main curve, from the shared PPSpirit.curve (the Spirit page and get_spirit_stat use the same):
+       daily mood where logged, otherwise the high and low moments with their stretches. One value per day. */
+    function spiritCurve(M) {
+      var SP = window.PPSpirit, raw = S.raw; if (!SP || !SP.curve) return null;
+      var moods = SP.moods({ moods: raw.moods, checkins: raw.checkins, summaries: raw.summaries, journal: raw.notes, health: raw.health });
+      var mo = SP.moments(raw.milestones, raw.chapters), starts = mo.map(function (m) { return m.start; }).concat(Object.keys(moods)).sort();
+      if (!starts.length) return null;
+      var from = T.add(starts[0] < M.birth ? M.birth : starts[0], -40), cv = SP.curve({ moods: moods, moments: mo, from: from, to: M.today, today: M.today });
+      var md = Object.keys(moods).sort()[0] || null, days = {};
+      // the raw day on hover: its mood in words and where it came from (no numbers)
+      Object.keys(moods).forEach(function (d) { var m = moods[d]; if (m && m.amplitude != null) days[d] = (SP.AMP_LONG[String(m.amplitude)] || "") + (m.emotion ? ", " + m.emotion : "") + " (" + (m.source === "you" || m.source === "check-in" ? "your word" : m.source === "sleep and stress" ? "from sleep and stress" : "from conversation") + ")"; });
+      return { from: from, vals: cv.map(function (x) { return x.value; }), moodFrom: md, days: days };
     }
 
     /* ---------- header ---------- */
     function header(M) {
       var st = M.stat, date = dt(M.today).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-      var note = !M.s.workSet ? '<p class="tm-assume"><span><b>Free hours are assumed:</b> your work hours are not set, so work is not counted yet.</span> <button type="button" class="pp-btn br sm" data-act="myweek">Set your work hours</button></p>'
+      var note = !M.s.workSet ? '<p class="tm-assume"><span><b>Free hours are assumed</b><span class="tm-more">: your work hours are not set, so work is not counted yet.</span></span> <button type="button" class="pp-btn br sm" data-act="myweek">Set <span class="tm-more">your </span>work hours</button></p>'
         : '<p class="tm-sub2">Work ' + esc(daysText(M.s.workDays) + " " + T.hhmm(M.s.workStart) + "–" + T.hhmm(M.s.workEnd)) + " · sleep " + esc(T.hhmm(M.win.start) + "–" + T.hhmm(M.win.end)) + (M.win.source === "garmin" ? " (from Garmin)" : M.win.source === "default" ? " (assumed)" : "") + ' <button type="button" class="pp-btn quiet sm" data-act="myweek">My week</button></p>';
-      return '<header class="tm-top"><div><h1 class="tm-t" tabindex="-1">Time and Place <span>· ' + esc(date) + '</span></h1><p class="tm-stat"><b>' + hNum(st.free_hours_left) + " h</b> free left this week" + (M.s.workSet ? "" : " <em>assumed</em>") + " · " + hNum(st.planned_hours_left) + " h of it planned</p></div>" + note + "</header>" +
+      return '<header class="tm-top"><div><h1 class="tm-t" tabindex="-1">Time and Place <span class="tm-date">' + esc(date) + '</span></h1><p class="tm-stat"><b>' + hNum(st.free_hours_left) + " h</b> free left this week" + (M.s.workSet ? "" : " <em>assumed</em>") + " · " + hNum(st.planned_hours_left) + " h of it planned</p></div>" + note + "</header>" +
         (S.myweek ? myWeekForm(M) : "");
     }
     function myWeekForm(M) {
@@ -155,7 +174,7 @@
         (!future && M.proposed.length ? '<button type="button" class="pp-btn br sm tm-prop" data-act="proposed" aria-expanded="' + (S.panel && S.panel.type === "proposed") + '">' + M.proposed.length + " proposed</button>" : "") + "</div></div>";
     }
     function lifeLegend() {
-      return '<p class="pp-legend tm-legend"><span><i class="lg st3"></i>turning point</span><span><i class="lg st2"></i>milestone</span><span><i class="lg st1"></i>small</span><span><i class="lg dash"></i>proposed</span><span><i class="lg tick"></i>activity per month</span><span><i class="lg hi"></i>Spirit: above the line a high moment, <i class="lg lo"></i>below a hard one</span><span class="tm-keys">drag · scroll to zoom · ← → + −</span></p>';
+      return '<p class="pp-legend tm-legend"><span><i class="lg st3"></i>turning point</span><span><i class="lg st2"></i>milestone</span><span><i class="lg st1"></i>small</span><span><i class="lg dash"></i>proposed</span><span><i class="lg tick"></i>activity per month</span><span><i class="lg hi"></i><i class="lg lo"></i>' + esc((window.PPSpirit && window.PPSpirit.CURVE_LEGEND) || "Spirit: daily mood where logged, otherwise your high and low moments.") + '</span><span><i class="lg bar"></i>a stretch: from its first to its last day</span><span><i class="lg exp"></i>experience</span><span class="tm-keys">drag · scroll to zoom · ← → + −</span></p>';
     }
     function past(M) {
       var h = zooms();
@@ -173,7 +192,7 @@
       if (p.type === "station") {
         var s = p.s, m = (S.raw.milestones || []).filter(function (x) { return x.id === s.id; })[0];
         return '<section class="pp-frame tm-panel"><span class="pp-frame-l">' + esc(s.sub2 || s.kind || "Station") + '</span><button type="button" class="pp-btn icon sm tm-x" data-act="close" aria-label="Close">×</button><h2 class="tm-h2" tabindex="-1">' + esc(s.title) + '</h2><p class="tm-sub">' + esc(T.sayDate(s.date, s.precision)) + (s.proposed ? ' · <span class="tm-tag">proposed</span>' : "") + "</p>" +
-          (m && m.note ? '<p class="tm-sum">' + esc(m.note) + "</p>" : "") + '<div class="tm-acts"><button type="button" class="pp-btn br" data-open-day="' + esc(s.date) + '">Open ' + esc(dm(s.date)) + "</button></div>" + (m ? VOICE : "") + "</section>";
+          (s.people && s.people.length ? '<p class="tm-sub"><b>With</b> ' + esc(s.people.join(", ")) + "</p>" : "") + (s.until || s.ongoing ? '<p class="tm-sub">' + esc(T.sayDate(s.date, s.precision) + " – " + (s.ongoing ? "still going" : T.sayDate(s.until, s.untilPrecision || "day"))) + "</p>" : "") + (m && m.note ? '<p class="tm-sum">' + esc(m.note) + "</p>" : "") + '<div class="tm-acts"><button type="button" class="pp-btn br" data-open-day="' + esc(s.date) + '">Open ' + esc(dm(s.date)) + "</button></div>" + (m ? VOICE : "") + "</section>";
       }
       var c = chapterById(p.id), raw = S.raw; if (!c) return "";
       var a = day10(c.start_date), b = c.end_date ? day10(c.end_date) : M.today, yA = +a.slice(0, 4), yB = +b.slice(0, 4);
@@ -332,9 +351,10 @@
           onDay: function (d) { call("onOpenDay", d, { tab: "past", zoom: "year", year: S.year || +M.today.slice(0, 4), layer: S.layer, label: "Back to the Year grid, " + (S.year || M.today.slice(0, 4)) }); },   /* the Day page shows [← Back] to this year and layer */
           onMonthWrap: function (dir) { S.year = y + dir; if (S.year > +M.today.slice(0, 4) || S.year < +M.birth.slice(0, 4)) { S.year = y; return; } render(); matrix.set({ month: dir > 0 ? 0 : 11 }); } }); matrix.set({ data: yearScores(y) }); }
       if ($("#week")) { week = window.PPWeek.mount($("#week"), { onDay: function (d) { call("onOpenDay", d, { tab: S.tab, zoom: S.zoom, label: "Back to the Week" }); }, onWeek: function (n) { S.weekOff = n === 0 ? 0 : S.weekOff + n / 7; week.set(weekData(S.M)); } }); week.set(weekData(M)); }
-      if ($("#placesView") && window.PPPlacesView) placesH = window.PPPlacesView.mount($("#placesView"), { location: S.raw.location || {}, today: M.today, theme: theme, birth: M.birth, focus: S.mapFocus || null, chapters: (S.raw.chapters || []).filter(function (c) { return !c.archived_at && c.kind === "place"; }), geocode: o.geocode || null,
+      if ($("#placesView") && S.raw.locationPending) $("#placesView").innerHTML = '<p class="none" style="padding:24px">Reading the location history…</p>';
+      else if ($("#placesView") && window.PPPlacesView) placesH = window.PPPlacesView.mount($("#placesView"), { location: S.raw.location || {}, today: M.today, theme: theme, birth: M.birth, focus: S.mapFocus || null, chapters: (S.raw.chapters || []).filter(function (c) { return !c.archived_at && c.kind === "place"; }), geocode: o.geocode || null,
         onLife: function (d) { S.mapFocus = null; S.tab = "past"; S.zoom = "life"; render(); call("onTab", "past", "life"); if (metro) metro.focusDate(d, 60); },
-        onDay: function (d) { call("onOpenDay", d, { tab: "places", label: "Back to Places" }); }, onLike: o.onLikePlace ? function (pl) { return o.onLikePlace(pl); } : null });
+        onDay: function (d) { call("onOpenDay", d, { tab: "places", label: "Back to Places" }); }, nameSpots: o.nameSpots || null, onLike: o.onLikePlace ? function (pl) { return o.onLikePlace(pl); } : null });
       S.mapFocus = null;
       if ($("#todaySlot") && o.mountToday) { var slot = $("#todaySlot"); Promise.resolve(o.mountToday(slot)).then(function (h) { todayHandle = h || null; }).catch(function () { slot.innerHTML = '<p class="none" style="padding:24px">Today could not be loaded. It is still in the Command Center.</p>'; }); }
     }
@@ -347,7 +367,16 @@
         if (pts.length > 300) { var st = pts.length / 300; pts = pts.filter(function (x, i) { return i % Math.ceil(st) === 0; }); } return pts; };
       if (!P) return Promise.resolve(null);
       if (pv.kind === "daily") return Promise.resolve({ points: inRange(pv.from, pv.to) });
-      if (pv.kind === "trip") { var tr = (P.tripsAway(P.days(loc).days, loc.names || [])).filter(function (t) { return t.start === pv.from || (pv.from >= t.start && pv.from <= t.end); })[0]; var pts = tr ? inRange(tr.start, tr.end, true) : []; if (!pts.length && tr) pts = [[tr.lat, tr.lng]]; return Promise.resolve({ points: pts, zoom: 11 }); }
+      if (pv.kind === "trip" || pv.kind === "trips") {
+        // V2.7: a trip runs from its first to its last day (the milestone's until); a bundle shows all its trips' places
+        var list = pv.kind === "trips" ? pv.trips : [{ from: pv.from, to: pv.to || pv.from }], away = null, pts = [];
+        list.forEach(function (x) {
+          var p2 = inRange(x.from, x.to || x.from, true);
+          if (!p2.length) { away = away || P.tripsAway(P.days(loc).days, loc.names || []); var tr = away.filter(function (t) { return t.start === x.from || (x.from >= t.start && x.from <= t.end); })[0]; if (tr) p2 = [[tr.lat, tr.lng]]; }
+          pts = pts.concat(p2);
+        });
+        return Promise.resolve({ points: pts, zoom: 11 });
+      }
       // a place I lived: the city (looked up by name), with my own stays there in that period (trips away left out)
       if (pv.kind === "residence") return Promise.resolve(o.geocode ? o.geocode(pv.place || pv.title) : null).then(function (g) {
         var own = inRange(pv.from, pv.to); if (g) own = own.filter(function (q) { return P.dist(g.lat, g.lng, q[0], q[1]) <= 40000; });
@@ -419,6 +448,8 @@
         if (d.myweek && !S.myweek) { S.myweek = true; if (S.raw) $("#head").innerHTML = header(S.M); }
         if (d.tab && d.tab !== S.tab) setTab(d.tab);
         if (d.todayData && todayHandle && todayHandle.update) todayHandle.update(d.todayData); if (d.refresh) load(true);
+        // V2.7: the location history arrives after the first draw (so Present and the Life map do not wait for it)
+        if (d.location && S.raw) { S.raw.location = d.location; S.raw.locationPending = false; scoreCache = {}; if (S.tab === "places" || (S.tab === "past" && S.zoom === "year")) render(); else if (S.tab === "past" && metro) render(true); }
       },
       show: function (tab) { if (tab) setTab(tab); },
       state: function () { return { tab: S.tab, zoom: S.zoom, layer: S.layer, year: S.year, panel: S.panel && S.panel.type, loading: S.loading, hasRaw: !!S.raw, myweek: S.myweek, metro: metro ? metro.state() : null, matrix: matrix ? matrix.state() : null, week: week ? week.state() : null, places: placesH && placesH.state ? placesH.state() : null }; },

@@ -29,7 +29,7 @@
     { key: "study", label: "Study and work", pillar: "work", main: "work.main", lines: [["work.courses", "Courses", "Courses"], ["work.projects", "Projects", "Projects"]] },
     { key: "people", label: "People", pillar: "people", main: "people.main", lines: [["people.friends", "Close friends", "Friends"], ["people.family", "Family", "Family"]] },
     { key: "health", label: "Health", pillar: "health", main: "health.main", lines: [["health.training", "Training", "Training"], ["health.sleep", "Sleep & stress", "Sleep"]] },
-    { key: "spirit", label: "Spirit", pillar: "spirit", main: "spirit.main", lines: [["spirit.experiences", "Experiences", "Exper."], ["spirit.mood", "Mood & life force", "Mood"]] },
+    { key: "spirit", label: "Spirit", pillar: "spirit", main: "spirit.main", lines: [["spirit.experiences", "Experiences", "Exper."]] },   // V2.7: mood is the Spirit main curve, not a sub-line
     { key: "money", label: "Money", pillar: "money", main: "money.main", lines: [["money.loans", "Loans & payments", "Loans"], ["money.networth", "Net worth", "Worth"]] }
   ];
   M.GROUPS = [];   // every lane: a row's main line, then its sub-lines
@@ -98,12 +98,14 @@
       // quieter tones: a hard Spirit moment (slate, never red) and a period of illness (the health colour, darker in light, dimmer in dark)
       S.col.low = dark ? "#9AA3B2" : "#3B4A5E";
       S.col.ill = dark ? mix(S.col.p.health, "#1A1D21", 0.35) : mix(S.col.p.health, "#1B1B19", 0.4);
+      // V2.7: one purple for every experience (the same --p-experience token on Spirit and the Day page)
+      S.col.exp = g("--p-experience", dark ? "#B79AF2" : "#7A4CC2");
     }
     var pc = function (p) { return S.col.p[p] || S.col.p.none; };
     /* a lane's colour: the owner's override for this theme (settings, by voice), else its pillar colour */
     var laneCol = function (ln) { var o = ln && S.d && S.d.laneColours && S.d.laneColours[ln.key]; return o ? (S.col.dark ? o.dark : o.light) || pc(ln.pillar) : pc(ln && ln.pillar); };
     var IMP = { small: 1, medium: 2, big: 3 }, CAP_R = { small: 2.6, medium: 3.3, big: 4.6 };
-    var scol = function (s) { var o = S.d && S.d.laneColours && S.d.laneColours[s.lane.key]; return s.low ? S.col.low : o ? laneCol(s.lane) : pc(s.pillar); };
+    var scol = function (s) { var o = S.d && S.d.laneColours && S.d.laneColours[s.lane.key]; return s.experience ? S.col.exp : s.low ? S.col.low : o ? laneCol(s.lane) : pc(s.pillar); };
 
     /* ---------- the time scale: compressed (more width to years with more data) or even ---------- */
     var Y0, Y1, cum = [], wy = [];
@@ -143,6 +145,7 @@
       S.wave = [];
       ch.forEach(function (c) {
         var k = c.line ? M.lineLane(c.line) : M.chapterLane(c); if (!groups[k]) k = M.chapterLane(c);
+        // a Spirit period: its shape comes from the Spirit curve (PPSpirit.curve); kept here for its end stations and hits
         if (k === "spirit" && (c.direction === "high" || c.direction === "low")) { c.sub = 0; S.wave.push({ kind: "span", ch: c, s: c.s, e: c.e, dir: c.direction === "high" ? 1 : -1, amp: c.strength || 2 }); return; }
         groups[k].push(c);
       });
@@ -170,14 +173,27 @@
         if (m.chapter_id && !dir) { var c = ch.filter(function (x) { return x.id === m.chapter_id; })[0]; if (c && M.chapterLane(c) === ln.key) { var it = ln.items.filter(function (x) { return x.id === c.id; })[0]; sub = it ? it.sub : 0; } }
         var size = IMP[m.importance] || (dir && m.strength ? m.strength : (m.size || M.SIZE[m.kind] || 1));   // importance (by voice) sets the size and the label
         if (ln.sub && !m.importance) size = Math.min(size, 2);
-        var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0) || m.burst, proposed: !!m.proposed, trip: !!m.trip, experience: !!m.experience,
-          pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0 };
-        if (dir) S.wave.push({ kind: "pt", t: s.t, dir: dir, amp: s.amp, st: s });
+        if (m.experience && m.size) size = { small: 1, medium: 2, big: 3 }[m.size] || size;   // V2.7: an experience's dot by how big it was
+        var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0 && !m.experience) || m.burst, proposed: !!m.proposed, trip: !!m.trip, experience: !!m.experience,
+          pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0,
+          // V2.7: a milestone that lasts: until its last day, or to today while ongoing
+          until: m.ongoing ? null : m.until || null, untilPrecision: m.until_precision || "day", ongoing: !!m.ongoing, people: m.people || [] };
+        s.e = s.ongoing ? Math.max(s.t, today) : s.until ? Math.max(s.t, ms(s.until)) : null;
+        if (dir && s.e == null) S.wave.push({ kind: "pt", t: s.t, dir: dir, amp: s.amp, st: s });
         st.push(s); first(ln, s.t);
         // V2.5: a Spirit turning point placed on another line (a move between cities) stays on the Spirit line too
-        if (!dir && m.kind === "spirit" && ln.key !== "spirit" && L.spirit) { var tw2 = Object.assign({}, s, { lane: L.spirit, sub: 0, twin: true, pillar: "spirit" }); st.push(tw2); first(L.spirit, s.t); }
+        if (!dir && m.kind === "spirit" && !m.experience && ln.key !== "spirit" && L.spirit) {   // (experiences stay on their own line)
+ var tw2 = Object.assign({}, s, { lane: L.spirit, sub: 0, twin: true, pillar: "spirit" }); st.push(tw2); first(L.spirit, s.t); }
       });
       S.stations = st.sort(function (a, b) { return a.t - b.t; });
+      // V2.7: the Spirit curve, one value per day (-1 … +1) from PPSpirit.curve: daily mood where logged, otherwise the
+      // high and low moments with their stretches. The line is drawn from it; markers sit on it.
+      S.curve = null;
+      if (d.spirit && d.spirit.vals && d.spirit.vals.length) {
+        var cvv = d.spirit.vals, i0 = -1; for (var ci = 0; ci < cvv.length; ci++) if (Math.abs(cvv[ci]) > 0.004) { i0 = ci; break; }
+        S.curve = { t0: ms(d.spirit.from), v: cvv, any: i0 >= 0, moodFrom: d.spirit.moodFrom ? ms(d.spirit.moodFrom) : null, days: d.spirit.days || {} };
+        if (i0 >= 0) first(L.spirit, S.curve.t0 + i0 * DAY);
+      }
       // ticks: per day and bundled per month, per lane
       var perMonth = {}, perDay = {};
       (d.ticks || []).forEach(function (t) { if (!L[t.lane]) return; var k = t.lane + "|" + t.date.slice(0, 7), kd = t.lane + "|" + t.date; perMonth[k] = (perMonth[k] || 0) + 1; perDay[kd] = (perDay[kd] || 0) + 1; first(L[t.lane], ms(t.date)); });
@@ -208,8 +224,8 @@
       // V2.5: an open row adds its sub-lines' height; the main rows keep the slots they had closed, so the rows below slide down
       var natural = !H, rA = natural || H >= 470 ? 3 : 2, rB = natural || H >= 470 ? 2 : 1;
       var top = 18 + rA * 18 + 14, dayH = 24, axisPad = 30;
-      var need = function (ln) { return ln.sub ? 16 * ln.f : ln.key === "spirit" ? (S.wave.length ? 40 : 20) : (ln.n - 1) * 11 + 18; };   // the least a lane needs
-      var want = function (ln) { return ln.sub ? (ln.n - 1) * 14 * ln.f + 24 * ln.f : ln.key === "spirit" ? (S.wave.length ? 76 : 34) : (ln.n - 1) * 20 + 30; };
+      var need = function (ln) { return ln.sub ? 16 * ln.f : ln.key === "spirit" ? (hasWave() ? 40 : 20) : (ln.n - 1) * 11 + 18; };   // the least a lane needs
+      var want = function (ln) { return ln.sub ? (ln.n - 1) * 14 * ln.f + 24 * ln.f : ln.key === "spirit" ? (hasWave() ? 76 : 34) : (ln.n - 1) * 20 + 30; };
       var below = dayH + 4 + rB * 18 + 20 + axisPad;   // 14 px of it keep the TODAY tag clear of the lowest label row
       var mains = lanes.filter(function (l) { return !l.sub; });
       var avail = natural ? mains.reduce(function (a, l) { return a + want(l); }, 0) : H - top - below - 6;
@@ -219,7 +235,7 @@
       lanes.forEach(function (ln) {
         var slot = ln.sub ? want(ln) : Math.max(need(ln), avail * want(ln) / wSum);
         ln.slotTop = y; ln.slot = slot;
-        if (ln.key === "spirit") { ln.A = S.wave.length ? Math.max(10, Math.min(34, slot / 2 - 9)) : 0; ln.lh = 0; ln.y = y + slot / 2; }
+        if (ln.key === "spirit") { ln.A = hasWave() ? Math.max(10, Math.min(34, slot / 2 - 9)) : 0; ln.lh = 0; ln.y = y + slot / 2; }
         else { ln.lh = ln.n > 1 ? Math.max(11, Math.min(30, (slot - 16) / (ln.n - 1))) : 0; ln.y = y + (slot - (ln.n - 1) * ln.lh) / 2; }
         y += slot;
       });
@@ -236,18 +252,29 @@
       });
     }
     /* where the wave is (px above the baseline, negative below) at x */
-    function waveAt(x) {
-      var A = S.L.spirit.A, best = 0;
+    var hasWave = function () { return S.wave.length > 0 || !!(S.curve && S.curve.any); };
+    var tAtX = function (x) { return dateAt(S.u0 + (x - G()) / PW() * (S.u1 - S.u0)); };
+    /* V2.7: the Spirit curve at x (-1 … +1): the mean of the days under this pixel (zoomed out, many days share one) */
+    function curveAt(x, half) {
+      var C = S.curve; if (!C) return 0;
+      var a = Math.round((tAtX(x - (half || 0)) - C.t0) / DAY), b = Math.round((tAtX(x + (half || 0)) - C.t0) / DAY); if (b < a) b = a;
+      var st = Math.max(1, Math.ceil((b - a + 1) / 40)), sum = 0, n = 0;
+      for (var i = a; i <= b; i += st) { if (i < 0 || i >= C.v.length) { n++; continue; } sum += C.v[i]; n++; }
+      return n ? sum / n : 0;
+    }
+    function waveAt(x, half) {
+      var A = S.L.spirit.A, best = S.curve ? curveAt(x, half) * A : 0;
       S.wave.forEach(function (w) {
         var v = 0, h = w.amp / 3 * A;
+        // a single moment keeps a visible bump at any zoom (the curve's own bump can be narrower than a pixel)
         if (w.kind === "pt") { var xc = X(w.t), hw = 14 + 6 * w.amp, dd = Math.abs(x - xc); if (dd < hw) v = h * 0.5 * (1 + Math.cos(Math.PI * dd / hw)); }
-        else { var a = X(w.s), b = X(w.e), ramp = 10; if (x >= a && x <= b) v = h; else if (x > a - ramp && x < a) v = h * 0.5 * (1 - Math.cos(Math.PI * (x - a + ramp) / ramp)); else if (x > b && x < b + ramp) v = h * 0.5 * (1 + Math.cos(Math.PI * (x - b) / ramp)); }
+        else if (!S.curve) { var a = X(w.s), b = X(w.e), ramp = 10; if (x >= a && x <= b) v = h; else if (x > a - ramp && x < a) v = h * 0.5 * (1 - Math.cos(Math.PI * (x - a + ramp) / ramp)); else if (x > b && x < b + ramp) v = h * 0.5 * (1 + Math.cos(Math.PI * (x - b) / ramp)); }
         if (v > Math.abs(best)) best = v * w.dir;
       });
       return best;
     }
-    /* a station's point on the map */
-    var sy = function (s) { return s.dir ? s.lane.y - s.dir * s.amp / 3 * s.lane.A : s.lane.yOf(s.sub); };
+    /* a station's point on the map: a Spirit moment sits on the curve at its day */
+    var sy = function (s) { return s.dir ? s.lane.y - (S.curve ? waveAt(X(s.t)) : s.dir * s.amp / 3 * s.lane.A) : s.lane.yOf(s.sub); };
     M._sy = null;
 
     /* ---------- drawing ---------- */
@@ -359,15 +386,35 @@
       // stations, bursts first
       var visible = S.stations.filter(function (s) { return vis(s.t) && s.lane.shown !== false; });
       // V2.4: trips away that sit within 16 px of each other become one marker with their count; zooming in splits them
+      // V2.7: a trip is a stretch from its first to its last day (at least MINW px wide); stretches that overlap or sit
+      // within 16 px merge into one marker with their count, drawn over their whole span
+      var MINW = 6, xEnd = function (s) { var a = X(s.t); return Math.max(a + MINW, s.e != null ? X(s.e + DAY) : a); };
       var tripsV = visible.filter(function (s) { return s.trip; }).sort(function (a, b) { return a.t - b.t; }), groups = [];
-      tripsV.forEach(function (s) { var x = X(s.t), gl = groups[groups.length - 1]; if (gl && x - gl.x1 < 16) { gl.m.push(s); gl.x1 = x; } else groups.push({ m: [s], x0: x, x1: x }); });
+      tripsV.forEach(function (s) { var x = X(s.t), xe = xEnd(s), gl = groups[groups.length - 1]; if (gl && x - gl.x1 < 16) { gl.m.push(s); gl.x1 = Math.max(gl.x1, xe); } else groups.push({ m: [s], x0: x, x1: xe }); });
       var bundles = groups.filter(function (gq) { return gq.m.length > 1; });
       if (bundles.length) { var inB = {}; bundles.forEach(function (gq) { gq.m.forEach(function (s) { inB[s.id] = 1; }); }); visible = visible.filter(function (s) { return !inB[s.id]; }); }
+      var bar = function (x0, x1, yy, col, w, dashed) { cx.save(); cx.strokeStyle = col; cx.lineWidth = w; cx.lineCap = "round"; cx.globalAlpha = 0.9; if (dashed) cx.setLineDash([5, 4]); cx.shadowColor = c.dark ? "rgba(0,0,0,.55)" : "rgba(27,27,25,.22)"; cx.shadowBlur = 2; cx.shadowOffsetY = 1; cx.beginPath(); cx.moveTo(x0, yy); cx.lineTo(x1, yy); cx.stroke(); cx.restore(); };
       bundles.forEach(function (gq) {
-        var bx = (gq.x0 + gq.x1) / 2, by = sy(gq.m[0]), br = 8 + Math.min(4, gq.m.length * 0.5), bc = scol(gq.m[0]);
+        var by = sy(gq.m[0]), br = 8 + Math.min(4, gq.m.length * 0.5), bc = scol(gq.m[0]), bx = (gq.x0 + gq.x1) / 2;
+        if (gq.x1 - gq.x0 > 2 * br + 4) bar(gq.x0, gq.x1, by, bc, 5);
         cx.fillStyle = c.card; cx.beginPath(); cx.arc(bx, by, br, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = bc; cx.lineWidth = 2; cx.setLineDash([3, 2.5]); cx.stroke(); cx.setLineDash([]);
         text(String(gq.m.length), bx, by + 4, { size: 12, weight: 700, color: c.ink, align: "center" });
-        S.hits.push({ type: "trips", g: gq, x: bx, y: by, r: br + 4 });
+        S.hits.push({ type: "trips", g: gq, x: bx, y: by, r: Math.max(br + 4, (gq.x1 - gq.x0) / 2) });
+      });
+      // every other stretch (a trip on its own, a health or work time, an ongoing time): a bar from its start to its end
+      // (or to today while ongoing, dashed past the last known day); Spirit stretches are the curve itself
+      visible.forEach(function (s) {
+        if (s.e == null || s.dir || s.twin) return; var x0 = X(s.t), x1 = xEnd(s), yy = sy(s); if (x1 < g0 - 10 || x0 > W + 10) return;
+        bar(x0, x1, yy, scol(s), s.trip ? 5 : 4, s.proposed);
+        if (s.ongoing && x1 <= W) { cx.fillStyle = scol(s); cx.beginPath(); cx.moveTo(x1 + 2, yy - 4); cx.lineTo(x1 + 7, yy); cx.lineTo(x1 + 2, yy + 4); cx.fill(); }
+        S.hits.push({ type: "station", s: s, x0: x0, x1: x1, y: yy });
+      });
+      // a Spirit stretch: a small cap where it ends; an ongoing one is marked at today
+      visible.forEach(function (s) {
+        if (s.e == null || !s.dir || s.twin) return; var xe = X(s.e), ye = s.lane.y - waveAt(xe); if (xe < g0 || xe > W + 2) return;
+        if (s.ongoing) { var lab = "ongoing", lw = tw(lab, 12, 500); text(lab, Math.min(W - lw - 4, xe - lw - 8), ye + (s.dir < 0 ? 16 : -8), { size: 12, weight: 500, color: c.muted }); }
+        else cap(xe, ye, s.low ? c.low : scol(s), s.size === 3 ? "big" : "medium");
+        S.hits.push({ type: "station", s: s, x0: X(s.t), x1: xe, y: s.lane.y - waveAt((X(s.t) + xe) / 2) });
       });
       visible.forEach(function (s) {
         var x = X(s.t), yy = sy(s), r = R[s.size], col = scol(s);
@@ -401,7 +448,7 @@
       for (var i = 0; i < Lo.rowsAbove; i++) rowsA.push([]); for (i = 0; i < Lo.rowsBelow; i++) rowsB.push([]);
       var labelOf = function (s) {
         var x = X(s.t); if (x < g0 - 2 || x > W + 2 || s.twin) return false;
-        var yy = sy(s), up = s.lane.key === "spirit" ? s.dir >= 0 && yy < mid : yy < mid, label = s.title + " · " + say(s.date, s.precision), w = tw(label, 12, 500) + 10;
+        var yy = sy(s), up = s.lane.key === "spirit" ? s.dir >= 0 && yy < mid : yy < mid, label = s.trip ? s.title : s.title + " · " + say(s.date, s.precision) + (s.ongoing ? " – still going" : s.until ? " – " + say(s.until, s.untilPrecision) : ""), w = tw(label, 12, 500) + 10;   // V2.7: a trip's title already carries its dates
         if (w > W - g0 - 8) { label = s.title; w = tw(label, 12, 500) + 10; } if (w > W - g0 - 8) return false;
         var lx = Math.max(g0 + 4, Math.min(W - 4 - w, x - w / 2)), rows = up ? rowsA : rowsB, lines = up ? linesA : linesB;
         for (var k = 0; k < rows.length; k++) {
@@ -470,9 +517,9 @@
     }
     /* the Spirit lane: the line rises above its baseline for high moments and dips below it, quieter, for hard ones */
     function drawWave(ln, g0) {
-      if (!S.wave.length) return;
+      if (!hasWave()) return;
       var c = S.col, base = ln.y, W = S.W, step = 1.5, pts = [];
-      for (var x = g0; x <= W + step; x += step) pts.push([x, waveAt(x)]);
+      for (var x = g0; x <= W + step; x += step) pts.push([x, waveAt(x, step / 2)]);
       var fillSide = function (sign, col) {
         cx.save(); cx.beginPath(); if (sign > 0) cx.rect(g0, 0, W - g0, base); else cx.rect(g0, base, W - g0, S.H); cx.clip();
         cx.beginPath(); cx.moveTo(g0, base); pts.forEach(function (p) { cx.lineTo(p[0], base - p[1]); }); cx.lineTo(W, base); cx.closePath();
@@ -482,6 +529,7 @@
         cx.strokeStyle = col; cx.lineWidth = sign > 0 ? 2.5 : 2; cx.lineJoin = "round"; cx.lineCap = "round"; cx.stroke(); cx.restore();
       };
       fillSide(1, laneCol(ln)); fillSide(-1, c.low);
+      if (S.curve) S.hits.push({ type: "spiritline", ln: ln, x0: g0, x1: W, y0: base - ln.A - 4, y1: base + ln.A + 4 });   // hover: that day's mood
       // periods: a station at each end of the plateau, and a hit to open the chapter
       S.wave.forEach(function (w) {
         if (w.kind !== "span") return;
@@ -527,15 +575,16 @@
     }
     function tipFor(h) {
       if (!h) return null;
-      if (h.type === "station") { var s = h.s; return "<b>" + esc(s.title) + "</b><span>" + esc(say(s.date, s.precision)) + " · " + esc(s.lane.label) + (s.dir > 0 ? " · a high moment" : s.dir < 0 ? " · a hard moment" : "") + (s.sub2 && !s.dir ? " · " + esc(s.sub2) : "") + (s.proposed ? " · proposed, not confirmed" : "") + "</span><em>Click to zoom to its day</em>"; }
+      if (h.type === "station") { var s = h.s, when = say(s.date, s.precision) + (s.ongoing ? " – still going" : s.until ? " – " + say(s.until, s.untilPrecision) : ""); return "<b>" + esc(s.title) + "</b><span>" + esc(when) + " · " + esc(s.lane.label) + (s.dir > 0 ? (s.e != null ? " · a high time" : " · a high moment") : s.dir < 0 ? (s.e != null ? " · a hard time" : " · a hard moment") : "") + (s.sub2 && !s.dir && !s.trip ? " · " + esc(s.sub2) : "") + (s.proposed ? " · proposed, not confirmed" : "") + "</span>" + (s.people && s.people.length ? "<span class=\"mt-names\">with " + esc(s.people.join(", ")) + "</span>" : "") + "<em>Click to zoom to " + (s.e != null ? "it" : "its day") + "</em>"; }
       if (h.type === "chapter" || h.type === "band") { var c = h.it || h.ch; return "<b>" + esc(c.title) + "</b><span>" + (c.direction ? (c.direction === "high" ? "A high time · " : "A hard time · ") : "") + esc(say(c.start, c.start_precision) + " – " + (c.end ? say(c.end, c.end_precision) : "now")) + (c.place ? " · " + esc(c.place) : "") + (c.proposed ? " · proposed, not confirmed" : "") + "</span><em>Click to open the chapter</em>"; }
       if (h.type === "project") return "<b>" + esc(h.it.title) + "</b><span>Project · " + esc(say(iso(h.it.s), "month") + " – " + (h.it.end ? say(iso(h.it.e), "month") : "now")) + "</span>";
       if (h.type === "health") return "<b>" + esc(h.it.title || "Not well") + "</b><span>" + esc(say(iso(h.it.s), "day") + " – " + say(iso(h.it.e), "day")) + "</span>";
-      if (h.type === "trips") return "<b>" + h.g.m.length + " trips</b><span>" + esc(say(h.g.m[0].date, "day")) + " – " + esc(say(h.g.m[h.g.m.length - 1].date, "day")) + "</span><em>Click to zoom in and see each one</em>";
+      if (h.type === "trips") { var gm = h.g.m, lastT = gm.reduce(function (a, x) { return Math.max(a, x.e != null ? x.e : x.t); }, 0); return "<b>" + gm.length + " trips</b><span>" + esc(say(gm[0].date, "day")) + " – " + esc(say(iso(lastT), "day")) + "</span><span class=\"mt-names\">" + esc(gm.slice(0, 6).map(function (x) { return String(x.title).split(",")[0] + (x.people && x.people.length ? " (with " + x.people.join(", ") + ")" : ""); }).join(" · ") + (gm.length > 6 ? " · …" : "")) + "</span><em>Click to zoom in and see each one</em>"; }
       if (h.type === "bundle") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.month + "-01", "month")) + "</span>";
       if (h.type === "tick") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.date, "day")) + "</span><em>Click to open the day</em>";
       if (h.type === "day") return "<b>" + esc(say(h.date, "day")) + "</b><em>Click to open the Day page</em>";
       if (h.type === "daily") return "<b>" + esc(h.t.label) + "</b><span>" + esc(say(h.t.date, "day")) + " · " + Math.max(1, Math.round((h.t.e - h.t.s) / 60000)) + " min</span>" + MAPBOX + "<em>Click to open the day</em>";
+      if (h.type === "spiritline" && h.tk) { var dd2 = h.tk.day, mw = S.curve && S.curve.days[dd2]; return "<b>Spirit · " + esc(say(dd2, "day")) + "</b><span>" + (mw ? "Mood that day: " + esc(mw) : S.curve && S.curve.moodFrom && ms(dd2) >= S.curve.moodFrom ? "No mood logged that day" : "No daily mood yet: the line follows your high and low moments") + "</span>"; }
       if (h.type === "bandline") return "<b>" + esc(h.ln.label) + "</b><span>" + esc(h.label) + ", a quiet weekly band</span>";
       return null;
     }
@@ -544,7 +593,9 @@
     function previewOf(h) {
       if (!h || !o.preview) return null;
       if ((h.type === "chapter" || h.type === "band") && (h.it || h.ch).kind === "place") { var c = h.it || h.ch; return { kind: "residence", place: c.place, title: c.title, from: iso(c.s), to: c.end ? iso(c.e) : null }; }
-      if (h.type === "station" && h.s.trip) return { kind: "trip", title: h.s.title, from: h.s.date, id: h.s.id };
+      if (h.type === "station" && h.s.trip) return { kind: "trip", title: h.s.title, from: h.s.date, to: h.s.until || h.s.date, id: h.s.id };
+      // V2.7: a bundle of trips: the places of all of them on one small map
+      if (h.type === "trips") return { kind: "trips", title: h.g.m.length + " trips", trips: h.g.m.map(function (x) { return { from: x.date, to: x.until || x.date, title: x.title }; }), from: h.g.m[0].date, to: iso(h.g.m.reduce(function (a, x) { return Math.max(a, x.e != null ? x.e : x.t); }, 0)) };
       if (h.type === "daily") return { kind: "daily", from: h.t.date, to: h.t.date };
       if ((h.type === "tick" || h.type === "bundle") && h.tk.lane === "places.daily") return h.type === "tick" ? { kind: "daily", from: h.tk.date, to: h.tk.date } : { kind: "daily", from: h.tk.month + "-01", to: h.tk.month + "-31" };
       return null;
@@ -561,8 +612,11 @@
       if (pv) { var box = tip.querySelector(".mt-map"); Promise.resolve(o.preview(pv)).then(function (r) { if (tip._pv !== pv || !box || !box.isConnected || !window.L || !r || !r.points || !r.points.length) { if (box && (!r || !r.points || !r.points.length)) box.outerHTML = '<p class="mt-nomap">No location data for this time.</p>'; return; }
         var Lf = window.L, base = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/" + (S.col.dark ? "World_Dark_Gray" : "World_Light_Gray");
         mini = Lf.map(box, { zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false }); if (mini.attributionControl) mini.attributionControl.setPrefix(false);
-        Lf.tileLayer(base + "_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, attribution: "© Esri, © OpenStreetMap contributors" }).addTo(mini);
+        // V2.7: the same basemap as the Places page (the base and its labels)
+        Lf.tileLayer(base + "_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, attribution: "Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors" }).addTo(mini);
+        Lf.tileLayer(base + "_Reference/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, opacity: 0.85 }).addTo(mini);
         r.points.forEach(function (q) { Lf.circleMarker(q, { radius: r.points.length > 30 ? 2.5 : 5, color: "#fff", weight: 1, fillColor: laneCol(S.L.places), fillOpacity: 0.9 }).addTo(mini); });
+        if (mini.attributionControl) mini.attributionControl.setPosition("bottomright");
         if (r.points.length === 1) mini.setView(r.points[0], r.zoom || 11); else mini.fitBounds(Lf.latLngBounds(r.points).pad(0.25), { maxZoom: 14 });
       }); }
       var tw2 = tip.offsetWidth, th = tip.offsetHeight, x = Math.max(4, Math.min(S.W - tw2 - 4, px - tw2 / 2)), y = py - th - 14; if (y < 2) y = py + 16;
@@ -575,7 +629,7 @@
     function act(h) {
       if (!h) return;
       if (h.type === "daily") { if (o.onDay) o.onDay(h.t.date); return; }
-      if (h.type === "station") { S.sel = h.s.id; var t = h.s.t; setView(u(t - 15 * DAY), u(t + 15 * DAY), true); if (o.onStation) o.onStation(h.s); return; }
+      if (h.type === "station") { S.sel = h.s.id; var t = h.s.t, te = h.s.e != null ? Math.max(h.s.e, t) : t, pd = Math.max(15 * DAY, (te - t) * 0.15); setView(u(t - pd), u(te + pd), true); if (o.onStation) o.onStation(h.s); return; }
       if (h.type === "chapter" || h.type === "band") { var c = h.it || h.ch; if (o.onChapter) o.onChapter(c.id); return; }
       if (h.type === "day") { if (o.onDay) o.onDay(h.date); return; }
       if (h.type === "tick") { if (o.onDay) o.onDay(h.tk.date); return; }
@@ -595,7 +649,7 @@
       if (S.pointers[e.pointerId]) S.pointers[e.pointerId] = p;
       if (S.pinch && Object.keys(S.pointers).length === 2) { var ids = Object.keys(S.pointers), a = S.pointers[ids[0]], b = S.pointers[ids[1]], f = (Math.abs(a[0] - b[0]) || 1) / S.pinch.d, k = Math.max(0, Math.min(1, (S.pinch.mid - G()) / PW())), at = S.pinch.u0 + (S.pinch.u1 - S.pinch.u0) * k, span = (S.pinch.u1 - S.pinch.u0) / f; S.u0 = at - span * k; S.u1 = at + span * (1 - k); clamp(); req(); return; }
       if (S.drag) { var dx = p[0] - S.drag.x; if (Math.abs(dx) > 3) S.drag.moved = true; if (S.drag.moved) { var du = dx / PW() * (S.drag.u1 - S.drag.u0); S.u0 = S.drag.u0 - du; S.u1 = S.drag.u1 - du; clamp(); req(); tip.hidden = true; cv.style.cursor = "grabbing"; return; } }
-      var h = hitAt(p[0], p[1]); var hs = h && h.type === "station" ? h.s : null; if (hs !== S.hover) { S.hover = hs; req(); }
+      var h = hitAt(p[0], p[1]); if (h && h.type === "spiritline") h = Object.assign({}, h, { tk: { day: iso(tAtX(p[0])) } }); var hs = h && h.type === "station" ? h.s : null; if (hs !== S.hover) { S.hover = hs; req(); }
       cv.style.cursor = h ? "pointer" : "grab"; showTip(h, p[0], p[1]);
     });
     var up = function (e) {
@@ -646,6 +700,8 @@
         S.d = d; colours(); build(); size();
         if (had && keep) { S.u0 = u(a); S.u1 = u(b); clamp(); req(); }
         else if (o.mode === "future") { var t = ms(d.today); S.u0 = u(t - 240 * DAY); S.u1 = u(d.end) + U() * 0.01; clamp(); req(); emit(); }
+        // V2.7: on a phone the whole life does not fit in 300 px: open on the last two years (drag sideways, pinch to zoom)
+        else if (S.W < 600) { var tp = ms(d.today); S.u0 = u(tp - 730 * DAY); S.u1 = u(tp + 30 * DAY); clamp(); req(); emit(); }
         else whole(false);
       },
       scale: function (sc) { if (sc === S.scale) return; var a = dateAt(S.u0), b = dateAt(S.u1); S.scale = sc; build(); S.u0 = u(a); S.u1 = u(b); clamp(); req(); emit(); },
@@ -657,7 +713,11 @@
       view: function () { return { from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), scale: S.scale }; },
       state: function () {
         var ppd2 = S.d ? pxPerDay((dateAt(S.u0) + dateAt(S.u1)) / 2) : 0;
-        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, row: l.row, sub: l.sub, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A, hasData: l.hasData, shown: true }; }) : [], allLanes: (S.lanes || []).map(function (l) { return { key: l.key, row: l.row, sub: l.sub, hasData: !!l.hasData, shown: l.shown !== false && (!l.sub || l.f > 0.01) }; }), open: Object.keys(S.open).filter(function (k) { return S.open[k]; }), openable: (S.lanes || []).filter(function (l) { return !l.sub && S.lanes.some(function (q) { return q.sub && q.row === l.key && q.hasData; }); }).map(function (l) { return l.key; }), wave: (S.wave || []).length, names: (S.hits || []).length };
+        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, row: l.row, sub: l.sub, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A, hasData: l.hasData, shown: true }; }) : [], allLanes: (S.lanes || []).map(function (l) { return { key: l.key, row: l.row, sub: l.sub, hasData: !!l.hasData, shown: l.shown !== false && (!l.sub || l.f > 0.01) }; }), open: Object.keys(S.open).filter(function (k) { return S.open[k]; }), openable: (S.lanes || []).filter(function (l) { return !l.sub && S.lanes.some(function (q) { return q.sub && q.row === l.key && q.hasData; }); }).map(function (l) { return l.key; }), wave: (S.wave || []).length, names: (S.hits || []).length,
+          // V2.7: stretches (milestones with an end or ongoing), the Spirit curve, trip bundles and stretch bars drawn
+          stretches: (S.stations || []).filter(function (s) { return s.e != null && !s.twin; }).map(function (s) { return { id: s.id, from: s.date, until: s.until, ongoing: s.ongoing, trip: s.trip, people: s.people || [], x0: X(s.t), x1: X(s.e + DAY) }; }),
+          curve: S.curve ? { from: iso(S.curve.t0), n: S.curve.v.length, any: S.curve.any } : null, tripBundles: (S.hits || []).filter(function (h) { return h.type === "trips"; }).map(function (h) { return { n: h.g.m.length, x0: h.g.x0, x1: h.g.x1, x: h.x, y: h.y }; }),
+          bars: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null && h.y0 == null; }).length, together: (S.stations || []).filter(function (s) { return /^tp:/.test(String(s.id)); }).length, curveAt: function (date) { if (!S.curve) return null; var i = Math.round((ms(date) - S.curve.t0) / DAY); return S.curve.v[i] == null ? null : S.curve.v[i]; } };
       },
       _x: function (date) { return X(date); }, _hit: function (x, y) { return hitAt(x, y); },
       destroy: function () { window.removeEventListener("resize", onWin); if (ro) ro.disconnect(); cancelAnimationFrame(S.raf); cancelAnimationFrame(S.anim); el.innerHTML = ""; }

@@ -7,11 +7,11 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 input,select{font:inherit;color:inherit}
 .tm.ppui{
   --ui-accent:#B45A00;--ui-accent-ink:#F1EEE7;--ui-accent-soft:#F3DFC8;--ui-glow:rgba(194,98,10,.28);--ui-fill:#A34F00;--ui-fill-ink:#F1EEE7;
-  --p-health:#00793D;--p-money:#C9A400;--p-time:#C26A0A;--p-work:#9E3A00;--p-people:#007AC5;--p-spirit:#4A4640;--p-skills:#6331A0;--p-admin:#6331A0;--p-planner:var(--p-admin);--p-none:#8A877E;--p-bad:#C62F1E;
+  --p-health:#00793D;--p-money:#C9A400;--p-time:#C26A0A;--p-work:#9E3A00;--p-people:#007AC5;--p-spirit:#4A4640;--p-experience:#7A4CC2;--p-skills:#6331A0;--p-admin:#6331A0;--p-planner:var(--p-admin);--p-none:#8A877E;--p-bad:#C62F1E;
 }
 .tm.ppui[data-theme=dark]{
   --ui-accent:#F2A24A;--ui-accent-ink:#16191D;--ui-accent-soft:#3D3122;--ui-glow:rgba(242,162,74,.28);--ui-fill:#E08A2E;--ui-fill-ink:#16191D;
-  --p-health:#5CCB89;--p-money:#F2C230;--p-time:#F2A24A;--p-work:#E4744B;--p-people:#63B9FE;--p-spirit:#F4F1EA;--p-skills:#B691D4;--p-admin:#B691D4;--p-planner:var(--p-admin);--p-none:#8F949B;--p-bad:#F0634F;
+  --p-health:#5CCB89;--p-money:#F2C230;--p-time:#F2A24A;--p-work:#E4744B;--p-people:#63B9FE;--p-spirit:#F4F1EA;--p-experience:#B79AF2;--p-skills:#B691D4;--p-admin:#B691D4;--p-planner:var(--p-admin);--p-none:#8F949B;--p-bad:#F0634F;
 }
 .tm{container-type:inline-size;container-name:tm;min-height:100vh;background:var(--ui-paper);color:var(--ui-ink);font:400 var(--ui-fs-body)/1.5 var(--ui-sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 :focus-visible{outline:none;box-shadow:var(--ui-focus);border-radius:var(--ui-radius)}
@@ -62,7 +62,7 @@ input,select{font:inherit;color:inherit}
 .tm-bleed{margin:0 -24px;border-top:1px solid var(--ui-line);border-bottom:1px solid var(--ui-line);background:var(--ui-paper)}
 .tm-metro{position:relative}
 .mt-wrap{position:relative;width:100%}
-.mt-cv{display:block;width:100%;cursor:grab;touch-action:none}
+.mt-cv{display:block;width:100%;cursor:grab;touch-action:pan-y}
 .mt-cv:focus-visible{box-shadow:inset 0 0 0 2px var(--ui-accent);border-radius:0}
 .mt-tip,.mx-tip{position:absolute;z-index:5;max-width:320px;background:var(--ui-card);color:var(--ui-ink);border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);box-shadow:var(--ui-elev-3);padding:6px 9px;font:400 13px/1.4 var(--ui-mono);pointer-events:none}
 .mt-tip b{display:block;font-weight:600}
@@ -406,3 +406,37 @@ input,select{font:inherit;color:inherit}
 .pv-trip-m.many b{font:700 12px var(--ui-mono,monospace);color:#fff;background:#6A47A8;border-radius:8px;padding:0 5px;text-shadow:none}
 .pv-map:focus-visible{outline:2px solid var(--ui-ink);outline-offset:2px}
 @media (max-width:900px){.pv-main,.pv-below{grid-template-columns:1fr}.pv-map{height:60vh;min-height:300px}.pv-side{height:auto;overflow:visible}}
+
+/* V2.7: stretches and experiences in the Life map legend */
+.lg.bar{width:18px;height:5px;border-radius:3px;background:var(--p-time);vertical-align:2px}
+.lg.exp{width:10px;height:10px;border-radius:50%;border:2px solid var(--p-experience);background:radial-gradient(var(--p-experience) 34%,var(--ui-card) 36%)}
+.mt-tip .mt-names{display:block;font-size:12px;color:var(--ui-muted)}
+
+/* V2.7: phones (about 390 × 844). The date goes under the title (no stray separator), the work-hours note is one line,
+   the four tabs fit, and on Places the map comes first (about 60 % of the screen), the range and layers below it in
+   compact rows that scroll sideways. */
+.tm-t .tm-date::before{content:"· "}
+@media (max-width:640px){
+  .tm-t .tm-date{display:block;margin-top:6px}
+  .tm-t .tm-date::before{content:none}
+  .tm-assume{flex-wrap:nowrap;font-size:13px;padding:4px 8px;gap:6px}
+  .tm-assume>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tm-assume .tm-more{display:none}
+  .tm-assume .pp-btn{flex:none;white-space:nowrap}
+  .tm-rail{overflow-x:auto;padding:2px 0}
+  .tm-rt{padding:4px 6px;column-gap:5px;min-height:44px;flex:none}
+  .tm-rt span{display:none}
+  .tm-rt b{font-size:13px;letter-spacing:.02em}
+  .tm-rt i{width:10px;height:10px}
+  .tm-rl{min-width:4px}
+  .pv{display:flex;flex-direction:column;gap:10px}
+  .pv-main{order:-1}
+  .pv-ctl{order:0}.pv-legend{order:1}.pv-below{order:2}
+  .pv-map{height:60vh;height:60dvh;min-height:300px}
+  .pv-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}
+  .pv-bar>*{flex:none}
+  .pv-time{flex-wrap:wrap}
+  .pv-time>.pv-seg{max-width:100%;overflow-x:auto;scrollbar-width:thin}
+  .pv-seg{flex-wrap:nowrap}.pv-seg>*{flex:none}
+  .pv-slider{flex:1;min-width:120px}
+}

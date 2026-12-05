@@ -123,6 +123,20 @@
             d.time.slice(0, 10).map(function (r) { return '<tr><th scope="row">' + esc(r.place) + "</th>" + periods.map(function (k) { return "<td>" + (r.periods[k] != null ? hrs(r.periods[k]) : "—") + "</td>"; }).join("") + "<td><b>" + hrs(r.total) + "</b></td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="none">Nothing at saved places in this range.</p>') + "</section>";
       drawLayers();
       saveHash();
+      nameUnknown(d);
+    }
+    /* V2.7: places with no name yet ("Unknown place") are named server-side (the place-names function: OpenStreetMap
+       reverse geocoding, cached in location_names), 25 at a time, most visited first; the list fills in as names arrive */
+    var naming = { busy: false, tried: {}, rounds: 0 };
+    function nameUnknown(d) {
+      if (!o.nameSpots || naming.busy || naming.rounds >= 8 || !d) return;
+      var want = d.known.filter(function (k) { return k.kind === "unknown" && !naming.tried[k.key]; }).slice(0, 25); if (!want.length) return;
+      naming.busy = true; naming.rounds++; want.forEach(function (k) { naming.tried[k.key] = 1; });
+      Promise.resolve(o.nameSpots(want.map(function (k) { return { lat: k.lat, lng: k.lng }; }))).then(function (rows) {
+        naming.busy = false; var got = (rows || []).filter(function (r) { return r && r.key; });
+        if (got.length) { var have = {}; (loc.names || (loc.names = [])).forEach(function (r) { have[r.key] = 1; }); got.forEach(function (r) { if (!have[r.key]) loc.names.push(r); }); if (S.map) render(); }
+        else nameUnknown(S.d);
+      }, function () { naming.busy = false; });
     }
     function sideRender() {
       var rows = S.rows;

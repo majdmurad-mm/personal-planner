@@ -59,8 +59,11 @@
         rows(sb.from("experiences").select("*").is("archived_at", null)),
         rows(sb.from("spirit_settings").select("*").limit(1)),
         rows(sb.from("health_daily").select("date,sleep_score,stress_avg").is("archived_at", null).gte("date", from)),
-        rows(sb.from("people").select("id,name,photo_path,band,band_pin").is("archived_at", null))
-      ]).then(function (r) { S.raw = { moods: r[0], checkins: r[1], summaries: r[2], journal: r[3], suggestions: r[4], experiences: r[5], settings: r[6][0] || null, health: r[7], people: r[8] }; photos(); });
+        rows(sb.from("people").select("id,name,photo_path,band,band_pin").is("archived_at", null)),
+        // V2.7: the Spirit curve (the same as the Life timeline's Spirit row and get_spirit_stat) needs the high and low moments
+        rows(sb.from("milestones").select("id,title,date,year,month,until,ongoing,direction,strength,archived_at").is("archived_at", null).not("direction", "is", null)),
+        rows(sb.from("life_chapters").select("id,title,start_date,end_date,direction,strength,archived_at").is("archived_at", null).not("direction", "is", null))
+      ]).then(function (r) { S.raw = { moods: r[0], checkins: r[1], summaries: r[2], journal: r[3], suggestions: r[4], experiences: r[5], settings: r[6][0] || null, health: r[7], people: r[8], milestones: r[9], chapters: r[10] }; photos(); });
     }
     function photos() {
       if (S.sample || !o.sb || !o.sb.storage) return;
@@ -72,7 +75,8 @@
     function model() {
       var R = S.raw, set = SP.settings(R.settings), moods = SP.moods(R), by = SP.index(R);
       var lf = SP.lifeForce(R.experiences, today, set);
-      return { set: set, moods: moods, by: by, week: SP.week(moods, today), lf: lf, trend: SP.lifeTrend(R.experiences, today, set), series: SP.lifeSeries(R.experiences, today, 183, set) };
+      var curve = SP.curve ? SP.curve({ moods: moods, moments: SP.moments(R.milestones, R.chapters), from: SP.add(today, -182), to: today, today: today }) : [];
+      return { set: set, moods: moods, by: by, week: SP.week(moods, today), lf: lf, trend: SP.lifeTrend(R.experiences, today, set), series: SP.lifeSeries(R.experiences, today, 183, set), curve: curve };
     }
 
     /* ---------- pieces ---------- */
@@ -118,7 +122,19 @@
       }).join("");
       return '<section class="card hero" aria-labelledby="hm"><h2 class="pp-rule" id="hm">Mood <small>two weeks</small></h2>' +
         (w.known ? '<p class="big">' + (w.word ? '<span class="w">' + esc(w.word) + "</span>" : "") + (w.emotion ? ' · <span class="w2">' + svg(SYM[w.emotion], "sym in") + esc(w.words || w.emotion) + "</span>" : "") + " " + arrow(w.trend) + "</p>" : '<p class="big soft">No mood this week yet</p>') +
-        moodGraph(M) + ctxLine() + "</section>";   // Data pass: a two-week line graph instead of the week of dots
+        moodGraph(M) + ctxLine() + curveLine(M) + "</section>";   // Data pass: a two-week line graph instead of the week of dots
+    }
+    /* V2.7: the Spirit curve, six months: the same line as the Spirit row on the Life timeline (PPSpirit.curve). Where the
+       daily mood is logged it sets the line; before that the high and low moments shape it. No numbers, just where it is. */
+    function curveLine(M) {
+      var cv = M.curve || []; if (!cv.length || !cv.some(function (x) { return x.value !== 0; })) return "";
+      var W = 600, H = 70, pad = 6, n = cv.length, x = function (i) { return pad + (W - 2 * pad) * i / (n - 1); }, y = function (v) { return H / 2 - v * (H / 2 - 8); };
+      var pts = cv.map(function (c, i) { return x(i).toFixed(1) + "," + y(c.value).toFixed(1); }).join(" ");
+      var mi = -1; cv.forEach(function (c, i) { if (mi < 0 && c.w > 0) mi = i; });
+      var now = cv[n - 1], word = SP.curveWord(now.value);
+      return '<div class="cvw"><p class="pp-label">Spirit curve <small>six months</small></p><svg class="cvl" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc("Spirit curve over the last six months; today it is " + word + ". " + SP.CURVE_LEGEND) + '">' +
+        '<line class="base" x1="' + pad + '" x2="' + (W - pad) + '" y1="' + H / 2 + '" y2="' + H / 2 + '"/>' + (mi > 0 ? '<line class="from" x1="' + x(mi).toFixed(1) + '" x2="' + x(mi).toFixed(1) + '" y1="4" y2="' + (H - 4) + '"/>' : "") +
+        '<polyline class="ln" points="' + pts + '"/></svg><p class="soft cvs">Today ' + esc(word) + ". " + esc(SP.CURVE_LEGEND) + "</p></div>";
     }
     function heroLife(M) {
       var lf = M.lf, v = lf ? lf.value : null, seg = "";

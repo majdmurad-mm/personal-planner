@@ -265,3 +265,8 @@ h1{font:500 clamp(26px,5cqw,40px)/1.1 var(--disp);letter-spacing:-.01em;margin-t
 @media (prefers-reduced-motion:no-preference){.strip.sk .tile,.tl.sk .skl{animation:skm 1.2s linear infinite}@keyframes skm{from{background-position:200% 0}to{background-position:-200% 0}}}
 @container dp (max-width:900px){.dm-body{grid-template-columns:1fr}.dm-list{max-height:none}}
 @container dp (max-width:640px){.dm-card{order:1;padding:10px}.dm-map{height:380px}.em-p{right:auto;left:0}}
+
+/* V2.7: experiences are purple everywhere (Life timeline, Spirit, Day); the dot grows with how big it was */
+.dp{--p-experience:#7A4CC2}.dp[data-theme=dark]{--p-experience:#B79AF2}
+li.xp::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--p-experience);margin-right:8px;vertical-align:1px}
+li.xp-small::before{width:6px;height:6px}li.xp-big::before{width:11px;height:11px;vertical-align:0}

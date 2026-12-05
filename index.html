@@ -2281,7 +2281,7 @@
   /* Milestones everywhere else: the diamond prefix is added in JS (◆), this just tints Gantt bars. */
   .gantt-bar.gantt-milestone{ border-style:double; border-width:3px; font-weight:600; }
 </style>
-<link rel="stylesheet" href="shared/nav.css?v=4">
+<link rel="stylesheet" href="shared/nav.css?v=5">
 </head>
 <body>
 
@@ -8537,7 +8537,7 @@
       verified:!!r.verified, likeScore:nn(r.like_score), contactScore:nn(r.contact_score),
       yearMet:nn(r.year_met), relationshipStatus:r.relationship_status||"", socialGroup:r.social_group||"",
       personalityType:r.personality_type||"", location:r.location||"", relatedPeople:r.related_people||"", planets:r.planets||"",
-      homeLat:nn(r.home_lat), homeLng:nn(r.home_lng),
+      homeLat:nn(r.home_lat), homeLng:nn(r.home_lng), homePlaceId:r.home_place_id || null,   /* V2.7: a saved place can be their home */
       circle:nn(r.circle), quality:r.quality||null, energy:r.energy||null, lastContactAt:r.last_contact_at||null, lastContactKind:r.last_contact_kind||null,
       rhythmDays:nn(r.rhythm_days), birthdayMonth:nn(r.birthday_month), birthdayDay:nn(r.birthday_day), birthdayYear:nn(r.birthday_year),
       archivedAt:r.archived_at||null, inMemory:!!r.in_memory, kinRole:r.kin_role||"", kinSide:r.kin_side||"", job:r.job||"", about:r.about||"",
@@ -12514,8 +12514,10 @@
     }
     if(document.getElementById("locLayerPeopleBtn").classList.contains("on")){
       state.people.forEach(function(p){
-        if(p.homeLat == null || p.homeLng == null) return;
-        items.push({ kind:"person", id:p.id, label:p.name || "Unnamed", sub:p.relationship || "", lat:p.homeLat, lng:p.homeLng, color: LOC_RELATIONSHIP_COLORS[p.relationship] || LOC_RELATIONSHIP_COLORS.Other });
+        // V2.7: a person whose home is a saved place: the pin follows that place
+        var hp = p.homePlaceId ? (state.pois || []).filter(function(x){ return x.id === p.homePlaceId; })[0] : null, hLat = hp ? hp.lat : p.homeLat, hLng = hp ? hp.lng : p.homeLng;
+        if(hLat == null || hLng == null) return;
+        items.push({ kind:"person", id:p.id, label:p.name || "Unnamed", sub:p.relationship || "", lat:hLat, lng:hLng, color: LOC_RELATIONSHIP_COLORS[p.relationship] || LOC_RELATIONSHIP_COLORS.Other });
       });
     }
     if(document.getElementById("locLayerPoiBtn").classList.contains("on")){
@@ -20495,7 +20497,7 @@
   }
   /* People page (constellation and list). Same pattern as Health: loaded on first open, in order, and
      versioned against the service worker's cache-first rule: bump PEOPLE_VER with each release of people/*. */
-  var PEOPLE_VER = "17", peopleLoading = null, peopleNotesMemo = null;
+  var PEOPLE_VER = "18", peopleLoading = null, peopleNotesMemo = null;
   // The 3D graph is parked: it only shows after localStorage.setItem("pp_people_3d", "1").
   function people3dEnabled(){ try{ return localStorage.getItem("pp_people_3d") === "1"; } catch(e){ return false; } }
   function peopleLoadScripts(){
@@ -21717,11 +21719,11 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "23", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "24", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
   var MOOD_VER = "1", moodLoading = null;
   /* V2.3: PPPlaces (stays, trips, days away), used by the Time page and the Day timeline. Bump PLACES_VER on change. */
-  var PLACES_VER = "3", placesLoading = null, timeLocCache = null;
+  var PLACES_VER = "4", placesLoading = null, timeLocCache = null, timeLocPromise = null;
   function ppPlacesReady(){
     if(window.PPPlaces) return Promise.resolve();
     if(placesLoading) return placesLoading;
@@ -21769,7 +21771,7 @@
       var note = P.range(t.start, t.end) + " · " + t.days + (t.days === 1 ? " day" : " days") + " away · found in your location history";
       if(!was){
         // V2.5: confirmed straight away (no review); rename or archive by voice
-        var ins = await sb.from("milestones").insert({ title:t.title, date:t.start, kind:"travel", source:"location", line:"places.trips", importance:t.importance, note:note, legacy_table:"location", legacy_id:t.legacy_id }).select().single();
+        var ins = await sb.from("milestones").insert({ title:t.title, date:t.start, until:t.end > t.start ? t.end : null, until_precision:t.end > t.start ? "day" : null, kind:"travel", source:"location", line:"places.trips", importance:t.importance, note:note, legacy_table:"location", legacy_id:t.legacy_id }).select().single();   // V2.7: a trip is a stretch
         if(!ins.error){ L.added.push(ins.data); if(milestones) milestones.push(ins.data); }
       }
     }
@@ -21797,11 +21799,22 @@
       .then(function(r){ return r.ok ? r.json() : []; }).then(function(a){ var g = a && a[0] ? { lat:+a[0].lat, lng:+a[0].lon } : null; timeGeoMem[key] = g; if(g){ cache[key] = g; try { localStorage.setItem("pp.geo", JSON.stringify(cache)); } catch(e){ /* full or blocked */ } } return g; })
       .catch(function(){ timeGeoMem[key] = null; return null; });
   }
+  /* V2.7: names for places the owner has been (the place-names edge function: server-side OpenStreetMap reverse geocoding,
+     cached in location_names). The spots go in the request body to our own function, never in a URL. */
+  async function timeNameSpots(spots){
+    if(!spots || !spots.length) return [];
+    var sess = await sb.auth.getSession(), token = sess && sess.data && sess.data.session ? sess.data.session.access_token : ""; if(!token) return [];
+    var r = await fetch(SUPABASE_URL + "/functions/v1/place-names", { method:"POST", headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token, "apikey":SUPABASE_ANON_KEY }, body:JSON.stringify({ spots:spots }) });
+    if(!r.ok) return [];
+    var j = await r.json().catch(function(){ return {}; }), rows = j.names || [];
+    if(rows.length && timeLocCache && timeLocCache.v){ var have = {}; (timeLocCache.v.names || []).forEach(function(x){ have[x.key] = 1; }); rows.forEach(function(x){ if(!have[x.key]) timeLocCache.v.names.push(x); }); }
+    return rows;
+  }
   function timeLoadScripts(){
     if(window.PPTimePage && window.PPTime && window.PPMetro && window.PPMatrix && window.PPWeek && window.PPPlacesView) return Promise.resolve();
     if(timeLoading) return timeLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    timeLoading = ppMoodReady().then(ppPlacesReady).then(function(){ return one("supabase/functions/_shared/time.js?v=" + TIME_VER); }).then(function(){ return Promise.all(["metro", "matrix", "week", "places"].map(function(f){ return one("time/" + f + ".js?v=" + TIME_VER); })); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
+    timeLoading = ppMoodReady().then(ppPlacesReady).then(function(){ return window.PPSpirit ? null : one("supabase/functions/_shared/spirit.js?v=" + SPIRIT_VER); }).then(function(){ return one("supabase/functions/_shared/time.js?v=" + TIME_VER); }).then(function(){ return Promise.all(["metro", "matrix", "week", "places"].map(function(f){ return one("time/" + f + ".js?v=" + TIME_VER); })); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
     timeLoading.catch(function(){ timeLoading = null; });
     return timeLoading;
   }
@@ -21835,7 +21848,9 @@
       rows(sb.from("fin_loans").select("lender,start_date,end_date")),
       rows(sb.from("fin_net_worth").select("as_of,net_worth").order("as_of")),
       rows(sb.from("people").select("id,relationship,band").is("archived_at", null)),
-      rows(sb.from("activities").select("date,archived_at").is("archived_at", null))
+      rows(sb.from("activities").select("date,archived_at").is("archived_at", null)),
+      // V2.7: the people on each milestone (trip companions)
+      rows(sb.from("milestone_people").select("milestone_id,person_id,role").is("archived_at", null))
     ]);
     // contacts: each time a person's "last contact" changed (the Day page reads them the same way)
     var seenC = {}, contacts = []; got[15].forEach(function(r){ if(r.undone_at || !r.after || !r.after.last_contact_at) return; if(r.before && r.before.last_contact_at === r.after.last_contact_at) return; var d = String(r.after.last_contact_at).slice(0, 10), k = r.row_id + "@" + d; if(seenC[k]) return; seenC[k] = 1; contacts.push({ date:d, person:r.row_id }); });
@@ -21848,8 +21863,14 @@
     if(hToday && hToday.sleep_minutes_corrected != null) hToday = Object.assign({}, hToday, { sleep_minutes:hToday.sleep_minutes_corrected });
     var spend = got[11].filter(function(t){ return !t.internal && t.kind !== "internal" && t.kind !== "investment" && +t.amount < 0; });
     // V2.4: the location part is read at most every 5 minutes (the Time page refreshes every 30 s)
-    var loc = timeLocCache && Date.now() - timeLocCache.at < 300000 ? timeLocCache.v : await timeLocation(got[8]).catch(function(e){ console.warn("Location history could not load:", e && e.message); return null; });
-    if(loc && (!timeLocCache || timeLocCache.v !== loc)) timeLocCache = { at:Date.now(), v:loc };
+    // V2.7: Present and the Life map do not wait for the location history (it can take seconds, with lookups): it is read
+    // after the first draw and handed to the page when it arrives. Only the map page itself (Places) waits for it.
+    var locFresh = timeLocCache && Date.now() - timeLocCache.at < 300000, loc = timeLocCache ? timeLocCache.v : null, locPending = false;
+    if(!locFresh){
+      var locP = (timeLocPromise = timeLocPromise || timeLocation(got[8]).then(function(v){ if(v) timeLocCache = { at:Date.now(), v:v }; return v; }, function(e){ console.warn("Location history could not load:", e && e.message); return null; }).finally(function(){ timeLocPromise = null; }));
+      if(/^#\/?time\/places/.test(location.hash)) loc = await locP;
+      else { locPending = !loc; locP.then(function(v){ if(v && timeHandle) timeHandle.update({ location:v }); }); }
+    }
     timeFetchedAt = Date.now();
     return {
       today:today, nowMin:now.getHours() * 60 + now.getMinutes(), settings:got[9], actions:got[0], events:got[1], habits:got[2], ticks:got[3], workouts:got[4], goals:got[5], projects:got[6],
@@ -21857,7 +21878,7 @@
       sessionsMin:got[12] && +got[12].sessions_min ? +got[12].sessions_min : 2, paused:got[13].filter(function(p){ return p.status && p.status !== "normal"; }),
       people:(state.people || []).map(function(p){ return { id:p.id, name:p.name, year_met:p.yearMet || null }; }),
       notes:(state.journal || []).map(function(n){ return { id:n.id, date:n.date, title:n.title || "", sentiment:n.sentiment || [] }; }), linkTitles:titles,
-      location:loc, moments:got[19], experiences:got[20], loans:got[21], networth:got[22], peopleKinds:got[23], activities:got[24]
+      location:loc, locationPending:locPending, moments:got[19], experiences:got[20], loans:got[21], networth:got[22], peopleKinds:got[23], activities:got[24], msPeople:got[25]
     };
   }
   // Chapters and milestones: every save can be undone; archive, never delete.
@@ -21906,6 +21927,8 @@
     if(activeSection !== "time") return;
     var host = document.getElementById("timeSection"), want = timeWant || (bootTimeTab ? (timeParseHash("time/" + bootTimeTab) || {}) : {}); timeWant = null; bootTimeTab = null;
     var setHash = function(tab, zoom){ var h = "#time/" + tab + (tab === "past" && zoom && zoom !== "life" ? "/" + zoom : ""); var q = tab === "places" ? /^#\/?time\/places(\?[^#]*)$/.exec(location.hash) : null; if(q) h += q[1];   /* V2.5: the map page keeps its range (dates only) */ if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); };
+    // V2.7: Present needs the Command Center's today: start its scripts and reads now, alongside the Time data
+    if((want.tab || (timeHandle && timeHandle.state().tab)) === "present"){ commandLoadScripts().catch(function(){}); commandActualFetch(); commandMoneyFetch().catch(function(){}); }
     timeLoadScripts().then(function(){
       if(activeSection !== "time") return;
       if(timeHandle){
@@ -21927,7 +21950,7 @@
         onSaveChapter:function(c){ return timeSaveRow("life_chapters", c, "chapter"); },
         onSaveMilestone:function(m){ return timeSaveRow("milestones", m, "milestone"); },
         onArchive:timeArchive, onConfirm:timeConfirm, onSaveSettings:timeSaveSettings,
-        geocode:timeGeocode
+        geocode:timeGeocode, nameSpots:timeNameSpots
       });
       setHash(want.tab || "past", want.zoom);
     }).catch(function(err){
@@ -22165,7 +22188,7 @@
      What lifts you; the numbers come from PPSpirit (supabase/functions/_shared/spirit.js), the same code as the
      connector. The page reads and writes its own tables; the journal only changes when the owner clicks
      [ Add to journal ] on a suggestion. The old placeholder (spiritModel) is kept, unused. Bump SPIRIT_VER on changes. */
-  var SPIRIT_VER = "3", spiritLoading = null, spiritHandle = null;
+  var SPIRIT_VER = "4", spiritLoading = null, spiritHandle = null;
   function spiritLoadScripts(){
     if(window.PPSpiritPage && window.PPSpirit && window.PPMatrix) return Promise.resolve();
     if(spiritLoading) return spiritLoading;
@@ -22509,7 +22532,7 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
-  var DAY_VER = "9", dayLoading = null, dayHandle = null, dayLog = null;
+  var DAY_VER = "10", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore && window.PPMood && window.PPPillars && window.PPPlaces && window.PPDayTimeline && window.PPDayMap) return Promise.resolve();
     if(dayLoading) return dayLoading;
