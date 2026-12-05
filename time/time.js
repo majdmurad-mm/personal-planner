@@ -421,7 +421,7 @@
         if (d.todayData && todayHandle && todayHandle.update) todayHandle.update(d.todayData); if (d.refresh) load(true);
       },
       show: function (tab) { if (tab) setTab(tab); },
-      state: function () { return { tab: S.tab, zoom: S.zoom, layer: S.layer, year: S.year, panel: S.panel && S.panel.type, loading: S.loading, hasRaw: !!S.raw, myweek: S.myweek, metro: metro ? metro.state() : null, matrix: matrix ? matrix.state() : null, week: week ? week.state() : null }; },
+      state: function () { return { tab: S.tab, zoom: S.zoom, layer: S.layer, year: S.year, panel: S.panel && S.panel.type, loading: S.loading, hasRaw: !!S.raw, myweek: S.myweek, metro: metro ? metro.state() : null, matrix: matrix ? matrix.state() : null, week: week ? week.state() : null, places: placesH && placesH.state ? placesH.state() : null }; },
       metro: function () { return metro; }, today: function () { return todayHandle; },
       destroy: function () { clearInterval(poll); document.removeEventListener("visibilitychange", vis); teardown(); }
     };

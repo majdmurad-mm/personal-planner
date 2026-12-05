@@ -1,3 +1,44 @@
+# Rolling back V2.5: Life timeline rows, the map page, connector 2.11.0 (written 5 Dec 2026, not run)
+
+`live-before-v2.5` is the live state before this round (`c44dabd`, V2.4 plus its rollback notes). `v2.5-live` is what
+went live.
+
+## 1. The website and the connector
+
+Option A, one commit that puts every file back:
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.5 -- .
+git commit -m "Roll back to live-before-v2.5"
+git push origin master
+```
+
+- Pages redeploys.
+- The connector goes back to 2.10.0 on its own, because the push touches `supabase/functions/**`.
+- The service worker build goes back to `2026-12-05-v2.4`, so open pages show the "Updated, reload" toast.
+- The V2.4 pages ignore the new columns, so the website can be rolled back without touching the database.
+
+Option B is a hard reset of `master` to `live-before-v2.5` and a force push. That rewrites history; prefer Option A.
+
+## 2. The database (only if needed, after the website)
+
+Run in the Supabase SQL editor, in this order:
+
+1. `supabase/migrations/rollback/20261220019100_v25_lines.down.sql`: puts chapter titles and ends, trip sources and
+   place categories back from `backup_20261220`, archives the added neighbourhood chapter (never deletes it), restores
+   the two check constraints and drops `line` and `location_visits.category`. The owner copy with the exact ids is
+   `data/private/v25/20261220019100_v25_lines.full.down.sql`.
+2. Only when the backup tables are no longer wanted: `drop schema backup_20261220 cascade;` (as noted in
+   `supabase/migrations/rollback/20261220019000_v25_backup.down.sql`, which itself keeps the schema).
+
+Trips the location pipeline adds after the rollback come back as `proposed` again (the V2.4 code).
+
+The full export taken first is `backups/production-backup-2026-12-05-v25.json` (local, gitignored: 98 tables,
+61,571 rows).
+
 # Rolling back V2.4: Places lane, map card, editing day entries, Time and Place (written 5 Dec 2026, not run)
 
 `live-before-v2.4` is the live state before this round (`b7c7abb`, V2.3 plus its rollback notes). `v2.4-live`

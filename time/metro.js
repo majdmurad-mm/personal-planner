@@ -54,7 +54,7 @@
   M.mount = function (el, o) {
     o = o || {};
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.innerHTML = '<div class="mt-wrap"><canvas class="mt-cv" tabindex="0" role="img"></canvas><div class="mt-rows" role="group" aria-label="Open or close a row\u2019s lines"></div><div class="mt-tip" role="tooltip" hidden></div></div>' +
+    el.innerHTML = '<div class="mt-wrap"><div class="mt-rows" role="group" aria-label="Open or close a row\u2019s lines"></div><canvas class="mt-cv" tabindex="0" role="img"></canvas><div class="mt-tip" role="tooltip" hidden></div></div>' +
       '<div class="mt-list sr-list" role="list" aria-label="Stations and chapters on the map"></div>';
     var wrap = el.querySelector(".mt-wrap"), cv = el.querySelector(".mt-cv"), tip = el.querySelector(".mt-tip"), list = el.querySelector(".mt-list"), cx = cv.getContext("2d");
     var S = { d: null, scale: o.scale || "compressed", u0: 0, u1: 1, W: 0, H: 0, dpr: 1, hover: null, sel: null, focus: null, raf: 0, col: {}, layout: null, drag: null, pointers: {}, anim: 0, wave: [], open: {}, grow: 0 };
@@ -174,6 +174,8 @@
           pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0 };
         if (dir) S.wave.push({ kind: "pt", t: s.t, dir: dir, amp: s.amp, st: s });
         st.push(s); first(ln, s.t);
+        // V2.5: a Spirit turning point placed on another line (a move between cities) stays on the Spirit line too
+        if (!dir && m.kind === "spirit" && ln.key !== "spirit" && L.spirit) { var tw2 = Object.assign({}, s, { lane: L.spirit, sub: 0, twin: true, pillar: "spirit" }); st.push(tw2); first(L.spirit, s.t); }
       });
       S.stations = st.sort(function (a, b) { return a.t - b.t; });
       // ticks: per day and bundled per month, per lane
@@ -194,7 +196,7 @@
       if (!S.built) { lanes.forEach(function (l) { l.f = l.tf; }); S.built = true; }
       // the accessible list
       var dirWord = function (x) { return x.dir > 0 || x.direction === "high" ? ", a high moment" : x.dir < 0 || x.direction === "low" ? ", a hard moment" : ""; };
-      list.innerHTML = S.stations.map(function (s, i) { return '<button type="button" role="listitem" data-st="' + i + '">' + esc(s.title + ", " + say(s.date, s.precision) + dirWord(s) + (s.proposed ? ", proposed" : "")) + "</button>"; }).join("") +
+      list.innerHTML = S.stations.map(function (s, i) { if (s.twin) return ""; return '<button type="button" role="listitem" data-st="' + i + '">' + esc(s.title + ", " + say(s.date, s.precision) + dirWord(s) + (s.proposed ? ", proposed" : "")) + "</button>"; }).join("") +
         ch.map(function (c) { return '<button type="button" role="listitem" data-ch="' + esc(c.id) + '">' + esc("Chapter: " + c.title + ", " + say(c.start, c.start_precision) + " to " + (c.end ? say(c.end, c.end_precision) : "now") + dirWord(c) + (c.proposed ? ", proposed" : "")) + "</button>"; }).join("");
       S.chapters = ch; S.lanes = lanes; S.L = L; S.layout = null;
     }
@@ -398,7 +400,7 @@
       var rowsA = [], rowsB = [], linesA = [], linesB = [], mid = (Lo.top + Lo.lanesBottom) / 2;
       for (var i = 0; i < Lo.rowsAbove; i++) rowsA.push([]); for (i = 0; i < Lo.rowsBelow; i++) rowsB.push([]);
       var labelOf = function (s) {
-        var x = X(s.t); if (x < g0 - 2 || x > W + 2) return false;
+        var x = X(s.t); if (x < g0 - 2 || x > W + 2 || s.twin) return false;
         var yy = sy(s), up = s.lane.key === "spirit" ? s.dir >= 0 && yy < mid : yy < mid, label = s.title + " · " + say(s.date, s.precision), w = tw(label, 12, 500) + 10;
         if (w > W - g0 - 8) { label = s.title; w = tw(label, 12, 500) + 10; } if (w > W - g0 - 8) return false;
         var lx = Math.max(g0 + 4, Math.min(W - 4 - w, x - w / 2)), rows = up ? rowsA : rowsB, lines = up ? linesA : linesB;
@@ -655,7 +657,7 @@
       view: function () { return { from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), scale: S.scale }; },
       state: function () {
         var ppd2 = S.d ? pxPerDay((dateAt(S.u0) + dateAt(S.u1)) / 2) : 0;
-        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, row: l.row, sub: l.sub, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A, hasData: l.hasData }; }) : [], open: Object.keys(S.open).filter(function (k) { return S.open[k]; }), openable: (S.lanes || []).filter(function (l) { return !l.sub && S.lanes.some(function (q) { return q.sub && q.row === l.key && q.hasData; }); }).map(function (l) { return l.key; }), wave: (S.wave || []).length, names: (S.hits || []).length };
+        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, row: l.row, sub: l.sub, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A, hasData: l.hasData, shown: true }; }) : [], allLanes: (S.lanes || []).map(function (l) { return { key: l.key, row: l.row, sub: l.sub, hasData: !!l.hasData, shown: l.shown !== false && (!l.sub || l.f > 0.01) }; }), open: Object.keys(S.open).filter(function (k) { return S.open[k]; }), openable: (S.lanes || []).filter(function (l) { return !l.sub && S.lanes.some(function (q) { return q.sub && q.row === l.key && q.hasData; }); }).map(function (l) { return l.key; }), wave: (S.wave || []).length, names: (S.hits || []).length };
       },
       _x: function (date) { return X(date); }, _hit: function (x, y) { return hitAt(x, y); },
       destroy: function () { window.removeEventListener("resize", onWin); if (ro) ro.disconnect(); cancelAnimationFrame(S.raf); cancelAnimationFrame(S.anim); el.innerHTML = ""; }

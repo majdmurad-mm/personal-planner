@@ -2883,3 +2883,133 @@ coordinates, place names of private spots, people's names or notes appear in thi
   - a link to the tracking settings.
 - **Before any point has arrived,** it says so and gives the mode, URL and username to type. The password is never
   printed.
+
+# V2.5: Life timeline rows with sub-lines, and the map page (5 Dec 2026)
+
+## 1. Rows that open
+
+- **Six rows** on the Life map: Places, Study and work, People, Health, Spirit, Money. Each has a main line and up to
+  two sub-lines. The old Projects row is now Study and work › Projects; the separate row is gone.
+- **Opening:** a click on the row name, or Tab then Enter or Space. The control is a real button with `aria-expanded`.
+  Several rows can be open. The rows below slide down over 240 ms (no animation with reduced motion). The axis, zoom and
+  scroll stay where they were.
+- **Height:** the main rows keep the height they had closed and an open row adds its sub-lines' height. (First try:
+  the chart switched to its natural height, which squeezed every row. Changed.)
+- **A sub-line shows only with data.** Today that hides Courses and Close friends (nothing on them yet).
+- **Names:** sub-lines indented, 12 px, the muted ink at full contrast (not the faint one: that failed 4.5 : 1).
+- **Remembered:** open rows in `localStorage` `pp.life.open`, wrapped in try/catch.
+- **New data:** a row that is open shows its sub-lines straight away when the data refreshes (fixed: they stayed hidden
+  until the next click).
+- **Labels** go through the same collision check as before; a label with no free row is not drawn (hover shows it).
+
+## 2. The `line` field
+
+- `life_chapters.line` and `milestones.line` (migration 019100). Keys: places.residence, places.trips, places.daily,
+  work.main, work.courses, work.projects, people.main, people.friends, people.family, health.main, health.training,
+  health.sleep, spirit.main, spirit.experiences, spirit.mood, money.main, money.loans, money.networth. Items without a
+  line go by their kind, in the page and the connector alike.
+- **Backfill (ids only, no titles):**
+  - Chapters, places.residence (6): ab822730, 74ab4167, fc5059a5, 53255740, d4828385, 5f241af3 (all kind place; the
+    second is the new neighbourhood chapter).
+  - Chapters, work.main (4): 2acc3f55 (education), 52ca4bcb, 5b3513d3, 09ac7c57 (work).
+  - Milestones, places.trips (14, all from the location history): dd302b71, 91449815, 024a0f2c, f54da020, 88a80b73,
+    05e3f431, 9c2dd077, 93e26345, 48353377, 24bef0f9, 071f0fb7, 8e6dd597, 924b8120, 6be5a028.
+  - Milestones, places.residence (2): 4ea7387a (the move abroad, kind spirit), 0eeae8c8 (the move between the two
+    neighbourhoods).
+  - Milestones, health.main (2): 65221e5c, 3791e531.
+  - Milestones, spirit.main (5): 52c30bcc, 5f675755, 797e4e30, 2345f70c, 9bdbdc5a.
+- **The move abroad** keeps kind spirit. It sits on Places as the station between the first city and the next, and
+  the Life map draws a twin station on the Spirit line (no second label, not listed twice for screen readers).
+
+## 3. Places
+
+- **Residence:** the first city's chapter keeps its id and becomes "City · first neighbourhood" (to about 2000, year
+  precision). One new chapter for the second neighbourhood (about 2000 to the day of the move). The Life map draws them
+  as one city band with a dotted divider and both neighbourhood names. The exact titles and dates are in
+  `data/private/v25/` and not in the public repo (the committed migration says what was done, without names).
+- **Trips:** all 14 were already confirmed. New ones from the location history are saved with source `location`, line
+  places.trips: confirmed, never proposed. The milestone tool says how to rename or archive one by voice.
+- **Daily trips:** zoomed out, a tick per distinct place per day (bundled per month); from about 16 px per day, each
+  trip is a short segment coloured by mode.
+- **Saved places decide the label.** New categories home, work, sport, friends, shopping (with the liked-place ones).
+  Home got home; the gym got sport. Each visit got the category of the saved place within 150 m.
+  - Re-labelled: 34 visits as sport, 76 as home.
+  - Google called 101 visits WORK or INFERRED_WORK. None of them is at the gym (0). They are at the real office, which
+    is not a saved place, so they now have no category; the semantic type is only a fallback in `PPPlaces.category`.
+  - Nothing is labelled "Work" from Google's guess at the gym.
+- **A gym stay that overlaps a Hevy workout** is titled "Gym · Workout" on the Day timeline, coloured sport, with a
+  "sport · workout" tag in the map card's list.
+- **By voice:** `place` action edit takes `place` (a name) or `here: true` (the saved place within 150 m of the phone),
+  and a new category re-labels the stays there.
+
+## 4. Study and work
+
+- Main line: school, degrees and jobs as they are. Courses: empty (nothing invented). Projects: the old row's
+  projects. Gaps between jobs stay empty.
+
+## 5. The other rows
+
+- **People:** main line = relationship chapters (none yet, so it shows only contacts and moments as ticks). Close
+  friends = Friend with band 1–2; Family = relationship Family; both from contacts and moments.
+- **Health:** phases on the main line; Training = workouts and activities (density); Sleep & stress = a weekly band
+  of sleep score and 100 − stress.
+- **Spirit:** main as before; Experiences = experiences as small stations; Mood & life force = a weekly band from the
+  day moods and check-ins.
+- **Money:** main = jobs and income (transactions as density); Loans & payments = loans as periods plus payments of
+  1,500 or more as ticks; Net worth = the curve, scaled to its own range (shape only, no numbers anywhere).
+- **Bands** are drawn quietly: a thin line with a light fill, no values.
+
+## 6. Hover previews and the map page
+
+- **No map panel on the Life map.** Hovering, focusing or tapping a residence segment, a trip or a daily trip shows a
+  small map (Esri canvas tiles) and [ Open on map ]. On touch the first tap shows it, the second acts.
+- **Residence preview:** the city is looked up by name (OpenStreetMap's geocoder, only the bare place name is sent,
+  cached in this browser) and my own stays within 40 km in that period are drawn. Without location history (before
+  March 2025) it shows the city.
+- **[ Open on map ]** opens Time and Place › Places with the matching range (a day, week, month or year; All for a
+  place I lived, centred on that city).
+- **The map page** grew out of the Places view: layers Been, Heat, Trips, Lived, Liked, Want to go; a time slider with
+  All, year, month, week and day steps; clicking a place lists the days I was there with links to those Day pages and
+  to that day on the Life timeline.
+
+### Add-on (5 Dec): range, navigation, size, markers
+
+- **Why the range didn't stick before:** the old view rebuilt the map on every change and kept the range only in the
+  view. Now the map is made once and kept; one range (step + slider position) drives the map, the list, the time table
+  and Trips away; zooming, panning and layer switches never touch it. It is kept in the hash
+  (`#time/places?range=all`, dates only), so a reload keeps it.
+- **Found while testing:** the V2.5 change to the location loader had moved a data unwrap onto the wrong query, so the
+  location history failed to load at all on localhost. Fixed before anything went live; a failure now logs one warning
+  line without data.
+- **Buttons:** All, This year, This month, This week, Today (the word changes to Year, Month… when the slider is moved
+  away from now). A new step starts at today; the slider moves within it.
+- **Navigation:** wheel and trackpad zoom while the pointer is over the map (fractional steps of a quarter), drag to
+  pan, double-click, Shift-drag box zoom, + − and arrows with focus, pinch. [ Fit ] fits the range. A new range fits
+  once with a short ease, then my own zoom and pan stay.
+- **Size:** the map is max(65 vh, min(75 vh, 100 vh − 150 px)) tall, which is about 74 % of a 585 px high window and
+  75 % of a 900 px one; the place list is a 300 px column beside it at the same height.
+- **Tables below the map** (Trips away, then Time at saved places), not in tabs: the time table needs width for up to
+  12 periods, which a 300 px tab can't give, and the map and list keep the whole first screen.
+- **Full screen:** [ ⤢ Full screen ] on the map (browser full screen, with a fixed-overlay fallback); Esc leaves.
+- **Phones:** map first, full width, 60 vh; the list below.
+- **Markers:** Been = a dot per saved or frequent place, sized by visits, coloured by category (home, work, sport,
+  café… ; places without a category in slate grey), name and visits on hover. Heat has its own switch and a stronger
+  gradient that reads on light and dark tiles. ★ and ☆ always on top. Trips = a ◆ per trip city; nearby ones cluster
+  with a count at the current zoom and a click on a cluster zooms in; a single trip lists its days. Clicking a list
+  row flies to the place; clicking a marker highlights its row.
+- **Checked on localhost:** with All, 150 places (the gym among them) and 14 trips; [ This year ] stays pressed
+  through wheel zoom; the page doesn't scroll while the wheel zooms the map.
+
+## 7. Connector 2.11.0
+
+- `chapter` and `milestone` take `line` (validated against the keys above; an unknown one is refused). Without one, a
+  new item goes by its kind.
+- `get_timeline` returns `row` and `line` on every chapter and milestone and takes `rows` (e.g. `["places"]`).
+- `place` action edit: by id, by name (`place`) or `here: true`; a new `category` re-labels the stays within 150 m.
+- Every existing tool keeps working; the options are additions. Tool counts unchanged (132 owner, 26 voice).
+
+## 8. Repository check
+
+- Report only, see the V2.5 report. One change made because it is part of this round's own files: the committed
+  migration 019100 and its rollback no longer name places or dates (the full owner copy is in `data/private/v25/`,
+  gitignored), and two example texts that used a real place name were made neutral.

@@ -378,7 +378,7 @@ input,select{font:inherit;color:inherit}
 .pv .tr{color:#6A47A8}
 /* V2.5: the Life map's row buttons and the hover preview */
 .mt-wrap{position:relative}
-.mt-rows{position:absolute;left:0;top:0;height:100%;pointer-events:none}
+.mt-rows{position:absolute;left:0;top:0;height:100%;pointer-events:none;z-index:1}
 .mt-row{position:absolute;left:2px;height:24px;pointer-events:auto;background:transparent;border:0;border-radius:6px;cursor:pointer;padding:0}
 .mt-row:hover{background:color-mix(in srgb,var(--ui-ink,#1B1B19) 6%,transparent)}
 .mt-row:focus-visible{outline:2px solid var(--ui-ink,#1B1B19);outline-offset:1px}

@@ -153,6 +153,7 @@
       L.tileLayer(base + "_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, maxZoom: 19, attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }).addTo(map);
       var lp = map.createPane("pvLabels"); lp.style.zIndex = 350; lp.style.pointerEvents = "none";
       L.tileLayer(base + "_Reference/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, maxZoom: 19, pane: "pvLabels", opacity: 0.85 }).addTo(map);
+      map.setView([30, 10], 2, { animate: false });   // a first view, so layers can be added before the range is fitted
       var tp = map.createPane("pvTop"); tp.style.zIndex = 640;   // liked and want-to-go stars stay on top
       ["heat", "path", "lived", "been", "pins", "trips", "stars"].forEach(function (k) { G[k] = L.layerGroup().addTo(map); });
       var Ctl = L.Control.extend({ options: { position: "topleft" }, onAdd: function () {
@@ -164,7 +165,7 @@
         return box; } });
       map.addControl(new Ctl());
       map.on("zoomend", function () { drawTrips(); });
-      if (window.ResizeObserver) { S.ro = new ResizeObserver(function () { if (!S.map) return; S.map.invalidateSize({ pan: false }); if (!S.fitted) fit(false); }); S.ro.observe(mapEl); }
+      if (window.ResizeObserver) { S.ro = new ResizeObserver(function () { if (!S.map) return; S.map.invalidateSize({ pan: false }); if (!S.fitted && S.map.getSize().y > 0) { drawLayers(); fit(false); } }); S.ro.observe(mapEl); }
     }
     function toggleFull() {
       var on = !(document.fullscreenElement === mapw || mapw.classList.contains("full"));
@@ -194,10 +195,11 @@
     function drawLayers() {
       var map = S.map, d = S.d; if (!map) return;
       Object.keys(G).forEach(function (k) { G[k].clearLayers(); });
-      if (S.layers.heat && d.vis.length && typeof L.heatLayer === "function") {
+      var msz = map.getSize();   // the heat layer needs a laid-out map (it throws at height 0); the resize observer draws it later
+      if (S.layers.heat && d.vis.length && typeof L.heatLayer === "function" && msz.x > 0 && msz.y > 0) try {
         var hp = d.vis.map(function (v) { var h = Math.max(0.2, Math.min(12, (P.ms(v.end_time) - P.ms(v.start_time)) / 3600000)); return [+v.lat, +v.lng, Math.min(1, 0.3 + h / 8)]; });
         G.heat.addLayer(L.heatLayer(hp, { radius: 24, blur: 18, maxZoom: 13, minOpacity: 0.35, max: 1, gradient: o.theme === "dark" ? { 0.25: "#3B6FD8", 0.5: "#26B07A", 0.75: "#F2B233", 1: "#FF5A3C" } : { 0.25: "#2F5FCC", 0.5: "#1E9E6A", 0.75: "#E09A12", 1: "#D2301A" } }));
-      }
+      } catch (e) { /* drawn on the next redraw */ }
       if (d.pings.length > 1) G.path.addLayer(L.polyline(d.pings.map(function (q) { return [+q.lat, +q.lng]; }), { color: "#7C6FA6", weight: 2, opacity: 0.6, interactive: false }));
       S.rows.forEach(function (r, i) {
         if (r.lat == null) return;
@@ -217,7 +219,7 @@
     }
     /* trips: one marker per trip city; nearby ones cluster at the current zoom (click a cluster to zoom in) */
     function drawTrips() {
-      if (!S.map || !G.trips) return; G.trips.clearLayers(); if (!S.layers.trips) return;
+      if (!S.map || !G.trips) return; G.trips.clearLayers(); if (!S.layers.trips || !S.map._loaded) return;   // no view yet: drawn again on the first zoomend
       var map = S.map, cl = [];
       S.d.trips.forEach(function (t, i) { if (t.lat == null) return; var p = map.latLngToLayerPoint([t.lat, t.lng]), c = null; for (var k = 0; k < cl.length; k++) if (cl[k].p.distanceTo(p) < 34) { c = cl[k]; break; } if (!c) { c = { p: p, list: [] }; cl.push(c); } c.list.push(i); });
       cl.forEach(function (c) {
