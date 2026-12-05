@@ -2481,3 +2481,33 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   - **Considered:** a masonry layout (CSS columns) to close the gaps under short cards. It reads top-to-bottom per
     column and would break the pillar order across rows.
 - **Versions:** DAY_VER 6, TIME_VER 19, SPIRIT_VER 3, and `mood.js` with its own MOOD_VER 1.
+- **A day you corrected on Spirit is yours.** If you set only the emotion, the level still comes from the other
+  inputs, but the day is drawn solid, not dashed. Its label still says how the level was worked out.
+- **Tests:** the new Day page suite (`_Memory/tests/v22test.js`) replaces the old `daytest`, which was written for the
+  old blocks. It keeps its checks for the date picker, Trends, read-only and nothing clipped.
+  - Updated to the new behaviour:
+    - Spirit's two-week graph has more dots, because days with only sleep and stress now have a mood;
+    - the old day library test expects your check-in to win;
+    - the old `get_day` test reads the pillar form.
+
+## Step 5: deploy
+
+- **Checks before the merge:**
+  - **Real app on localhost, with the real data:**
+    - every day from 15 Nov to 4 Dec shows exactly the cards saved for it: 37 in all, 12 on 4 Dec, 3 on 16 Nov;
+    - every "How the day felt" card is visible;
+    - 4 Dec shows all 12 summary points;
+    - the Year grid's Mood view gives the same score as the Day page on the six days checked;
+    - Spirit renders on the new mood;
+    - a person chip opens that person on People, and a header opens its pillar page;
+    - no console errors.
+  - **Made-up data:** the Day page suite passes, light and dark, at 1440 × 900, 1570 × 585 and 390 px.
+  - **Page suites:** `fu9test`, `tm6test`, `lf4test`, `dp9test`, `pl6test`, `mx6test`, `hx7test`, `cctest`,
+    `sp5test`, `ddtest`, `swtoast`, the day library test and the new mood and day library test all pass.
+  - **Connector:** `mcptest/v22.mjs` passes: `get_day` gives the full card text per pillar, the mood's inputs, the
+    empty day, `get_days`, `save_day_summary` and `get_spirit_stat`.
+    - `daytool` (updated), `spirit7`, `v21`, `gl5`, `gl2`, `fu1`, `dp8`, `life4`, `planner7` and `people7` also pass.
+    - `pillars7` and one count in `daytool` fail in the same way on the live code: they expect older tool counts and
+      parked pillars. They're not from this round.
+- **Versions:** connector 2.8.0, service worker BUILD `2026-12-05-v2.2`. A normal reload takes the new version, and an
+  open page gets the "Updated, reload" toast.

@@ -62,8 +62,10 @@
       source: m.fromYou ? (set ? "you" : "check-in") : m.bodyOnly ? "sleep and stress" : "summary and notes",
       checkin: o.checkin && o.checkin.mood != null ? +o.checkin.mood : null,
       score: m.score, label: m.label, basisText: m.basisText, bodyOnly: m.bodyOnly, emotions: m.emotions, inputs: m.inputs };
-    if (o.mood && (o.mood.amplitude != null || o.mood.emotion)) out.source = "you";
-    out.guessed = out.ampStatus === "guessed" || out.emoStatus === "guessed";
+    var touched = !!(o.mood && (o.mood.amplitude != null || o.mood.emotion));
+    if (touched) out.source = "you";
+    // a day you corrected is yours (solid), even when only the emotion was set; its label still says how the level was worked out
+    out.guessed = out.emoStatus === "guessed" || (out.ampStatus === "guessed" && !touched);
     out.word = m.word;
     return out;
   };
