@@ -242,8 +242,8 @@ h1{font:500 clamp(26px,5cqw,40px)/1.1 var(--disp);letter-spacing:-.01em;margin-t
 .dm-list .star{color:#C2410C}
 .dm-none{color:var(--muted);font-size:14px}
 /* packed pillar cards: two columns, each card straight under the one above it */
-.pgrid.packed{display:flex;gap:12px;align-items:flex-start}
-.pgrid.packed .pcol{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:12px}
+.pgrid.packed{grid-auto-rows:4px;row-gap:0;align-items:start}
+.pgrid.packed>.pc{margin-bottom:12px}
 /* the ⋯ menu on bullets, cards and moments */
 .em{position:relative;display:inline-flex;vertical-align:middle;margin-left:6px}
 .em-b{font-size:16px;line-height:1;padding:0 6px;border-radius:6px;color:var(--muted);min-height:24px}

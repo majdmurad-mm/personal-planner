@@ -6,7 +6,7 @@
   var fmt = H.fmt, esc = H.esc, dstr = H.dstr, wday = H.wday, st = H.st, STATUS = H.STATUS, clock = H.clock, dd = H.dayDiff, pad2 = H.pad2;
   /* V2.4: running totals of a day not yet synced after it ended are partial: say so, with the last sync time */
   function partialNote(row) {
-    if (!row || !row.date) return "";
+    if (!row || !row.date || !row.synced_at) return "";
     var d = String(row.date).slice(0, 10), end = new Date(d + "T00:00:00"); end.setDate(end.getDate() + 1);
     var at = row.synced_at ? new Date(row.synced_at) : null;
     if (at && at >= end) return "";

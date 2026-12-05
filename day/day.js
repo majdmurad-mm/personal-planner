@@ -156,7 +156,7 @@
     /* V2.4: a day whose last Garmin sync was before it ended shows "partial" next to its running totals */
     function partialTag() {
       var h = (S.raw && S.raw.health || []).filter(function (x) { return String(x.date).slice(0, 10) === S.date; })[0];
-      if (!h || S.date >= S.today || !window.PPPlaces) return "";
+      if (!h || !h.synced_at || S.date >= S.today || !window.PPPlaces) return "";   // no sync time on record: unknown, not partial
       var end = window.PPPlaces.dayStart(D.add(S.date, 1)), at = h.synced_at ? new Date(h.synced_at).getTime() : null;
       if (at != null && at >= end) return "";
       var when = at ? new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "an unknown time";
@@ -253,13 +253,14 @@
     }
     /* packed cards: each card goes to the shorter column, in pillar order, so no card leaves a gap under it */
     function pack() {
+      // the cards stay in pillar order in the page (reading and keyboard order); each spans as many 4 px grid rows as it
+      // is tall, so the grid places it straight under the card above it in its column
       var g = dp.querySelector(".pgrid"); if (!g) return;
       var cards = [].slice.call(g.querySelectorAll(".pc")), two = g.clientWidth >= 700;
+      cards.forEach(function (c) { c.style.gridRowEnd = ""; });
       if (!two) { g.classList.remove("packed"); return; }
-      var cols = [document.createElement("div"), document.createElement("div")], hgt = [0, 0];
-      cols.forEach(function (c) { c.className = "pcol"; });
-      g.classList.add("packed"); g.innerHTML = ""; cols.forEach(function (c) { g.appendChild(c); });
-      cards.forEach(function (c) { var i = hgt[0] <= hgt[1] ? 0 : 1; cols[i].appendChild(c); hgt[i] += c.offsetHeight + 12; });
+      g.classList.add("packed");
+      cards.forEach(function (c) { c.style.gridRowEnd = "span " + Math.ceil((c.getBoundingClientRect().height + 12) / 4); });
     }
     /* one stay or trip marked in the timeline, the list and the map */
     function mark(pk) {
@@ -308,8 +309,8 @@
       else if (d.person) { if (o.onOpenPerson) o.onOpenPerson(d.person); }
       else if (d.notes != null) { var b = D.build(S.date, S.raw); if (o.onOpenNote && b.notes && b.notes[0]) o.onOpenNote(b.notes[0].id); }
       else if (d.date) go(d.date, "day");
-      else if (d.retry) { S.rawKey = ""; load(); }
-      else if (d.archive && o.onArchiveSummary) { t.disabled = true; Promise.resolve(o.onArchiveSummary(d.archive)).then(function () { S.rawKey = ""; load(); }, function () { t.disabled = false; }); }
+      else if (d.retry) { reloadNow(); }
+      else if (d.archive && o.onArchiveSummary) { t.disabled = true; Promise.resolve(o.onArchiveSummary(d.archive)).then(function () { reloadNow(); }, function () { t.disabled = false; }); }
     });
     // V2.3: the timeline's details on hover and on keyboard focus
     function tlTip(b) {
