@@ -127,16 +127,18 @@
     }
     /* V2.7: places with no name yet ("Unknown place") are named server-side (the place-names function: OpenStreetMap
        reverse geocoding, cached in location_names), 25 at a time, most visited first; the list fills in as names arrive */
-    var naming = { busy: false, tried: {}, rounds: 0 };
+    // one queue per page load (V.naming), shared by every mount, so re-renders never start a second batch at once; a
+    // batch that fails or names nothing stops the queue until the page is opened again
+    var naming = V.naming || (V.naming = { busy: false, tried: {}, rounds: 0, stop: false });
     function nameUnknown(d) {
-      if (!o.nameSpots || naming.busy || naming.rounds >= 8 || !d) return;
+      if (!o.nameSpots || naming.busy || naming.stop || naming.rounds >= 8 || !d) return;
       var want = d.known.filter(function (k) { return k.kind === "unknown" && !naming.tried[k.key]; }).slice(0, 25); if (!want.length) return;
       naming.busy = true; naming.rounds++; want.forEach(function (k) { naming.tried[k.key] = 1; });
       Promise.resolve(o.nameSpots(want.map(function (k) { return { lat: k.lat, lng: k.lng }; }))).then(function (rows) {
         naming.busy = false; var got = (rows || []).filter(function (r) { return r && r.key; });
-        if (got.length) { var have = {}; (loc.names || (loc.names = [])).forEach(function (r) { have[r.key] = 1; }); got.forEach(function (r) { if (!have[r.key]) loc.names.push(r); }); if (S.map) render(); }
-        else nameUnknown(S.d);
-      }, function () { naming.busy = false; });
+        if (got.length) { var have = {}; (loc.names || (loc.names = [])).forEach(function (r) { have[r.key] = 1; }); got.forEach(function (r) { if (!have[r.key]) loc.names.push(r); }); if (S.map) setTimeout(render, 11000); }   // the next batch after the function's per-minute limit
+        else naming.stop = true;
+      }, function () { naming.busy = false; naming.stop = true; });
     }
     function sideRender() {
       var rows = S.rows;

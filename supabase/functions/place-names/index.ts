@@ -50,7 +50,7 @@ Deno.serve(async (req: Request) => {
   // deno-lint-ignore no-explicit-any
   const out: any[] = (have.data || []).filter((r) => r.name || r.area || r.city);
   const done = new Set(out.map((r) => r.key));
-  let looked = 0, failed = 0;
+  let looked = 0, failed = 0; const why: Record<string, number> = {}; const note = (k: string) => { why[k] = (why[k] || 0) + 1; };
   for (const [k, s] of cells) {
     if (done.has(k)) continue;
     if (looked) await sleep(GAP_MS);
@@ -58,14 +58,14 @@ Deno.serve(async (req: Request) => {
     try {
       // Nominatim first; when it refuses this server (403) or is busy, Photon (also OpenStreetMap data, no key)
       let res = await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }), via = "nominatim";
-      if (!res.ok) { res = await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }); via = "photon"; }
-      if (!res.ok) { failed++; if (res.status === 429) break; continue; }
+      if (!res.ok) { note("nominatim " + res.status); res = await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }); via = "photon"; }
+      if (!res.ok) { note("photon " + res.status); failed++; if (res.status === 429) break; continue; }
       const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
       const up = await db.from("location_names").upsert(row, { onConflict: "user_id,key" });
-      if (up.error) { failed++; continue; }
+      if (up.error) { note("cache write " + (up.error.code || "error")); failed++; continue; }
       if (row.name || row.area || row.city) out.push(row);
-    } catch { failed++; }
+    } catch (e) { note("exception " + String((e as Error)?.name || "error")); failed++; }
   }
-  console.log("place-names: spots " + spots.length + ", cached " + (cells.size - looked) + ", looked up " + looked + ", failed " + failed);
+  console.log("place-names: spots " + spots.length + ", cached " + (cells.size - looked) + ", looked up " + looked + ", failed " + failed + (failed ? " (" + Object.keys(why).map((k) => k + " ×" + why[k]).join(", ") + ")" : ""));
   return reply(req, 200, { names: out, looked, cached: cells.size - looked, failed });
 });
