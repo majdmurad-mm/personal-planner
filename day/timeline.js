@@ -60,7 +60,10 @@
       var pd = window.PPPlaces.day(date, raw.loc, { from: window.PPPlaces.dayStart(date) + from * 60000 });
       var items = [];
       // V2.4: stays are bars over their hours (Home and Work in their own colours), trips thin lines styled by mode
-      pd.stays.forEach(function (s, i) { items.push({ kind: "stay", pk: "s" + i, s: s.startMin, e: s.endMin, title: s.name, short: s.name, place: s.home ? "home" : s.work ? "work" : "other", liked: !!s.liked,
+      // V2.5: a stay at a sport place that overlaps a Hevy workout shows them together
+      var wks = (raw.workouts || []).filter(function (w) { return w.started_at; });
+      pd.stays.forEach(function (s) { if (!s.sport) return; var w = wks.filter(function (x) { var t = new Date(x.started_at).getTime(), e2 = t + (+x.duration_minutes || 45) * 60000; return t < s.endMs && e2 > s.startMs; })[0]; if (w) s.workout = w.title || w.routine || "Workout"; });
+      pd.stays.forEach(function (s, i) { items.push({ kind: "stay", pk: "s" + i, s: s.startMin, e: s.endMin, title: s.name + (s.workout ? " · " + s.workout : ""), short: s.name, place: s.home ? "home" : s.work ? "work" : s.sport ? "sport" : "other", liked: !!s.liked,
         detail: s.from + "–" + s.to + " · " + dur(s.minutes) + (s.km_from_home != null && s.kind !== "place" ? " · " + String(s.km_from_home).replace(".", ",") + " km from Home" : "") + " · " + (s.source === "import" ? "Google Timeline" : s.source.indexOf("owntracks") >= 0 ? "OwnTracks" : "live GPS"), unknown: s.kind === "unknown" }); });
       pd.trips.forEach(function (t, i) { items.push({ kind: "trip", pk: "t" + i, s: t.startMin, e: t.endMin, mode: t.mode, title: t.modeLabel, short: dur(t.minutes), detail: t.modeLabel + " · " + t.from + "–" + t.to + " · " + dur(t.minutes) + (t.distance_m ? " · " + String(Math.round(t.distance_m / 100) / 10).replace(".", ",") + " km" : "") }); });
       if (items.length) lanes.push({ key: "places", label: "Places", pillar: "time", items: items, source: pd.source, day: pd });
@@ -171,7 +174,7 @@
     var pl = M.lanes.filter(function (l) { return l.key === "places"; })[0]; if (!pl || !window.PPDayMap) return "";
     var modes = [], kinds = {}; pl.items.forEach(function (it) { if (it.kind === "trip" && modes.indexOf(it.mode) < 0) modes.push(it.mode); if (it.kind === "stay") kinds[it.place] = 1; });
     var sw = function (k, t) { return '<span class="lg"><i class="sw p-' + k + '"></i>' + t + "</span>"; };
-    return '<p class="tl-legend" aria-label="Legend">' + (kinds.home ? sw("home", "Home") : "") + (kinds.work ? sw("work", "Work") : "") + (kinds.other ? sw("other", "other places") : "") +
+    return '<p class="tl-legend" aria-label="Legend">' + (kinds.home ? sw("home", "Home") : "") + (kinds.work ? sw("work", "Work") : "") + (kinds.sport ? sw("sport", "sport / workout") : "") + (kinds.other ? sw("other", "other places") : "") +
       modes.map(function (m) { var md = window.PPDayMap.mode(m); return '<span class="lg" style="--mc:' + md.c + '"><i class="ml m-' + esc(m) + '"></i>' + window.PPDayMap.icon(m, 12) + esc(md.label) + "</span>"; }).join("") + "</p>";
   }
   function openAttr(op) {

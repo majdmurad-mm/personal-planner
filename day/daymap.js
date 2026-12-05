@@ -24,13 +24,13 @@
   };
   M.mode = function (k) { return M.MODES[k] || M.MODES.move; };
   M.icon = function (k, size) { return '<svg class="mi" viewBox="0 0 24 24" width="' + (size || 14) + '" height="' + (size || 14) + '" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + M.mode(k).i + "</svg>"; };
-  M.PLACE = { home: "#2F7D8C", work: "#B5762B", other: "#7C6FA6", liked: "#C2410C" };
-  M.kindOf = function (s) { return s.home ? "home" : s.work ? "work" : "other"; };
+  M.PLACE = { home: "#2F7D8C", work: "#B5762B", sport: "#2E8B57", other: "#7C6FA6", liked: "#C2410C" };
+  M.kindOf = function (s) { return s.home ? "home" : s.work ? "work" : s.sport ? "sport" : "other"; };
 
   /* the list beside the map (also used without a map): stays and trips in time order */
   M.listHtml = function (day, o) {
     o = o || {}; var rows = [];
-    day.stays.forEach(function (s, i) { rows.push({ t: s.startMs, h: '<li class="dm-st k-' + M.kindOf(s) + '" data-pk="s' + i + '" tabindex="0" role="button" aria-label="' + esc("Stay " + (i + 1) + ": " + s.name + ", " + s.from + " to " + s.to + ", " + dur(s.minutes)) + '"><b class="n">' + (i + 1) + '</b><span class="nm">' + esc(s.name) + (s.liked ? ' <span class="star" title="a place you like" aria-label="a place you like">★</span>' : "") + '</span><span class="tm">' + esc(s.from + "–" + s.to) + " · " + dur(s.minutes) + "</span>" +
+    day.stays.forEach(function (s, i) { rows.push({ t: s.startMs, h: '<li class="dm-st k-' + M.kindOf(s) + '" data-pk="s' + i + '" tabindex="0" role="button" aria-label="' + esc("Stay " + (i + 1) + ": " + s.name + ", " + s.from + " to " + s.to + ", " + dur(s.minutes)) + '"><b class="n">' + (i + 1) + '</b><span class="nm">' + esc(s.name) + (s.sport ? ' <span class="cat">sport' + (s.workout ? " · " + esc(s.workout) : "") + "</span>" : "") + (s.liked ? ' <span class="star" title="a place you like" aria-label="a place you like">★</span>' : "") + '</span><span class="tm">' + esc(s.from + "–" + s.to) + " · " + dur(s.minutes) + "</span>" +
       (!s.liked && o.canLike ? '<button type="button" class="like" data-like="' + i + '" aria-label="' + esc("Save " + s.name + " as a place you like") + '" title="Save as a place you like">☆</button>' : "") + "</li>" }); });
     day.trips.forEach(function (t, i) { var m = M.mode(t.mode); rows.push({ t: t.startMs, h: '<li class="dm-tr" data-pk="t' + i + '" tabindex="0" role="button" style="--mc:' + m.c + '" aria-label="' + esc("Trip by " + m.label + ", " + t.from + " to " + t.to + ", " + dur(t.minutes)) + '"><span class="ic">' + M.icon(t.mode, 16) + '</span><span class="nm">' + esc(m.label) + (t.distance_m ? " · " + String(Math.round(t.distance_m / 100) / 10).replace(".", ",") + " km" : "") + '</span><span class="tm">' + esc(t.from + "–" + t.to) + " · " + dur(t.minutes) + "</span></li>" }); });
     rows.sort(function (a, b) { return a.t - b.t; });
@@ -80,8 +80,8 @@
     });
     // Home and Work as their own markers (when they are on this map)
     (o.places || []).forEach(function (p) {
-      var k = /^(home|zuhause)$/i.test(p.name) ? "home" : /^(work|office|büro)$/i.test(p.name) ? "work" : null; if (!k) return;
-      L.marker([p.lat, p.lng], { keyboard: false, icon: L.divIcon({ className: "dm-pin k-" + k, html: k === "home" ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6 8 6v8H4z"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="1.5"/><path d="M9 8V6h6v2"/></svg>', iconSize: [24, 24], iconAnchor: [12, 12] }), title: p.name }).bindTooltip(esc(p.name)).addTo(map);
+      var k = p.category === "home" || /^(home|zuhause)$/i.test(p.name) ? "home" : p.category === "work" || (!p.category && /^(work|office|büro)$/i.test(p.name)) ? "work" : p.category === "sport" ? "sport" : null; if (!k) return;
+      L.marker([p.lat, p.lng], { keyboard: false, icon: L.divIcon({ className: "dm-pin k-" + k, html: k === "home" ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6 8 6v8H4z"/></svg>' : k === "sport" ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 8v8M18 8v8M21 10v4M6 12h12"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="1.5"/><path d="M9 8V6h6v2"/></svg>', iconSize: [24, 24], iconAnchor: [12, 12] }), title: p.name }).bindTooltip(esc(p.name)).addTo(map);
     });
     pings.forEach(function (p) { if (!bounds.length) bounds.push([p.lat, p.lng]); });
     var dotM = null, sel = null;

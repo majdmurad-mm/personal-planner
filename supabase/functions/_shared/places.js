@@ -44,7 +44,16 @@
   P.minutesInto = function (t, d) { return (P.ms(t) - P.dayStart(d)) / 60000; };
 
   /* Saved places: the "Home" place (name Home / Zuhause), else null. */
-  P.home = function (places) { return (places || []).filter(function (p) { return !p.archived_at && /^(home|zuhause|zu hause)$/i.test(String(p.name || "").trim()); })[0] || null; };
+  P.home = function (places) { return (places || []).filter(function (p) { return !p.archived_at && (p.category === "home" || /^(home|zuhause|zu hause)$/i.test(String(p.name || "").trim())); })[0] || null; };
+  /* V2.5: a stay's category: the saved place's own (home, work, sport, café …) decides; Google's semantic_type is used
+     only when no saved place is within 150 m (HOME / INFERRED_HOME → home, WORK / INFERRED_WORK → work). */
+  P.CAT_WORD = { home: "home", work: "work", sport: "sport / workout", friends: "friends", shopping: "shopping", cafe: "café", restaurant: "restaurant", bar: "bar", club: "club", cinema: "cinema", park: "park", shop: "shop", viewpoint: "viewpoint", other: "other" };
+  P.category = function (nm, semantic) {
+    if (nm && nm.kind === "place") return nm.category || (/^(home|zuhause)$/i.test(nm.name) ? "home" : /^(work|office|büro)$/i.test(nm.name) ? "work" : null);
+    if (/^(HOME|INFERRED_HOME)$/.test(semantic || "")) return "home";
+    if (/^(WORK|INFERRED_WORK)$/.test(semantic || "")) return "work";
+    return null;
+  };
 
   /* Group points into stays (minMin+ minutes within radius m) and the trips between them. pts: [{recorded_at, lat, lng, source}] */
   P.group = function (pts, o) {
@@ -111,7 +120,7 @@
       var c = clipTo(v, a, b), nm = P.name(v.lat, v.lng, raw.places, names, o);
       // times and length within this day's window (a stay that began days ago shows from the start of the window)
       return { startMs: v.start, endMs: v.end, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(c.s), to: P.hm(c.e), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((c.e - c.s) / 60000), total_minutes: Math.round((v.end - v.start) / 60000),
-        lat: v.lat, lng: v.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, home: /^(home|zuhause)$/i.test(nm.name), work: /^(work|office|büro)$/i.test(nm.name), key: P.key(v.lat, v.lng), source: v.source, km_from_home: home ? Math.round(P.dist(home.lat, home.lng, v.lat, v.lng) / 100) / 10 : null };
+        lat: v.lat, lng: v.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, category: P.category(nm, v.semantic), home: P.category(nm, v.semantic) === "home", work: P.category(nm, v.semantic) === "work", sport: P.category(nm, v.semantic) === "sport", key: P.key(v.lat, v.lng), source: v.source, km_from_home: home ? Math.round(P.dist(home.lat, home.lng, v.lat, v.lng) / 100) / 10 : null };
     });
     var trips = trp.sort(function (x, y) { return x.start - y.start; }).map(function (t) {
       var c = clipTo(t, a, b), m = P.mode(t.mode);

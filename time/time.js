@@ -57,41 +57,69 @@
       var a = T.sayDate(day10(c.start_date) || c.start, c.start_precision || "day"), b = !c.end_date ? "now" : T.sayDate(day10(c.end_date), c.end_precision || "day");
       return a + " – " + b;
     }
-    /* what the metro map draws */
+    /* what the metro map draws. V2.5: every chapter, milestone, tick, band and trip sits on a line of its row:
+       places.residence / places.trips / places.daily, work.main / work.courses / work.projects, people.main /
+       people.friends / people.family, health.main / health.training / health.sleep, spirit.main / spirit.experiences /
+       spirit.mood, money.main / money.loans / money.networth (a row's main line has the row's own key in metro.js). */
+    var LINE_OF_KIND = { place: "places.residence", education: "work.main", work: "work.main", relationship: "people.main", money: "money.main", spirit: "spirit.main", other: "spirit.main" };
+    var MS_LINE = function (m) { return m.line || (m.legacy_table === "location" ? "places.trips" : m.kind === "move" ? "places.residence" : m.kind === "travel" ? "places.trips" : m.kind === "education" || m.kind === "work" ? "work.main" : m.kind === "health" ? "health.main" : m.kind === "money" ? "money.main" : m.kind === "personal" ? "people.main" : "spirit.main"); };
     function metroData(M, future) {
       var raw = S.raw, today = M.today, ix = M.ix;
-      var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", direction: c.direction || null, strength: c.strength || null, importance: c.importance || null, pillar: c.kind === "education" || c.kind === "work" ? "work" : c.kind === "place" ? "time" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people" }; });
-      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, importance: m.importance || null, sub: m.kind, trip: m.legacy_table === "location", lane: m.legacy_table === "location" ? "places" : null, note: m.note || null }; });
+      var chapters = (raw.chapters || []).filter(function (c) { return !c.archived_at && c.start_date; }).map(function (c) { return { id: c.id, title: c.title, kind: c.kind, line: c.line || LINE_OF_KIND[c.kind] || "spirit.main", start: day10(c.start_date), end: day10(c.end_date), start_precision: c.start_precision || "day", end_precision: c.end_precision || "day", place: c.place || null, proposed: c.source === "proposed", direction: c.direction || null, strength: c.strength || null, importance: c.importance || null, pillar: c.kind === "education" || c.kind === "work" ? "work" : c.kind === "place" ? "time" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people" }; });
+      var ms = (raw.milestones || []).filter(function (m) { return !m.archived_at && T.milestoneDate(m); }).map(function (m) { var ln = MS_LINE(m); return { id: m.id, title: m.title, date: T.milestoneDate(m), precision: T.milestonePrecision(m), kind: m.kind, line: ln, chapter_id: m.chapter_id || null, proposed: m.source === "proposed", direction: m.direction || null, strength: m.strength || null, importance: m.importance || null, sub: m.kind, trip: ln === "places.trips", lane: null, note: m.note || null }; });
+      // experiences (concerts, nice moments, travel highlights) are small stations on Spirit › Experiences
+      (raw.experiences || []).forEach(function (e) { if (e.archived_at || e.status === "planned" || !e.date) return; ms.push({ id: "x:" + e.id, title: e.title || "An experience", date: day10(e.date), precision: "day", kind: "spirit", line: "spirit.experiences", importance: "small", sub: e.type || "experience", experience: true }); });
       if (future) {
         var tl = T.timeline(raw, today, M.end, "year");
-        (tl.events || []).forEach(function (e) { if (e.date > today) ms.push({ id: "e:" + e.id + e.date, title: e.title, date: e.date, precision: "day", kind: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "travel" : "event", pillar: T.areaPillar(e.area) || "people", lane: /trip|travel|flight|urlaub|holiday/i.test(e.title) ? "places" : null, sub: "event" }); });
-        (tl.deadlines || []).forEach(function (d) { ms.push({ id: "d:" + d.id + d.date, title: d.title, date: d.date, precision: "day", kind: d.project ? "due" : "deadline", pillar: T.areaPillar(d.area) || "work", lane: "projects", sub: d.project ? "project due" : "deadline" }); });
+        (tl.events || []).forEach(function (e) { if (e.date > today) { var trip = /trip|travel|flight|urlaub|holiday/i.test(e.title); ms.push({ id: "e:" + e.id + e.date, title: e.title, date: e.date, precision: "day", kind: trip ? "travel" : "event", line: trip ? "places.trips" : "people.main", pillar: T.areaPillar(e.area) || "people", trip: trip, sub: "event" }); } });
+        (tl.deadlines || []).forEach(function (d) { ms.push({ id: "d:" + d.id + d.date, title: d.title, date: d.date, precision: "day", kind: d.project ? "due" : "deadline", line: "work.projects", pillar: T.areaPillar(d.area) || "work", sub: d.project ? "project due" : "deadline" }); });
       }
       var ticks = [], entries = T.entries(Object.assign({}, raw, { habits: [] }), M.birth, today);
       entries.forEach(function (e) {
         if (e.planned || e.kind === "work") return;
-        if (e.kind === "workout") ticks.push({ date: e.date, lane: "health" });
-        else if (e.kind === "task") ticks.push({ date: e.date, lane: e.pillar === "work" || e.pillar === "skills" ? "study" : e.pillar === "money" ? "money" : e.pillar === "health" ? "health" : e.pillar === "people" ? "people" : e.pillar === "spirit" ? "spirit" : "projects" });
+        if (e.kind === "workout") ticks.push({ date: e.date, lane: "health.training" });
+        else if (e.kind === "task") { var tl2 = e.pillar === "work" || e.pillar === "skills" ? "study" : e.pillar === "money" ? "money" : e.pillar === "health" ? "health" : e.pillar === "people" ? "people" : e.pillar === "spirit" ? "spirit" : null; if (tl2) ticks.push({ date: e.date, lane: tl2 }); }
         else if (e.kind === "event" && e.pillar === "people") ticks.push({ date: e.date, lane: "people" });
       });
+      (raw.activities || []).forEach(function (a) { if (a.date && !a.archived_at) ticks.push({ date: day10(a.date), lane: "health.training" }); });
       (raw.notes || []).forEach(function (n) { if (n.date) ticks.push({ date: day10(n.date), lane: "spirit" }); });
       (raw.checkins || []).forEach(function (c) { if (c.date) ticks.push({ date: day10(c.date), lane: "spirit" }); });
-      (raw.tx || []).forEach(function (t) { if (t.date && !t.internal && t.kind !== "internal") ticks.push({ date: day10(t.date), lane: "money" }); });   // counts only, never amounts
-      (raw.summaries || []).forEach(function (d) { ticks.push({ date: day10(d.date), lane: "places" }); });
-      // V2.3: density on Places: one tick per distinct spot (about 100 m) with a stay that day, so busy months stand out
+      (raw.tx || []).forEach(function (t) {   // counts only, never amounts; a big payment also marks Loans and big payments
+        if (!t.date || t.internal || t.kind === "internal") return;
+        ticks.push({ date: day10(t.date), lane: "money" });
+        if (Math.abs(+t.amount) >= 1500) ticks.push({ date: day10(t.date), lane: "money.loans" });
+      });
+      // People: close friends (Friend, inner or close band) and family, from contacts and moments; others on the main line
+      var who = {}; (raw.peopleKinds || []).forEach(function (p) { who[p.id] = p.relationship === "Family" ? "people.family" : p.relationship === "Friend" && p.band != null && +p.band <= 2 ? "people.friends" : "people"; });
+      (raw.contacts || []).forEach(function (c) { ticks.push({ date: c.date, lane: (c.person && who[c.person]) || "people" }); });
+      (raw.moments || []).forEach(function (m) { if (m.archived_at || m.kind === "change" || !m.person_id) return; var l = who[m.person_id]; if (l && l !== "people") ticks.push({ date: day10(m.date), lane: l }); });
+      // Places › Daily trips: one tick per distinct spot with a stay that day (zoomed out it bundles per month)
+      var daily = [];
       if (raw.location && window.PPPlaces) {
-        var PL = window.PPPlaces, seenP = {}, addP = function (t, lat, lng) { var dd = PL.date(t), k = dd + "|" + PL.key(lat, lng); if (seenP[k]) return; seenP[k] = 1; ticks.push({ date: dd, lane: "places" }); };
+        var PL = window.PPPlaces, seenP = {}, addP = function (t, lat, lng) { var dd = PL.date(t), k = dd + "|" + PL.key(lat, lng); if (seenP[k]) return; seenP[k] = 1; ticks.push({ date: dd, lane: "places.daily" }); };
         (raw.location.visits || []).forEach(function (v) { addP(v.start_time, v.lat, v.lng); });
         PL.group(raw.location.pings || []).stays.forEach(function (st) { addP(st.start, st.lat, st.lng); });
+        (raw.location.trips || []).forEach(function (t) { if (t.archived_at) return; daily.push({ s: PL.ms(t.start_time), e: PL.ms(t.end_time), mode: PL.mode(t.mode).k, label: PL.mode(t.mode).label, date: PL.date(t.start_time) }); });
       }
-      (raw.contacts || []).forEach(function (c) { ticks.push({ date: c.date, lane: "people" }); });
       var projects = (raw.projects || []).filter(function (p) { return !p.archived_at; }).map(function (p) {
         var start = day10(p.start_date) || day10(p.created_at); if (!start) return null;
         var end = day10(p.end_date) || (p.done ? day10(p.done_at) || day10(p.due) || day10(p.updated_at) : null);
         return { id: p.id, title: p.title, start: start, end: end && end > start ? end : null, pillar: T.pillarOfProject(p, ix) || "work" };
       }).filter(Boolean);
       var health = (raw.status || []).filter(function (h) { return h.status === "sick" || h.status === "injured"; }).map(function (h) { return { start: day10(h.start_date), end: day10(h.end_date), title: h.status === "sick" ? "Sick" : "Injured" }; });
-      return { laneColours: (raw.settings && raw.settings.life_lane_colours) || {}, today: today, birth: M.birth, end: M.end, chapters: chapters, milestones: ms, ticks: ticks.filter(function (t) { return t.date && t.date >= M.birth; }), projects: projects, health: health };
+      // Money › Loans: each loan as a period (from its start to its end or payoff)
+      var loans = (raw.loans || []).filter(function (l) { return l.start_date; }).map(function (l, i) { return { id: "loan:" + i, title: l.lender || "Loan", start: day10(l.start_date), end: day10(l.end_date) || null, line: "money.loans" }; });
+      // quiet bands: a value 0–1 per week (sleep and stress, mood) or per balance date (net worth); drawn without numbers
+      var weekly = function (pts) { var b = {}; pts.forEach(function (p) { var d = new Date(p[0] + "T12:00:00Z"), k = T.monday(p[0]); (b[k] = b[k] || []).push(p[1]); }); return Object.keys(b).sort().map(function (k) { var a = b[k]; return [k, a.reduce(function (x, y) { return x + y; }, 0) / a.length]; }); };
+      var sl = []; (raw.health || []).forEach(function (h) { var v = [], sc = h.sleep_score, st = h.stress_avg; if (sc != null) v.push(+sc / 100); if (st != null) v.push(1 - +st / 100); if (v.length) sl.push([day10(h.date), v.reduce(function (x, y) { return x + y; }, 0) / v.length]); });
+      var md = []; (raw.moods || []).forEach(function (m) { if (m.amplitude != null) md.push([day10(m.date), (+m.amplitude + 2) / 4]); }); (raw.checkins || []).forEach(function (c) { if (c.mood != null) md.push([day10(c.date), (+c.mood - 1) / 4]); else if (c.energy != null) md.push([day10(c.date), (+c.energy - 1) / 4]); });
+      var nw = (raw.networth || []).filter(function (r) { return r.as_of && r.net_worth != null; }).map(function (r) { return [day10(r.as_of), +r.net_worth]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+      if (nw.length) { var lo = Math.min.apply(null, nw.map(function (x) { return x[1]; })), hi = Math.max.apply(null, nw.map(function (x) { return x[1]; })); nw = nw.map(function (x) { return [x[0], hi > lo ? (x[1] - lo) / (hi - lo) : 0.5]; }); }
+      var bands = [];
+      if (sl.length) bands.push({ lane: "health.sleep", pts: weekly(sl), label: "sleep and stress" });
+      if (md.length) bands.push({ lane: "spirit.mood", pts: weekly(md), label: "mood" });
+      if (nw.length) bands.push({ lane: "money.networth", pts: nw, label: "net worth (shape only)" });
+      return { laneColours: (raw.settings && raw.settings.life_lane_colours) || {}, today: today, birth: M.birth, end: M.end, chapters: chapters.concat(loans.map(function (l) { return Object.assign({ kind: "money", pillar: "money", start_precision: "day", end_precision: "day" }, l); })), milestones: ms, ticks: ticks.filter(function (t) { return t.date && t.date >= M.birth; }), projects: projects, health: health, bands: bands, daily: daily };
     }
 
     /* ---------- header ---------- */
@@ -141,7 +169,7 @@
     function panel(M) {
       var p = S.panel; if (!p) return "";
       if (p.type === "proposed") return '<section class="pp-frame tm-panel"><span class="pp-frame-l">Proposed · ' + M.proposed.length + '</span><button type="button" class="pp-btn icon sm tm-x" data-act="close" aria-label="Close">×</button><p class="quiet">Taken from your own milestone notes and not confirmed yet. They show with a dashed outline on the map.</p><ul class="tm-plist">' +
-        M.proposed.map(function (x) { return "<li><span>" + esc(x.type) + "</span><b>" + esc(x.title) + "</b><time>" + esc(x.when) + "</time></li>"; }).join("") + "</ul>" + '<p class="tm-voice">To confirm or change them, tell Claude: “confirm all proposed chapters”, or “ISU Braunschweig started in October, not September”.</p></section>';
+        M.proposed.map(function (x) { return "<li><span>" + esc(x.type) + "</span><b>" + esc(x.title) + "</b><time>" + esc(x.when) + "</time></li>"; }).join("") + "</ul>" + '<p class="tm-voice">To confirm or change them, tell Claude: “confirm all proposed chapters”, or “my first degree started in October, not September”.</p></section>';
       if (p.type === "station") {
         var s = p.s, m = (S.raw.milestones || []).filter(function (x) { return x.id === s.id; })[0];
         return '<section class="pp-frame tm-panel"><span class="pp-frame-l">' + esc(s.sub2 || s.kind || "Station") + '</span><button type="button" class="pp-btn icon sm tm-x" data-act="close" aria-label="Close">×</button><h2 class="tm-h2" tabindex="-1">' + esc(s.title) + '</h2><p class="tm-sub">' + esc(T.sayDate(s.date, s.precision)) + (s.proposed ? ' · <span class="tm-tag">proposed</span>' : "") + "</p>" +
@@ -295,7 +323,8 @@
             return Math.ceil(wr.getBoundingClientRect().bottom - mt.getBoundingClientRect().bottom - (pn ? pn.offsetHeight : 0) + outer) + 2; } : null,
           onChapter: function (id) { S.panel = { type: "chapter", id: id }; showPanel(); },
           onStation: function (s) { S.panel = { type: "station", s: s }; showPanel(); },
-          onDay: function (d) { call("onOpenDay", d, { tab: S.tab, zoom: S.zoom, label: S.tab === "future" ? "Back to Future" : "Back to the Life map" }); }, onProject: function () { call("onGo", "work"); } });
+          onDay: function (d) { call("onOpenDay", d, { tab: S.tab, zoom: S.zoom, label: S.tab === "future" ? "Back to Future" : "Back to the Life map" }); }, onProject: function () { call("onGo", "work"); },
+          preview: previewFor, onOpenMap: function (pv) { S.mapFocus = pv; setTab("places"); } });
         metro.setData(metroData(M, S.tab === "future"));
         var lgd = root.querySelector(".tm-legend"); if (lgd && window.ResizeObserver && S.tab === "past") new ResizeObserver(function () { if (metro) metro.theme(); }).observe(lgd);   // the legend re-wraps (fonts, width): fit the map again
       }
@@ -303,9 +332,27 @@
           onDay: function (d) { call("onOpenDay", d, { tab: "past", zoom: "year", year: S.year || +M.today.slice(0, 4), layer: S.layer, label: "Back to the Year grid, " + (S.year || M.today.slice(0, 4)) }); },   /* the Day page shows [← Back] to this year and layer */
           onMonthWrap: function (dir) { S.year = y + dir; if (S.year > +M.today.slice(0, 4) || S.year < +M.birth.slice(0, 4)) { S.year = y; return; } render(); matrix.set({ month: dir > 0 ? 0 : 11 }); } }); matrix.set({ data: yearScores(y) }); }
       if ($("#week")) { week = window.PPWeek.mount($("#week"), { onDay: function (d) { call("onOpenDay", d, { tab: S.tab, zoom: S.zoom, label: "Back to the Week" }); }, onWeek: function (n) { S.weekOff = n === 0 ? 0 : S.weekOff + n / 7; week.set(weekData(S.M)); } }); week.set(weekData(M)); }
-      if ($("#placesView") && window.PPPlacesView) placesH = window.PPPlacesView.mount($("#placesView"), { location: S.raw.location || {}, today: M.today, theme: theme,
+      if ($("#placesView") && window.PPPlacesView) placesH = window.PPPlacesView.mount($("#placesView"), { location: S.raw.location || {}, today: M.today, theme: theme, birth: M.birth, focus: S.mapFocus || null, chapters: (S.raw.chapters || []).filter(function (c) { return !c.archived_at && c.kind === "place"; }), geocode: o.geocode || null,
+        onLife: function (d) { S.mapFocus = null; S.tab = "past"; S.zoom = "life"; render(); call("onTab", "past", "life"); if (metro) metro.focusDate(d, 60); },
         onDay: function (d) { call("onOpenDay", d, { tab: "places", label: "Back to Places" }); }, onLike: o.onLikePlace ? function (pl) { return o.onLikePlace(pl); } : null });
+      S.mapFocus = null;
       if ($("#todaySlot") && o.mountToday) { var slot = $("#todaySlot"); Promise.resolve(o.mountToday(slot)).then(function (h) { todayHandle = h || null; }).catch(function () { slot.innerHTML = '<p class="none" style="padding:24px">Today could not be loaded. It is still in the Command Center.</p>'; }); }
+    }
+    /* V2.5: what the Life map's hover preview shows: the points of a place (where I lived), a trip or a day. Location
+       history starts in March 2025; earlier places fall back to the city itself (looked up by name, once per browser). */
+    function previewFor(pv) {
+      var P = window.PPPlaces, loc = (S.raw && S.raw.location) || {};
+      var inRange = function (from, to, far) { var home = P ? P.home(loc.places || []) : null;
+        var pts = (loc.visits || []).filter(function (v) { var d = P.date(v.start_time); return d >= from && d <= (to || "9999") && (!far || !home || P.dist(home.lat, home.lng, +v.lat, +v.lng) > 50000); }).map(function (v) { return [+v.lat, +v.lng]; });
+        if (pts.length > 300) { var st = pts.length / 300; pts = pts.filter(function (x, i) { return i % Math.ceil(st) === 0; }); } return pts; };
+      if (!P) return Promise.resolve(null);
+      if (pv.kind === "daily") return Promise.resolve({ points: inRange(pv.from, pv.to) });
+      if (pv.kind === "trip") { var tr = (P.tripsAway(P.days(loc).days, loc.names || [])).filter(function (t) { return t.start === pv.from || (pv.from >= t.start && pv.from <= t.end); })[0]; var pts = tr ? inRange(tr.start, tr.end, true) : []; if (!pts.length && tr) pts = [[tr.lat, tr.lng]]; return Promise.resolve({ points: pts, zoom: 11 }); }
+      // a place I lived: the city (looked up by name), with my own stays there in that period (trips away left out)
+      if (pv.kind === "residence") return Promise.resolve(o.geocode ? o.geocode(pv.place || pv.title) : null).then(function (g) {
+        var own = inRange(pv.from, pv.to); if (g) own = own.filter(function (q) { return P.dist(g.lat, g.lng, q[0], q[1]) <= 40000; });
+        return own.length ? { points: own } : g ? { points: [[g.lat, g.lng]], zoom: 10 } : null; });
+      return Promise.resolve(null);
     }
     function showPanel() { var pn = $("#panel"); if (!pn) return; pn.innerHTML = panel(S.M); var h = pn.querySelector(".tm-h2") || pn.querySelector("button"); if (h) h.focus({ preventScroll: true }); if (pn.getBoundingClientRect().top > window.innerHeight - 140) pn.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
     function load(keep) {

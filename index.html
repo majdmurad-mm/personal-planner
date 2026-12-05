@@ -21717,11 +21717,11 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "22", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "23", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
   var MOOD_VER = "1", moodLoading = null;
   /* V2.3: PPPlaces (stays, trips, days away), used by the Time page and the Day timeline. Bump PLACES_VER on change. */
-  var PLACES_VER = "2", placesLoading = null, timeLocCache = null;
+  var PLACES_VER = "3", placesLoading = null, timeLocCache = null;
   function ppPlacesReady(){
     if(window.PPPlaces) return Promise.resolve();
     if(placesLoading) return placesLoading;
@@ -21745,9 +21745,10 @@
       ppAllRows(function(a, b){ return sb.from("gps_pings").select("recorded_at,lat,lng,source").neq("source", "import").gte("recorded_at", new Date(Date.now() - 400 * 864e5).toISOString()).order("recorded_at").range(a, b); }),
       sb.from("points_of_interest").select("id,name,lat,lng,archived_at,liked,status,category,rating,notes").is("archived_at", null).then(function(r){ return r.data || []; }, function(){ return []; }),
       ppAllRows(function(a, b){ return sb.from("location_names").select("*").range(a, b); }),
-      sb.from("milestones").select("id,legacy_id,date,source,archived_at,title,note,importance").eq("legacy_table", "location").then(function(r){ return r.data || []; }, function(){ return []; })
+      sb.from("milestones").select("id,legacy_id,date,source,archived_at,title,note,importance").eq("legacy_table", "location").then(function(r){ return r.data || []; }, function(){ return []; }),
+      ppAllRows(function(a, b){ return sb.from("location_trips").select("start_time,end_time,mode,distance_m,start_lat,start_lng,end_lat,end_lng,archived_at").is("archived_at", null).order("start_time").range(a, b); }).catch(function(){ return []; })
     ]);
-    var L = { visits:got[0], pings:got[1], places:got[2], names:got[3], added:[] };
+    var L = { visits:got[0], pings:got[1], places:got[2], names:got[3], trips:got[5] || [], added:[] };
     if(!L.visits.length && !L.pings.length) return L;
     var D = P.days(L), trips = P.tripsAway(D.days, L.names), looked = 0;
     for(var i = 0; i < trips.length && looked < 3; i++){
@@ -21767,7 +21768,8 @@
       if(!was) was = got[4].filter(function(m){ var d = String(m.date || "").slice(0, 10); return d && d >= P.addDays(t.start, -2) && d <= t.end; })[0];
       var note = P.range(t.start, t.end) + " · " + t.days + (t.days === 1 ? " day" : " days") + " away · found in your location history";
       if(!was){
-        var ins = await sb.from("milestones").insert({ title:t.title, date:t.start, kind:"travel", source:"proposed", importance:t.importance, note:note, legacy_table:"location", legacy_id:t.legacy_id }).select().single();
+        // V2.5: confirmed straight away (no review); rename or archive by voice
+        var ins = await sb.from("milestones").insert({ title:t.title, date:t.start, kind:"travel", source:"location", line:"places.trips", importance:t.importance, note:note, legacy_table:"location", legacy_id:t.legacy_id }).select().single();
         if(!ins.error){ L.added.push(ins.data); if(milestones) milestones.push(ins.data); }
       }
     }
@@ -21782,6 +21784,19 @@
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek|places)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
+  /* V2.5: a city's centre for the map page's "Lived" layer and the Life map's preview of places before the location
+     history starts. Only the bare place name is sent (OpenStreetMap's public geocoder), nothing else; the answer is kept
+     in this browser so each name is looked up once. */
+  var timeGeoMem = {};
+  function timeGeocode(name){
+    var key = String(name || "").replace(/\s*·.*$/, "").trim(); if(!key) return Promise.resolve(null);
+    if(timeGeoMem[key] !== undefined) return Promise.resolve(timeGeoMem[key]);
+    var cache = {}; try { cache = JSON.parse(localStorage.getItem("pp.geo") || "{}") || {}; } catch(e){ cache = {}; }
+    if(cache[key]) return Promise.resolve(timeGeoMem[key] = cache[key]);
+    return fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(key), { headers:{ "Accept":"application/json" } })
+      .then(function(r){ return r.ok ? r.json() : []; }).then(function(a){ var g = a && a[0] ? { lat:+a[0].lat, lng:+a[0].lon } : null; timeGeoMem[key] = g; if(g){ cache[key] = g; try { localStorage.setItem("pp.geo", JSON.stringify(cache)); } catch(e){ /* full or blocked */ } } return g; })
+      .catch(function(){ timeGeoMem[key] = null; return null; });
+  }
   function timeLoadScripts(){
     if(window.PPTimePage && window.PPTime && window.PPMetro && window.PPMatrix && window.PPWeek && window.PPPlacesView) return Promise.resolve();
     if(timeLoading) return timeLoading;
@@ -21813,10 +21828,17 @@
       rows(sb.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("table_name", "people").eq("op", "update").order("created_at", { ascending:false }).limit(5000)),
       rows(sb.from("health_checkins").select("date,mood,energy,emotion,emotion2,source").is("archived_at", null)),
       rows(sb.from("day_summaries").select("date,cards").is("archived_at", null)),
-      rows(sb.from("day_moods").select("date,amplitude,emotion,emotion2,status,archived_at").is("archived_at", null))
+      rows(sb.from("day_moods").select("date,amplitude,emotion,emotion2,status,archived_at").is("archived_at", null)),
+      // V2.5: the Life map's sub-lines
+      rows(sb.from("person_moments").select("date,person_id,is_contact,kind,archived_at").is("archived_at", null).limit(5000)),
+      rows(sb.from("experiences").select("id,date,end_date,title,type,status,archived_at").is("archived_at", null)),
+      rows(sb.from("fin_loans").select("lender,start_date,end_date")),
+      rows(sb.from("fin_net_worth").select("as_of,net_worth").order("as_of")),
+      rows(sb.from("people").select("id,relationship,band").is("archived_at", null)),
+      rows(sb.from("activities").select("date,archived_at").is("archived_at", null))
     ]);
     // contacts: each time a person's "last contact" changed (the Day page reads them the same way)
-    var seenC = {}, contacts = []; got[15].forEach(function(r){ if(r.undone_at || !r.after || !r.after.last_contact_at) return; if(r.before && r.before.last_contact_at === r.after.last_contact_at) return; var d = String(r.after.last_contact_at).slice(0, 10), k = r.row_id + "@" + d; if(seenC[k]) return; seenC[k] = 1; contacts.push({ date:d }); });
+    var seenC = {}, contacts = []; got[15].forEach(function(r){ if(r.undone_at || !r.after || !r.after.last_contact_at) return; if(r.before && r.before.last_contact_at === r.after.last_contact_at) return; var d = String(r.after.last_contact_at).slice(0, 10), k = r.row_id + "@" + d; if(seenC[k]) return; seenC[k] = 1; contacts.push({ date:d, person:r.row_id }); });
     var links = [], titles = {};
     got[7].concat(got[8]).forEach(function(c){ (Array.isArray(c.links) ? c.links : []).forEach(function(l){ if(l && l.id) links.push(l); }); });
     (state.journal || []).forEach(function(n){ if(links.some(function(l){ return l.kind === "note" && l.id === n.id; })) titles[n.id] = n.title || "Note"; });
@@ -21826,7 +21848,7 @@
     if(hToday && hToday.sleep_minutes_corrected != null) hToday = Object.assign({}, hToday, { sleep_minutes:hToday.sleep_minutes_corrected });
     var spend = got[11].filter(function(t){ return !t.internal && t.kind !== "internal" && t.kind !== "investment" && +t.amount < 0; });
     // V2.4: the location part is read at most every 5 minutes (the Time page refreshes every 30 s)
-    var loc = timeLocCache && Date.now() - timeLocCache.at < 300000 ? timeLocCache.v : await timeLocation(got[8]).catch(function(){ return null; });
+    var loc = timeLocCache && Date.now() - timeLocCache.at < 300000 ? timeLocCache.v : await timeLocation(got[8]).catch(function(e){ console.warn("Location history could not load:", e && e.message); return null; });
     if(loc && (!timeLocCache || timeLocCache.v !== loc)) timeLocCache = { at:Date.now(), v:loc };
     timeFetchedAt = Date.now();
     return {
@@ -21835,7 +21857,7 @@
       sessionsMin:got[12] && +got[12].sessions_min ? +got[12].sessions_min : 2, paused:got[13].filter(function(p){ return p.status && p.status !== "normal"; }),
       people:(state.people || []).map(function(p){ return { id:p.id, name:p.name, year_met:p.yearMet || null }; }),
       notes:(state.journal || []).map(function(n){ return { id:n.id, date:n.date, title:n.title || "", sentiment:n.sentiment || [] }; }), linkTitles:titles,
-      location:loc
+      location:loc, moments:got[19], experiences:got[20], loans:got[21], networth:got[22], peopleKinds:got[23], activities:got[24]
     };
   }
   // Chapters and milestones: every save can be undone; archive, never delete.
@@ -21883,7 +21905,7 @@
   function renderTime(){
     if(activeSection !== "time") return;
     var host = document.getElementById("timeSection"), want = timeWant || (bootTimeTab ? (timeParseHash("time/" + bootTimeTab) || {}) : {}); timeWant = null; bootTimeTab = null;
-    var setHash = function(tab, zoom){ var h = "#time/" + tab + (tab === "past" && zoom && zoom !== "life" ? "/" + zoom : ""); if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); };
+    var setHash = function(tab, zoom){ var h = "#time/" + tab + (tab === "past" && zoom && zoom !== "life" ? "/" + zoom : ""); var q = tab === "places" ? /^#\/?time\/places(\?[^#]*)$/.exec(location.hash) : null; if(q) h += q[1];   /* V2.5: the map page keeps its range (dates only) */ if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); };
     timeLoadScripts().then(function(){
       if(activeSection !== "time") return;
       if(timeHandle){
@@ -21904,7 +21926,8 @@
         onGo:function(where){ var map = { health:"health", finance:"finance", command:"command", people:"people", work:"work" }; if(map[where]){ showSection(map[where]); renderAll(); } },
         onSaveChapter:function(c){ return timeSaveRow("life_chapters", c, "chapter"); },
         onSaveMilestone:function(m){ return timeSaveRow("milestones", m, "milestone"); },
-        onArchive:timeArchive, onConfirm:timeConfirm, onSaveSettings:timeSaveSettings
+        onArchive:timeArchive, onConfirm:timeConfirm, onSaveSettings:timeSaveSettings,
+        geocode:timeGeocode
       });
       setHash(want.tab || "past", want.zoom);
     }).catch(function(err){
@@ -22486,7 +22509,7 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
-  var DAY_VER = "8", dayLoading = null, dayHandle = null, dayLog = null;
+  var DAY_VER = "9", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore && window.PPMood && window.PPPillars && window.PPPlaces && window.PPDayTimeline && window.PPDayMap) return Promise.resolve();
     if(dayLoading) return dayLoading;

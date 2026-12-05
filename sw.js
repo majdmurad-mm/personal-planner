@@ -1,12 +1,12 @@
 // App-shell service worker for the planner PWA. Scope is deliberately narrow: this only caches the
 // static shell (index.html, manifest, icons) so the app installs, loads instantly, and opens even
-// offline — it does NOT intercept Supabase API calls, Google Fonts, or the Supabase/Google CDN
+// offline â€” it does NOT intercept Supabase API calls, Google Fonts, or the Supabase/Google CDN
 // scripts, since caching those would risk serving stale auth/data logic or breaking third-party
 // requests this app doesn't control the caching semantics of. Real data still needs a network
 // connection; this just gets the UI itself on screen fast and offline-tolerant.
 // Bump BUILD on every release (the old caches are dropped on activate). Code files go network-first anyway, so a new
 // deploy shows on a normal reload even if this is forgotten; the bump only clears out old copies.
-var BUILD = "2026-12-05-v2.4";
+var BUILD = "2026-12-05-v2.5";
 var CACHE_NAME = "planner-shell-v7-" + BUILD;
 var SHELL_FILES = ["./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
@@ -32,7 +32,7 @@ self.addEventListener("fetch", function(event){
   if(url.origin !== self.location.origin) return; // let cross-origin requests (Supabase, fonts, CDN scripts) pass through untouched
 
   // Dynamic, server-computed endpoints (currently just the Integrations page's local directory
-  // listing) must never be cached — a cache-first strategy here would permanently freeze whatever
+  // listing) must never be cached â€” a cache-first strategy here would permanently freeze whatever
   // response happened to come back the very first time (e.g. a 404 from before this endpoint or a
   // project folder existed), even after the underlying data changes. "/__" is reserved for this kind
   // of internal, always-fresh endpoint; let it go straight to the network uncached, same as
@@ -40,7 +40,7 @@ self.addEventListener("fetch", function(event){
   if(url.pathname.indexOf("/__") === 0) return;
 
   // Local project files (goal daily-report panel, Integrations page) live under _Memory/_projects/
-  // and get written to on their own schedule by an external routine — a cache-first strategy would
+  // and get written to on their own schedule by an external routine â€” a cache-first strategy would
   // permanently freeze the first response for any given date/file (almost always a 404, checked
   // before that day's file existed) and never notice it show up later. Same reasoning as the "/__"
   // bypass above; always hit the network for anything under _Memory/.
@@ -48,7 +48,7 @@ self.addEventListener("fetch", function(event){
 
   // Navigations (loading the app itself) go network-first so a deployed update is picked up
   // immediately when online, falling back to the cached shell when offline. This must only apply to
-  // the actual app shell (path "/" or "/index.html") — NOT to every navigation-mode request. Typing
+  // the actual app shell (path "/" or "/index.html") â€” NOT to every navigation-mode request. Typing
   // any other URL directly into the address bar (e.g. the Integrations listing endpoint, or a report
   // file under _Memory/) is also "mode: navigate", and previously got wrongly treated as a request
   // for the shell: its response got cached under the "./index.html" key (corrupting the shell cache
@@ -58,7 +58,7 @@ self.addEventListener("fetch", function(event){
     if(url.pathname === "/" || url.pathname === "/index.html"){
       // "no-store" here, not just this handler's own network-first intent: GitHub Pages serves
       // index.html with Cache-Control: max-age=600, so a plain fetch(req) can silently return the
-      // browser's own HTTP-cached (stale) response for up to 10 minutes after a deploy — the app
+      // browser's own HTTP-cached (stale) response for up to 10 minutes after a deploy â€” the app
       // never touches the network at all, and a just-shipped feature looks "missing" until that
       // window expires. Forcing no-store makes every load actually hit the network, matching what
       // "network-first" is supposed to mean.

@@ -22,22 +22,26 @@
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var say = function (d, p) { if (!d) return ""; var y = d.slice(0, 4), m = MON[+d.slice(5, 7) - 1]; return p === "year" ? y : p === "month" ? m + " " + y : +d.slice(8, 10) + " " + m + " " + y; };
   /* lanes: key, label, pillar colour */
-  M.GROUPS = [
-    { key: "places", label: "Places", pillar: "time" },
-    { key: "study", label: "Study and work", pillar: "work" },
-    { key: "people", label: "People", pillar: "people" },
-    { key: "health", label: "Health", pillar: "health" },
-    { key: "money", label: "Money", pillar: "money" },
-    { key: "spirit", label: "Spirit", pillar: "spirit" },
-    { key: "projects", label: "Projects", pillar: "work" }
+  /* V2.5: six rows, each a main line (keyed by the row) and sub-lines (keyed by their line) that open under it. The old
+     Projects row is the Study and work row's Projects line. [key, label, short label for narrow screens] */
+  M.ROWS = [
+    { key: "places", label: "Places", pillar: "time", main: "places.residence", lines: [["places.trips", "Trips", "Trips"], ["places.daily", "Daily trips", "Daily"]] },
+    { key: "study", label: "Study and work", pillar: "work", main: "work.main", lines: [["work.courses", "Courses", "Courses"], ["work.projects", "Projects", "Projects"]] },
+    { key: "people", label: "People", pillar: "people", main: "people.main", lines: [["people.friends", "Close friends", "Friends"], ["people.family", "Family", "Family"]] },
+    { key: "health", label: "Health", pillar: "health", main: "health.main", lines: [["health.training", "Training", "Training"], ["health.sleep", "Sleep & stress", "Sleep"]] },
+    { key: "spirit", label: "Spirit", pillar: "spirit", main: "spirit.main", lines: [["spirit.experiences", "Experiences", "Exper."], ["spirit.mood", "Mood & life force", "Mood"]] },
+    { key: "money", label: "Money", pillar: "money", main: "money.main", lines: [["money.loans", "Loans & payments", "Loans"], ["money.networth", "Net worth", "Worth"]] }
   ];
-  var CAP = { places: 4, study: 4, people: 3, health: 2, money: 2, spirit: 1, projects: 3 };
+  M.GROUPS = [];   // every lane: a row's main line, then its sub-lines
+  M.ROWS.forEach(function (r) { M.GROUPS.push({ key: r.key, label: r.label, pillar: r.pillar, row: r.key, sub: false }); r.lines.forEach(function (l) { M.GROUPS.push({ key: l[0], label: l[1], short: l[2], pillar: r.pillar, row: r.key, sub: true }); }); });
+  M.lineLane = function (line) { var m = { "places.residence": "places", "work.main": "study", "people.main": "people", "health.main": "health", "spirit.main": "spirit", "money.main": "money" }; return m[line] || line || null; };
+  var CAP = { places: 3, study: 3, people: 2, health: 2, money: 2, spirit: 1 };
   /* station size by milestone kind: big = turning points (with a burst), medium = notable, small = the rest */
   M.SIZE = { education: 3, work: 3, move: 3, travel: 2, health: 2, personal: 2, relationship: 2, money: 2, spirit: 2, event: 1, deadline: 2, due: 2, other: 1 };
   /* Places shows where the owner lived (last edits, 4 Dec). A move shows as the switch between place chapters; life
      events go to Spirit or their pillar's lane. V2.3: the only stations on Places are trips away from Berlin found in
      the location history (milestones with legacy_table "location"): small, or medium for 3+ days or another country. */
-  M.LANE_OF = { education: "study", work: "study", move: "spirit", travel: "spirit", personal: "people", relationship: "people", health: "health", money: "money", spirit: "spirit", event: "people", deadline: "projects", due: "projects", other: "spirit" };
+  M.LANE_OF = { education: "study", work: "study", move: "places", travel: "places.trips", personal: "people", relationship: "people", health: "health", money: "money", spirit: "spirit", event: "people", deadline: "work.projects", due: "work.projects", other: "spirit" };
   M.chapterLane = function (c) { return c.kind === "place" ? "places" : c.kind === "education" || c.kind === "work" ? "study" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people"; };
   var R = { 1: 3.5, 2: 5.5, 3: 8 };
   /* #rrggbb mix, for the quieter tones (hard moments, periods of illness) */
@@ -50,10 +54,38 @@
   M.mount = function (el, o) {
     o = o || {};
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.innerHTML = '<div class="mt-wrap"><canvas class="mt-cv" tabindex="0" role="img"></canvas><div class="mt-tip" role="tooltip" hidden></div></div>' +
+    el.innerHTML = '<div class="mt-wrap"><canvas class="mt-cv" tabindex="0" role="img"></canvas><div class="mt-rows" role="group" aria-label="Open or close a row\u2019s lines"></div><div class="mt-tip" role="tooltip" hidden></div></div>' +
       '<div class="mt-list sr-list" role="list" aria-label="Stations and chapters on the map"></div>';
     var wrap = el.querySelector(".mt-wrap"), cv = el.querySelector(".mt-cv"), tip = el.querySelector(".mt-tip"), list = el.querySelector(".mt-list"), cx = cv.getContext("2d");
-    var S = { d: null, scale: o.scale || "compressed", u0: 0, u1: 1, W: 0, H: 0, dpr: 1, hover: null, sel: null, focus: null, raf: 0, col: {}, layout: null, drag: null, pointers: {}, anim: 0, wave: [] };
+    var S = { d: null, scale: o.scale || "compressed", u0: 0, u1: 1, W: 0, H: 0, dpr: 1, hover: null, sel: null, focus: null, raf: 0, col: {}, layout: null, drag: null, pointers: {}, anim: 0, wave: [], open: {}, grow: 0 };
+    var rowsEl = el.querySelector(".mt-rows");
+    // which rows the viewer left open (this browser only)
+    try { var saved = JSON.parse(localStorage.getItem("pp.life.open") || "{}"); if (saved && typeof saved === "object") S.open = saved; } catch (e) { S.open = {}; }
+    var anyOpen = function () { return (S.lanes || []).some(function (l) { return l.sub && l.tf > 0; }); };
+    function toggleRow(key) {
+      S.open[key] = !S.open[key]; try { localStorage.setItem("pp.life.open", JSON.stringify(S.open)); } catch (e) { /* this browser only */ }
+      (S.lanes || []).forEach(function (l) { if (l.sub && l.row === key) l.tf = S.open[key] && l.hasData ? 1 : 0; });
+      animateRows();
+    }
+    function animateRows() {
+      cancelAnimationFrame(S.grow); var start = performance.now(), from = (S.lanes || []).map(function (l) { return l.f; });
+      var step = function (now) {
+        var k = reduce ? 1 : Math.min(1, (now - start) / 240), e = 1 - Math.pow(1 - k, 3);
+        S.lanes.forEach(function (l, i) { l.f = from[i] + (l.tf - from[i]) * e; });
+        S.layout = null; draw(); if (k < 1) S.grow = requestAnimationFrame(step);
+      };
+      S.grow = requestAnimationFrame(step);
+    }
+    function rowButtons() {
+      if (!S.layout) return; var g0 = G(), h = "";
+      S.layout.lanes.forEach(function (ln) {
+        if (ln.sub) return; var subs = S.lanes.filter(function (l) { return l.sub && l.row === ln.key && l.hasData; }); if (!subs.length) return;
+        var open = !!S.open[ln.key];
+        h += '<button type="button" class="mt-row" data-row="' + ln.key + '" aria-expanded="' + open + '" style="top:' + Math.round(ln.yOf(0) - 12) + "px;width:" + (g0 - 10) + 'px" aria-label="' + esc(ln.label + (open ? ": close its lines" : ": open its lines (" + subs.map(function (l) { return l.label; }).join(", ") + ")")) + '"></button>';
+      });
+      if (rowsEl._h !== h) { var f = rowsEl.contains(document.activeElement) || (rowsEl.getRootNode && rowsEl.getRootNode().activeElement && rowsEl.contains(rowsEl.getRootNode().activeElement)) ? (rowsEl.getRootNode().activeElement || {}).dataset : null; rowsEl.innerHTML = h; rowsEl._h = h; if (f && f.row) { var b = rowsEl.querySelector('[data-row="' + f.row + '"]'); if (b) b.focus({ preventScroll: true }); } }
+    }
+    rowsEl.addEventListener("click", function (e) { var b = e.target.closest("[data-row]"); if (b) toggleRow(b.dataset.row); });
 
     /* ---------- colours from the page's tokens ---------- */
     function colours() {
@@ -95,7 +127,7 @@
       uu = Math.max(0, Math.min(U() - 1e-9, uu)); var i = 0; while (i < wy.length - 1 && cum[i + 1] <= uu) i++;
       var y = Y0 + i, a = Date.UTC(y, 0, 1), b = Date.UTC(y + 1, 0, 1); return a + (b - a) * (uu - cum[i]) / wy[i];
     }
-    var G = function () { return S.W < 560 ? 70 : 104; }, PW = function () { return S.W - G(); };
+    var G = function () { var open = (S.lanes || []).some(function (l) { return l.sub && l.f > 0.01; }); return S.W < 560 ? (open ? 84 : 70) : open ? 150 : 104; }, PW = function () { return S.W - G(); };
     var X = function (date) { return G() + (u(date) - S.u0) / (S.u1 - S.u0) * PW(); };
     var pxPerDay = function (date) { var t = typeof date === "number" ? date : ms(date); return Math.abs(X(t + DAY) - X(t)); };
 
@@ -110,17 +142,18 @@
       var groups = {}; M.GROUPS.forEach(function (g) { groups[g.key] = []; });
       S.wave = [];
       ch.forEach(function (c) {
-        var k = M.chapterLane(c);
+        var k = c.line ? M.lineLane(c.line) : M.chapterLane(c); if (!groups[k]) k = M.chapterLane(c);
         if (k === "spirit" && (c.direction === "high" || c.direction === "low")) { c.sub = 0; S.wave.push({ kind: "span", ch: c, s: c.s, e: c.e, dir: c.direction === "high" ? 1 : -1, amp: c.strength || 2 }); return; }
         groups[k].push(c);
       });
       (d.health || []).forEach(function (h) { groups.health.push({ id: "h:" + h.start, title: h.title, s: ms(h.start), e: h.end ? ms(h.end) : today, ill: true, kind: "health" }); });
-      (d.projects || []).forEach(function (p) { groups.projects.push(Object.assign({}, p, { s: ms(p.start), e: p.end ? ms(p.end) : today, kind: "project" })); });
+      (d.projects || []).forEach(function (p) { groups["work.projects"].push(Object.assign({}, p, { s: ms(p.start), e: p.end ? ms(p.end) : today, kind: "project" })); });
       var lanes = [];
       M.GROUPS.forEach(function (g) {
-        var items = groups[g.key], n = Math.min(CAP[g.key], laneRows(items));
+        var items = groups[g.key], n = Math.min(CAP[g.key] || 2, laneRows(items));
         items.forEach(function (it) { if (it.sub >= n) it.sub = n - 1; });
-        var lane = { key: g.key, label: g.label, pillar: g.pillar, n: n, items: items, y: 0, lh: 20, A: 0, first: null };
+        var old = (S.lanes || []).filter(function (l) { return l.key === g.key; })[0];
+        var lane = { key: g.key, label: g.label, short: g.short || g.label, pillar: g.pillar, row: g.row, sub: g.sub, n: n, items: items, y: 0, lh: 20, A: 0, first: null, f: g.sub ? (old ? old.f : 0) : 1, tf: g.sub ? (old ? old.tf : 0) : 1 };
         lane.yOf = function (sub) { return lane.y + (sub || 0) * lane.lh; };
         lanes.push(lane); L[g.key] = lane;
       });
@@ -131,12 +164,13 @@
       var st = [];
       (d.milestones || []).forEach(function (m) {
         var dir = m.direction === "high" ? 1 : m.direction === "low" ? -1 : 0;
-        var lk = dir ? "spirit" : (m.lane || M.LANE_OF[m.kind] || "spirit"); if (lk === "places" && !m.trip) lk = m.kind === "travel" || m.kind === "move" ? "spirit" : "people";   // V2.3: trips found in the location history are the one kind of station on Places
+        var lk = dir ? "spirit" : (m.line ? M.lineLane(m.line) : m.lane || M.LANE_OF[m.kind] || "spirit"); if (!L[lk]) lk = M.LANE_OF[m.kind] || "spirit";   // V2.5: a milestone sits on its line
         var ln = L[lk] || L.spirit, sub = 0;
         // a chapter link only picks the sub-lane, and only when the chapter runs on the same lane (never pulls a milestone onto Places)
         if (m.chapter_id && !dir) { var c = ch.filter(function (x) { return x.id === m.chapter_id; })[0]; if (c && M.chapterLane(c) === ln.key) { var it = ln.items.filter(function (x) { return x.id === c.id; })[0]; sub = it ? it.sub : 0; } }
         var size = IMP[m.importance] || (dir && m.strength ? m.strength : (m.size || M.SIZE[m.kind] || 1));   // importance (by voice) sets the size and the label
-        var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0) || m.burst, proposed: !!m.proposed, trip: !!m.trip,
+        if (ln.sub && !m.importance) size = Math.min(size, 2);
+        var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0) || m.burst, proposed: !!m.proposed, trip: !!m.trip, experience: !!m.experience,
           pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0 };
         if (dir) S.wave.push({ kind: "pt", t: s.t, dir: dir, amp: s.amp, st: s });
         st.push(s); first(ln, s.t);
@@ -148,6 +182,16 @@
       S.ticksM = Object.keys(perMonth).map(function (k) { var p = k.split("|"); return { lane: p[0], t: ms(p[1] + "-15"), n: perMonth[k], month: p[1] }; });
       S.ticksD = Object.keys(perDay).map(function (k) { var p = k.split("|"); return { lane: p[0], t: ms(p[1]), n: perDay[k], date: p[1] }; });
       S.maxM = {}; S.ticksM.forEach(function (x) { S.maxM[x.lane] = Math.max(S.maxM[x.lane] || 1, x.n); });   // sized per lane: transactions do not shrink the rest
+      // V2.5: quiet bands (sleep and stress, mood, net worth) and the day-to-day trips; a sub-line shows only with data
+      S.bands = (d.bands || []).filter(function (b) { return L[b.lane] && b.pts && b.pts.length; }).map(function (b) { return { lane: b.lane, label: b.label, pts: b.pts.map(function (q) { return [ms(q[0]), q[1]]; }) }; });
+      S.daily = (d.daily || []).slice().sort(function (a, b) { return a.s - b.s; });
+      lanes.forEach(function (l) {
+        l.hasData = l.items.length > 0 || S.stations.some(function (q) { return q.lane === l; }) || (d.ticks || []).some(function (t) { return t.lane === l.key; }) || S.bands.some(function (b) { return b.lane === l.key; }) || (l.key === "places.daily" && S.daily.length > 0);
+        if (l.sub) { l.tf = S.open[l.row] && l.hasData ? 1 : 0; l.f = l.tf; }   // new data: an open row shows its sub-lines at once
+        S.bands.forEach(function (b) { if (b.lane === l.key && b.pts.length) first(l, b.pts[0][0]); });
+        if (l.key === "places.daily" && S.daily.length) first(l, S.daily[0].s);
+      });
+      if (!S.built) { lanes.forEach(function (l) { l.f = l.tf; }); S.built = true; }
       // the accessible list
       var dirWord = function (x) { return x.dir > 0 || x.direction === "high" ? ", a high moment" : x.dir < 0 || x.direction === "low" ? ", a hard moment" : ""; };
       list.innerHTML = S.stations.map(function (s, i) { return '<button type="button" role="listitem" data-st="' + i + '">' + esc(s.title + ", " + say(s.date, s.precision) + dirWord(s) + (s.proposed ? ", proposed" : "")) + "</button>"; }).join("") +
@@ -157,24 +201,29 @@
 
     /* ---------- layout: the lanes spread over the height the map is given ---------- */
     function layout(H) {
-      var lanes = S.lanes, natural = !H, rA = natural || H >= 470 ? 3 : 2, rB = natural || H >= 470 ? 2 : 1;
+      var all = S.lanes, lanes = all.filter(function (l) { return !l.sub || l.f > 0.01; });
+      all.forEach(function (l) { l.shown = !l.sub || l.f > 0.01; });
+      // V2.5: an open row adds its sub-lines' height; the main rows keep the slots they had closed, so the rows below slide down
+      var natural = !H, rA = natural || H >= 470 ? 3 : 2, rB = natural || H >= 470 ? 2 : 1;
       var top = 18 + rA * 18 + 14, dayH = 24, axisPad = 30;
-      var need = function (ln) { return ln.key === "spirit" ? (S.wave.length ? 40 : 20) : (ln.n - 1) * 11 + 18; };   // the least a lane needs
-      var want = function (ln) { return ln.key === "spirit" ? (S.wave.length ? 76 : 34) : (ln.n - 1) * 20 + 30; };
+      var need = function (ln) { return ln.sub ? 16 * ln.f : ln.key === "spirit" ? (S.wave.length ? 40 : 20) : (ln.n - 1) * 11 + 18; };   // the least a lane needs
+      var want = function (ln) { return ln.sub ? (ln.n - 1) * 14 * ln.f + 24 * ln.f : ln.key === "spirit" ? (S.wave.length ? 76 : 34) : (ln.n - 1) * 20 + 30; };
       var below = dayH + 4 + rB * 18 + 20 + axisPad;   // 14 px of it keep the TODAY tag clear of the lowest label row
-      var avail = natural ? lanes.reduce(function (a, l) { return a + want(l); }, 0) : H - top - below - 6;
-      var minSum = lanes.reduce(function (a, l) { return a + need(l); }, 0);
+      var mains = lanes.filter(function (l) { return !l.sub; });
+      var avail = natural ? mains.reduce(function (a, l) { return a + want(l); }, 0) : H - top - below - 6;
+      var minSum = mains.reduce(function (a, l) { return a + need(l); }, 0);
       if (avail < minSum) avail = minSum;   // too short: the map keeps its least height and the page scrolls (phones)
-      var wSum = lanes.reduce(function (a, l) { return a + want(l); }, 0), y = top;
+      var wSum = mains.reduce(function (a, l) { return a + want(l); }, 0), y = top;
       lanes.forEach(function (ln) {
-        var slot = Math.max(need(ln), avail * want(ln) / wSum);
+        var slot = ln.sub ? want(ln) : Math.max(need(ln), avail * want(ln) / wSum);
         ln.slotTop = y; ln.slot = slot;
         if (ln.key === "spirit") { ln.A = S.wave.length ? Math.max(10, Math.min(34, slot / 2 - 9)) : 0; ln.lh = 0; ln.y = y + slot / 2; }
         else { ln.lh = ln.n > 1 ? Math.max(11, Math.min(30, (slot - 16) / (ln.n - 1))) : 0; ln.y = y + (slot - (ln.n - 1) * ln.lh) / 2; }
         y += slot;
       });
       var lanesBottom = y + 4, dayRow = lanesBottom + 4, belowTop = dayRow + dayH, axisY = belowTop + rB * 18 + 20;
-      S.layout = { lanes: lanes, L: S.L, top: top, lanesBottom: lanesBottom, dayRow: dayRow, belowTop: belowTop, axisY: axisY, H: axisY + axisPad, rowsAbove: rA, rowsBelow: rB, fitH: H || null };
+      var LS = {}; lanes.forEach(function (l) { LS[l.key] = l; });
+      S.layout = { lanes: lanes, L: LS, top: top, lanesBottom: lanesBottom, dayRow: dayRow, belowTop: belowTop, axisY: axisY, H: axisY + axisPad, rowsAbove: rA, rowsBelow: rB, fitH: H || null };
       // room above each line, for a segment's name: the distance to the line above it
       var prevY = top - 6;
       lanes.forEach(function (ln) {
@@ -227,12 +276,18 @@
       // the future is lighter
       var xt = X(today); if (xt < W) { cx.fillStyle = c.line; cx.globalAlpha = 0.25; cx.fillRect(Math.max(0, xt), Lo.top - 6, W - Math.max(0, xt), Lo.lanesBottom - Lo.top + 12); cx.globalAlpha = 1; }
       // chapter bands: where I lived, across all lanes, the name at the top when it fits
-      S.chapters.filter(function (ch) { return ch.kind === "place" && ch.sub === 0; }).forEach(function (ch, i) {
-        var a = X(ch.s), b = X(ch.e); if (b < 0 || a > W) return;
+      // V2.5: neighbourhoods of one city (titles "City · Part", the same place) share one band named by the city
+      var bandsP = []; S.chapters.filter(function (ch) { return ch.kind === "place" && ch.sub === 0; }).sort(function (a, b) { return a.s - b.s; }).forEach(function (ch) {
+        var city = String(ch.title).split(" · ")[0], last = bandsP[bandsP.length - 1];
+        if (last && last.city === city && ch.place && ch.place === last.place && Math.abs(ch.s - last.e) <= 2 * DAY) { last.e = ch.e; last.parts.push(ch); } else bandsP.push({ city: city, place: ch.place, s: ch.s, e: ch.e, parts: [ch], importance: ch.importance });
+      });
+      bandsP.forEach(function (bd, i) {
+        var a = X(bd.s), b = X(bd.e); if (b < 0 || a > W) return;
         cx.fillStyle = i % 2 ? c.line : c.strong; cx.globalAlpha = i % 2 ? 0.28 : 0.1; cx.fillRect(a, Lo.top - 6, b - a, Lo.lanesBottom - Lo.top + 12); cx.globalAlpha = 1;
-        var w = tw(ch.title.toUpperCase(), 12, 500), xa = Math.max(a, g0) + 6;
-        if (Math.min(b, W) - xa >= w + 6) text(ch.title.toUpperCase(), xa, Lo.top - 10, { size: ch.importance === "big" ? 13 : 12, weight: ch.importance === "big" ? 700 : 500, color: ch.importance === "big" ? c.ink : c.muted });
-        S.hits.push({ type: "band", ch: ch, x0: a, x1: b, y0: Lo.top - 24, y1: Lo.top - 4 });
+        bd.parts.slice(1).forEach(function (pt2) { var xd = X(pt2.s); cx.strokeStyle = c.strong; cx.globalAlpha = 0.35; cx.setLineDash([2, 4]); cx.beginPath(); cx.moveTo(xd + 0.5, Lo.top - 6); cx.lineTo(xd + 0.5, Lo.lanesBottom + 6); cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1; });
+        var name = bd.city.toUpperCase(), w = tw(name, 12, 500), xa = Math.max(a, g0) + 6;
+        if (Math.min(b, W) - xa >= w + 6) text(name, xa, Lo.top - 10, { size: bd.importance === "big" ? 13 : 12, weight: bd.importance === "big" ? 700 : 500, color: bd.importance === "big" ? c.ink : c.muted });
+        bd.parts.forEach(function (ch) { S.hits.push({ type: "band", ch: ch, x0: Math.max(a, X(ch.s)), x1: Math.min(b, X(ch.e)), y0: Lo.top - 24, y1: Lo.top - 4 }); });
       });
       // year grid and the axis
       var y0 = new Date(t0).getUTCFullYear(), y1 = new Date(t1).getUTCFullYear() + 1;
@@ -256,18 +311,20 @@
         cx.strokeStyle = col0; cx.globalAlpha = 0.16; cx.lineWidth = 1; cx.setLineDash([2, 5]); cx.beginPath(); cx.moveTo(Math.max(0, birthX), base); cx.lineTo(Math.min(W, fx == null ? X(S.d.end) : fx), base); cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1;
         if (fx != null) {
           // the lane is a faint engraved channel: a darker line inside its top, a light line under it (depth pass)
-          var chB = Math.min(W, X(S.d.end)); if (chB > from && ln.key !== "spirit") { cx.fillStyle = c.dark ? "rgba(0,0,0,.22)" : "rgba(27,27,25,.045)"; cx.fillRect(from, base - 6, chB - from, 12); cx.fillStyle = c.dark ? "rgba(0,0,0,.45)" : "rgba(27,27,25,.10)"; cx.fillRect(from, base - 6, chB - from, 1); cx.fillStyle = c.dark ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.7)"; cx.fillRect(from, base + 6, chB - from, 1); }
-          cx.strokeStyle = col0; cx.globalAlpha = ln.key === "spirit" ? 0.55 : 0.35; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(Math.max(0, fx), base); cx.lineTo(Math.min(W, xt), base); cx.stroke();
+          var chB = Math.min(W, X(S.d.end)); if (chB > from && ln.key !== "spirit" && !ln.sub) { cx.fillStyle = c.dark ? "rgba(0,0,0,.22)" : "rgba(27,27,25,.045)"; cx.fillRect(from, base - 6, chB - from, 12); cx.fillStyle = c.dark ? "rgba(0,0,0,.45)" : "rgba(27,27,25,.10)"; cx.fillRect(from, base - 6, chB - from, 1); cx.fillStyle = c.dark ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.7)"; cx.fillRect(from, base + 6, chB - from, 1); }
+          cx.strokeStyle = col0; cx.globalAlpha = ln.key === "spirit" ? 0.55 : ln.sub ? 0.22 : 0.35; cx.lineWidth = ln.sub ? 1 : 1.5; cx.beginPath(); cx.moveTo(Math.max(0, fx), base); cx.lineTo(Math.min(W, xt), base); cx.stroke();
           // ahead of today the rail goes on, dashed: deadlines, events and trips sit on it
           if (xt < W) { cx.setLineDash([5, 5]); cx.beginPath(); cx.moveTo(Math.max(0, xt, fx), base); cx.lineTo(Math.min(W, X(S.d.end)), base); cx.stroke(); cx.setLineDash([]); } cx.globalAlpha = 1;
         }
         if (ln.key === "spirit") { drawWave(ln, g0); return; }
+        drawBand(ln, base, g0);
+        if (ln.key === "places.daily") drawDaily(ln, base, g0, ppd);
         var bySub = {}; ln.items.forEach(function (it) { (bySub[it.sub] = bySub[it.sub] || []).push(it); });
         var touch = function (it, end) { return (bySub[it.sub] || []).some(function (o2) { return o2 !== it && Math.abs((end ? o2.s : o2.e) - (end ? it.e : it.s)) <= 2 * DAY; }); };
         ln.items.forEach(function (it) {
           var a = X(it.s), b = X(it.e); if (b < -40 || a > W + 40) return;
           var col = it.ill ? c.ill : (S.d.laneColours && S.d.laneColours[ln.key] ? laneCol(ln) : pc(it.pillar || ln.pillar)), yy = ln.yOf(it.sub), dy = yy - base, diag = it.sub && Math.abs(dy) > 0 && b - a > Math.abs(dy) * 2.2;
-          cx.strokeStyle = col; cx.lineWidth = ln.key === "projects" ? 3 : 4.5; cx.lineCap = "round"; cx.lineJoin = "round";
+          cx.strokeStyle = col; cx.lineWidth = ln.sub ? 3 : 4.5; cx.lineCap = "round"; cx.lineJoin = "round";
           if (it.proposed) cx.setLineDash([6, 4]); else cx.setLineDash([]);
           cx.beginPath();
           if (diag) { cx.moveTo(a, base); cx.lineTo(a + Math.abs(dy), yy); cx.lineTo(b - Math.abs(dy), yy); cx.lineTo(b, base); }
@@ -285,19 +342,20 @@
           }
           // its name just above the line, where there is room (never on the line, never cut)
           var name = it.title || "", w = tw(name, 12, 500), va = Math.max(xa, g0 + 4) + 8, vb = Math.min(xb, W - 4) - 6;
-          if (ln.key !== "places" && (ln.roomAbove[it.sub] || 0) >= 21 && vb - va > w + 4) names.push({ ln: ln, sub: it.sub, x: va, y: yy - 7, w: w, text: name, col: col });
+          if (ln.key === "places") { name = String(it.title).split(" · ")[1] || ""; w = tw(name, 12, 500); }   // a neighbourhood's name; the city is the band
+          if (name && (ln.key !== "places" || String(it.title).indexOf(" · ") > 0) && (ln.roomAbove[it.sub] || 0) >= (ln.sub ? 16 : 21) && vb - va > w + 4) names.push({ ln: ln, sub: it.sub, x: va, y: yy - 7, w: w, text: name, col: col });
         });
       });
       // density: ticks per day when zoomed in, one mark per month zoomed out (sized by count)
       if (ppd >= 2.2) {
-        S.ticksD.forEach(function (tk) { if (!vis(tk.t)) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY; cx.strokeStyle = laneCol(ln); cx.globalAlpha = 0.75; cx.lineWidth = Math.min(4, 1 + tk.n * 0.4); cx.beginPath(); cx.moveTo(x, yy); cx.lineTo(x, yy + 6); cx.stroke(); cx.globalAlpha = 1; S.hits.push({ type: "tick", tk: tk, x: x, y: yy + 3, r: 4 }); });
+        S.ticksD.forEach(function (tk) { if (!vis(tk.t) || !Lo.L[tk.lane] || (tk.lane === "places.daily" && ppd >= 16)) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY; cx.strokeStyle = laneCol(ln); cx.globalAlpha = 0.75; cx.lineWidth = Math.min(4, 1 + tk.n * 0.4); cx.beginPath(); cx.moveTo(x, yy); cx.lineTo(x, yy + 6); cx.stroke(); cx.globalAlpha = 1; S.hits.push({ type: "tick", tk: tk, x: x, y: yy + 3, r: 4 }); });
       } else {
-        S.ticksM.forEach(function (tk) { if (!vis(tk.t)) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY + 4, r = 1.2 + Math.sqrt(tk.n / (S.maxM[tk.lane] || 1)) * Math.min(5.5, Math.max(2.5, ln.slot / 7)); cx.fillStyle = laneCol(ln); cx.globalAlpha = 0.32; cx.beginPath(); cx.arc(x, yy + r * 0.2, r, 0, Math.PI * 2); cx.fill(); cx.globalAlpha = 1; S.hits.push({ type: "bundle", tk: tk, x: x, y: yy, r: Math.max(5, r) }); });
+        S.ticksM.forEach(function (tk) { if (!vis(tk.t) || !Lo.L[tk.lane]) return; var ln = Lo.L[tk.lane], x = X(tk.t), yy = ln.tickY + 4, r = 1.2 + Math.sqrt(tk.n / (S.maxM[tk.lane] || 1)) * Math.min(5.5, Math.max(2.5, ln.slot / 7)); cx.fillStyle = laneCol(ln); cx.globalAlpha = 0.32; cx.beginPath(); cx.arc(x, yy + r * 0.2, r, 0, Math.PI * 2); cx.fill(); cx.globalAlpha = 1; S.hits.push({ type: "bundle", tk: tk, x: x, y: yy, r: Math.max(5, r) }); });
       }
       // today
       if (xt >= 0 && xt <= W) { cx.save(); if (!c.solid) { cx.shadowColor = c.accent; cx.shadowBlur = 10; } cx.strokeStyle = c.accent; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(xt + 0.5, Lo.top - 6); cx.lineTo(xt + 0.5, Lo.axisY); cx.stroke(); cx.restore(); var tl = "TODAY", twd = tw(tl, 12, 600); var tx = Math.min(W - twd - 4, Math.max(4, xt - twd / 2)); cx.fillStyle = c.paper; cx.fillRect(tx - 3, Lo.axisY - 16, twd + 6, 15); text(tl, tx, Lo.axisY - 4, { size: 12, weight: 600, color: c.accent }); }
       // stations, bursts first
-      var visible = S.stations.filter(function (s) { return vis(s.t); });
+      var visible = S.stations.filter(function (s) { return vis(s.t) && s.lane.shown !== false; });
       // V2.4: trips away that sit within 16 px of each other become one marker with their count; zooming in splits them
       var tripsV = visible.filter(function (s) { return s.trip; }).sort(function (a, b) { return a.t - b.t; }), groups = [];
       tripsV.forEach(function (s) { var x = X(s.t), gl = groups[groups.length - 1]; if (gl && x - gl.x1 < 16) { gl.m.push(s); gl.x1 = x; } else groups.push({ m: [s], x0: x, x1: x }); });
@@ -377,10 +435,36 @@
       }
       cx.restore();
       // lane names in the gutter at the left; the plot never draws under them. An empty lane's name is fainter.
-      Lo.lanes.forEach(function (ln) { var words = ln.label === "Study and work" ? (g0 < 100 ? "Study" : "Study, work") : ln.label; text(words, 6, ln.yOf(0) + 4, { size: 12, weight: 500, color: ln.first == null ? c.faint : c.muted }); cx.strokeStyle = laneCol(ln); cx.globalAlpha = ln.first == null ? 0.4 : 1; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(g0 - 12, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1;
+      Lo.lanes.forEach(function (ln) {
+        if (ln.sub) { cx.globalAlpha = Math.min(1, ln.f * 1.4); text(g0 < 120 ? ln.short : ln.label, 16, ln.yOf(0) + 4, { size: 12, weight: 500, color: c.muted }); cx.strokeStyle = laneCol(ln); cx.lineWidth = 1; cx.beginPath(); cx.moveTo(g0 - 10, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1; return; }
+        var openable = S.lanes.some(function (l) { return l.sub && l.row === ln.key && l.hasData; });
+        var words = (openable ? (S.open[ln.key] ? "▾ " : "▸ ") : "") + (ln.label === "Study and work" ? (g0 < 100 ? "Study" : "Study, work") : ln.label); text(words, 6, ln.yOf(0) + 4, { size: 12, weight: 600, color: ln.first == null ? c.faint : c.ink }); cx.strokeStyle = laneCol(ln); cx.globalAlpha = ln.first == null ? 0.4 : 1; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(g0 - 12, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1;
         if (ln.key === "spirit" && ln.A) { text("↑", g0 - 26, ln.y - ln.A * 0.6 + 4, { size: 12, color: c.faint }); text("↓", g0 - 26, ln.y + ln.A * 0.6 + 4, { size: 12, color: c.faint }); } });
       cx.strokeStyle = c.line; cx.beginPath(); cx.moveTo(g0 + 0.5, Lo.top - 6); cx.lineTo(g0 + 0.5, Lo.axisY); cx.stroke();
+      rowButtons();
       cv.setAttribute("aria-label", "Life map from " + iso(t0).slice(0, 4) + " to " + iso(t1).slice(0, 4) + ". " + S.stations.length + " stations. Arrow keys move, plus and minus zoom. The list after the map holds every station and chapter.");
+    }
+    /* V2.5: a quiet band in the row's colour at low strength (sleep and stress, mood, net worth): a value 0–1 over time */
+    function drawBand(ln, base, g0) {
+      var bd = (S.bands || []).filter(function (b) { return b.lane === ln.key; })[0]; if (!bd) return;
+      var c = S.col, hh = Math.max(6, Math.min(16, (ln.slot || 20) * 0.38)), col = laneCol(ln), pts = bd.pts.filter(function (q) { var x = X(q[0]); return x > g0 - 40 && x < S.W + 40; });
+      if (pts.length < 2) return;
+      cx.save(); cx.beginPath(); cx.rect(g0, 0, S.W - g0, S.H); cx.clip();
+      cx.beginPath(); cx.moveTo(X(pts[0][0]), base + hh / 2); pts.forEach(function (q) { cx.lineTo(X(q[0]), base + hh / 2 - q[1] * hh); }); cx.lineTo(X(pts[pts.length - 1][0]), base + hh / 2); cx.closePath();
+      cx.fillStyle = col; cx.globalAlpha = c.dark ? 0.2 : 0.14; cx.fill();
+      cx.beginPath(); pts.forEach(function (q, i) { var x = X(q[0]), y = base + hh / 2 - q[1] * hh; if (i) cx.lineTo(x, y); else cx.moveTo(x, y); }); cx.strokeStyle = col; cx.globalAlpha = 0.55; cx.lineWidth = 1.2; cx.stroke();
+      cx.restore(); cx.globalAlpha = 1;
+      S.hits.push({ type: "bandline", ln: ln, label: bd.label, x0: Math.max(g0, X(pts[0][0])), x1: Math.min(S.W, X(pts[pts.length - 1][0])), y: base });
+    }
+    var MODE_COL = { walk: "#2F8F6B", bike: "#2E7FB8", bus: "#B0661A", tram: "#B0661A", subway: "#3E5BA9", train: "#6A47A8", car: "#8A5A3C", flight: "#4D6B80", ferry: "#2E7FB8", move: "#7A7468" };
+    /* Daily trips: zoomed in to weeks and days, each trip as a short segment coloured by mode (zoomed out, the ticks) */
+    function drawDaily(ln, base, g0, ppd) {
+      if (ppd < 16) return; var t0 = dateAt(S.u0), t1 = dateAt(S.u1);
+      S.daily.forEach(function (t) {
+        if (t.e < t0 || t.s > t1) return; var a = X(t.s), b = Math.max(a + 2, X(t.e));
+        cx.strokeStyle = MODE_COL[t.mode] || MODE_COL.move; cx.lineWidth = 3; cx.lineCap = "round"; cx.beginPath(); cx.moveTo(a, base); cx.lineTo(b, base); cx.stroke();
+        S.hits.push({ type: "daily", t: t, x0: a, x1: b, y: base, lane: ln });
+      });
     }
     /* the Spirit lane: the line rises above its baseline for high moments and dips below it, quieter, for hard ones */
     function drawWave(ln, g0) {
@@ -449,17 +533,46 @@
       if (h.type === "bundle") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.month + "-01", "month")) + "</span>";
       if (h.type === "tick") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.date, "day")) + "</span><em>Click to open the day</em>";
       if (h.type === "day") return "<b>" + esc(say(h.date, "day")) + "</b><em>Click to open the Day page</em>";
+      if (h.type === "daily") return "<b>" + esc(h.t.label) + "</b><span>" + esc(say(h.t.date, "day")) + " · " + Math.max(1, Math.round((h.t.e - h.t.s) / 60000)) + " min</span>" + MAPBOX + "<em>Click to open the day</em>";
+      if (h.type === "bandline") return "<b>" + esc(h.ln.label) + "</b><span>" + esc(h.label) + ", a quiet weekly band</span>";
       return null;
     }
-    var TICK_WORD = { places: "day summaries", study: "work and study tasks", people: "contacts, meetings and tasks", health: "workouts and health tasks", money: "transactions and money tasks", spirit: "notes and check-ins", projects: "tasks done" };
+    var MAPBOX = '<div class="mt-map" aria-hidden="true"></div><button type="button" class="mt-open" data-openmap>Open on map</button>';
+    /* which hits get a small map: a place segment (where I lived), a trip, a day's or month's everyday movement */
+    function previewOf(h) {
+      if (!h || !o.preview) return null;
+      if ((h.type === "chapter" || h.type === "band") && (h.it || h.ch).kind === "place") { var c = h.it || h.ch; return { kind: "residence", place: c.place, title: c.title, from: iso(c.s), to: c.end ? iso(c.e) : null }; }
+      if (h.type === "station" && h.s.trip) return { kind: "trip", title: h.s.title, from: h.s.date, id: h.s.id };
+      if (h.type === "daily") return { kind: "daily", from: h.t.date, to: h.t.date };
+      if ((h.type === "tick" || h.type === "bundle") && h.tk.lane === "places.daily") return h.type === "tick" ? { kind: "daily", from: h.tk.date, to: h.tk.date } : { kind: "daily", from: h.tk.month + "-01", to: h.tk.month + "-31" };
+      return null;
+    }
+    var TICK_WORD = { "places.daily": "places with a stay", "health.training": "workouts and activities", "people.friends": "contacts with close friends", "people.family": "contacts with family", "money.loans": "big payments", places: "day summaries", study: "work and study tasks", people: "contacts, meetings and tasks", health: "workouts and health tasks", money: "transactions and money tasks", spirit: "notes and check-ins", projects: "tasks done" };
+    var mini = null, tipHit = null, tipTimer = 0;
     function showTip(h, px, py) {
-      var html = tipFor(h); if (!html) { tip.hidden = true; return; }
-      tip.innerHTML = html; tip.hidden = false;
+      var html = tipFor(h), pv = previewOf(h); if (!html) { hideTip(); return; }
+      if (pv && html.indexOf("mt-map") < 0) html = html.replace(/(<em>[^<]*<\/em>)?$/, MAPBOX + "$1");
+      if (tipHit && h && tipHit.type === h.type && (tipHit.s || tipHit.it || tipHit.ch || tipHit.t || tipHit.tk) === (h.s || h.it || h.ch || h.t || h.tk) && !tip.hidden) return;
+      tipHit = h; clearTimeout(tipTimer);
+      if (mini) { try { mini.remove(); } catch (e) { /* gone */ } mini = null; }
+      tip.innerHTML = html; tip.hidden = false; tip.classList.toggle("act", !!pv); tip._pv = pv;
+      if (pv) { var box = tip.querySelector(".mt-map"); Promise.resolve(o.preview(pv)).then(function (r) { if (tip._pv !== pv || !box || !box.isConnected || !window.L || !r || !r.points || !r.points.length) { if (box && (!r || !r.points || !r.points.length)) box.outerHTML = '<p class="mt-nomap">No location data for this time.</p>'; return; }
+        var Lf = window.L, base = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/" + (S.col.dark ? "World_Dark_Gray" : "World_Light_Gray");
+        mini = Lf.map(box, { zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false }); if (mini.attributionControl) mini.attributionControl.setPrefix(false);
+        Lf.tileLayer(base + "_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, attribution: "© Esri, © OpenStreetMap contributors" }).addTo(mini);
+        r.points.forEach(function (q) { Lf.circleMarker(q, { radius: r.points.length > 30 ? 2.5 : 5, color: "#fff", weight: 1, fillColor: laneCol(S.L.places), fillOpacity: 0.9 }).addTo(mini); });
+        if (r.points.length === 1) mini.setView(r.points[0], r.zoom || 11); else mini.fitBounds(Lf.latLngBounds(r.points).pad(0.25), { maxZoom: 14 });
+      }); }
       var tw2 = tip.offsetWidth, th = tip.offsetHeight, x = Math.max(4, Math.min(S.W - tw2 - 4, px - tw2 / 2)), y = py - th - 14; if (y < 2) y = py + 16;
       tip.style.left = x + "px"; tip.style.top = y + "px";
     }
+    function hideTip() { tip.hidden = true; tipHit = null; if (mini) { try { mini.remove(); } catch (e) { /* gone */ } mini = null; } }
+    tip.addEventListener("pointerenter", function () { clearTimeout(tipTimer); });
+    tip.addEventListener("pointerleave", function () { tipTimer = setTimeout(hideTip, 250); });
+    tip.addEventListener("click", function (e) { var b = e.target.closest("[data-openmap]"); if (b && tip._pv && o.onOpenMap) { o.onOpenMap(tip._pv); hideTip(); } });
     function act(h) {
       if (!h) return;
+      if (h.type === "daily") { if (o.onDay) o.onDay(h.t.date); return; }
       if (h.type === "station") { S.sel = h.s.id; var t = h.s.t; setView(u(t - 15 * DAY), u(t + 15 * DAY), true); if (o.onStation) o.onStation(h.s); return; }
       if (h.type === "chapter" || h.type === "band") { var c = h.it || h.ch; if (o.onChapter) o.onChapter(c.id); return; }
       if (h.type === "day") { if (o.onDay) o.onDay(h.date); return; }
@@ -488,10 +601,15 @@
       if (S.pinch) { if (Object.keys(S.pointers).length < 2) { S.pinch = null; emit(); } S.drag = null; return; }
       S.drag = null; cv.style.cursor = "grab";
       if (wasDrag) { emit(); return; }
-      if (e.type === "pointerup") act(hitAt(p[0], p[1]));
+      if (e.type === "pointerup") {
+        var hh2 = hitAt(p[0], p[1]);
+        // a tap on a place, trip or daily trip first shows its preview (with Open on map); a second tap acts
+        if (e.pointerType === "touch" && previewOf(hh2) && (!tipHit || tip.hidden || tipHit.type !== hh2.type || (tipHit.s || tipHit.it || tipHit.ch || tipHit.t || tipHit.tk) !== (hh2.s || hh2.it || hh2.ch || hh2.t || hh2.tk))) { showTip(hh2, p[0], p[1]); return; }
+        act(hh2);
+      }
     };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-    cv.addEventListener("pointerleave", function () { if (!S.drag) { tip.hidden = true; if (S.hover) { S.hover = null; req(); } } });
+    cv.addEventListener("pointerleave", function () { if (!S.drag) { if (tip.classList.contains("act")) tipTimer = setTimeout(hideTip, 350); else hideTip(); if (S.hover) { S.hover = null; req(); } } });
     cv.addEventListener("wheel", function (e) {
       e.preventDefault(); var p = pt(e);
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey) { pan(e.deltaX / S.W); return; }
@@ -510,7 +628,7 @@
       if (b.dataset.st != null) { var s = S.stations[+b.dataset.st]; S.focus = s; var x = X(s.t); if (x < 20 || x > S.W - 20) { var span = S.u1 - S.u0, uu = u(s.t); setView(uu - span / 2, uu + span / 2); } draw(); var x2 = X(s.t), yy = sy(s); showTip({ type: "station", s: s }, x2, yy); }
       else if (b.dataset.ch) { var c = S.chapters.filter(function (x3) { return x3.id === b.dataset.ch; })[0]; if (c) { S.focus = null; var a = X(c.s), bb = X(c.e); if (bb < 0 || a > S.W) range(iso(c.s), iso(c.e)); draw(); showTip({ type: "chapter", it: c }, Math.max(20, Math.min(S.W - 20, (Math.max(0, X(c.s)) + Math.min(S.W, X(c.e))) / 2)), S.layout.L[M.chapterLane(c)].y); } }
     });
-    list.addEventListener("focusout", function () { S.focus = null; tip.hidden = true; req(); });
+    list.addEventListener("focusout", function () { S.focus = null; hideTip(); req(); });
     list.addEventListener("click", function (e) {
       var b = e.target.closest("button"); if (!b) return;
       if (b.dataset.st != null) act({ type: "station", s: S.stations[+b.dataset.st] });
@@ -532,11 +650,12 @@
       zoomBy: function (f) { zoomAt(f); }, pan: pan, whole: function () { whole(true); }, range: function (a, b) { range(a, b, true); },
       focusDate: function (date, days) { var t = ms(date); days = days || 30; setView(u(t - days / 2 * DAY), u(t + days / 2 * DAY), true); },
       select: function (id) { S.sel = id; req(); },
+      toggleRow: function (k) { toggleRow(k); }, openRows: function (keys) { (S.lanes || []).forEach(function (l) { if (!l.sub) S.open[l.key] = keys.indexOf(l.key) >= 0; }); (S.lanes || []).forEach(function (l) { if (l.sub) { l.tf = S.open[l.row] && l.hasData ? 1 : 0; l.f = l.tf; } }); try { localStorage.setItem("pp.life.open", JSON.stringify(S.open)); } catch (e) { /* this browser only */ } S.layout = null; req(); },
       theme: function () { colours(); req(); },
       view: function () { return { from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), scale: S.scale }; },
       state: function () {
         var ppd2 = S.d ? pxPerDay((dateAt(S.u0) + dateAt(S.u1)) / 2) : 0;
-        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A }; }) : [], wave: (S.wave || []).length, names: (S.hits || []).length };
+        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, row: l.row, sub: l.sub, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A, hasData: l.hasData }; }) : [], open: Object.keys(S.open).filter(function (k) { return S.open[k]; }), openable: (S.lanes || []).filter(function (l) { return !l.sub && S.lanes.some(function (q) { return q.sub && q.row === l.key && q.hasData; }); }).map(function (l) { return l.key; }), wave: (S.wave || []).length, names: (S.hits || []).length };
       },
       _x: function (date) { return X(date); }, _hit: function (x, y) { return hitAt(x, y); },
       destroy: function () { window.removeEventListener("resize", onWin); if (ro) ro.disconnect(); cancelAnimationFrame(S.raf); cancelAnimationFrame(S.anim); el.innerHTML = ""; }
