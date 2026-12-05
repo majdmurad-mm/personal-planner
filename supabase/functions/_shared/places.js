@@ -228,7 +228,7 @@
     });
     return Object.keys(out).map(function (k) { out[k].total = Math.round(out[k].total * 10) / 10; return out[k]; }).sort(function (a, b) { return b.total - a.total; });
   };
-  /* V2.4: the Home tile's place line for the week: "away: Bremen, 2 nights" (or "away now: …") when this week had a
+  /* V2.4: the Home tile's place line for the week: "away: <city>, 2 nights" (or "away now: …") when this week had a
      trip, else "this week: mostly Berlin". null without data. */
   P.weekLine = function (loc, today, o) {
     o = o || {}; if (!loc) return null;

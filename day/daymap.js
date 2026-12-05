@@ -89,7 +89,7 @@
     // the [ Fit day ] control
     var FitC = L.Control.extend({ options: { position: "topleft" }, onAdd: function () { var b = L.DomUtil.create("button", "dm-fit"); b.type = "button"; b.textContent = "Fit day"; b.setAttribute("aria-label", "Fit the map to the day"); L.DomEvent.disableClickPropagation(b); b.addEventListener("click", fit); return b; } });
     map.addControl(new FitC());
-    setTimeout(function () { map.invalidateSize(); fit(); }, 0);
+    var gone = false; setTimeout(function () { if (gone || !mapEl.isConnected) return; map.invalidateSize(); fit(); }, 0);
     fit();
     return {
       map: map, el: mapEl, fit: fit,
@@ -109,7 +109,7 @@
         if (!at) { if (dotM) { map.removeLayer(dotM); dotM = null; } return; }
         if (!dotM) dotM = L.circleMarker(at, { radius: 6, color: "#FFFFFF", weight: 2, fillColor: "#D9480F", fillOpacity: 1, interactive: false }).addTo(map); else dotM.setLatLng(at);
       },
-      destroy: function () { try { map.remove(); } catch (e) { /* gone */ } }
+      destroy: function () { gone = true; try { map.remove(); } catch (e) { /* gone */ } }
     };
   };
 })();

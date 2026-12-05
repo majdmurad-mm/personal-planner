@@ -80,7 +80,7 @@
       (loc.places || []).forEach(function (p) { if (/^(home|zuhause|work|office|büro)$/i.test(p.name)) L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "pv-pin", html: /^(home|zuhause)$/i.test(p.name) ? "⌂" : "▣", iconSize: [22, 22], iconAnchor: [11, 11] }), title: p.name }).bindTooltip(esc(p.name)).addTo(map); });
       var fit = function () { if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.1), { maxZoom: 15, animate: false }); else map.setView([52.52, 13.405], 11); };
       var FitC = L.Control.extend({ options: { position: "topleft" }, onAdd: function () { var b = L.DomUtil.create("button", "pv-fit"); b.type = "button"; b.textContent = "Fit"; b.setAttribute("aria-label", "Fit the map to these places"); L.DomEvent.disableClickPropagation(b); b.addEventListener("click", fit); return b; } });
-      map.addControl(new FitC()); setTimeout(function () { map.invalidateSize(); fit(); }, 0); fit();
+      map.addControl(new FitC()); setTimeout(function () { if (S.map !== map || !mapEl.isConnected) return; map.invalidateSize(); fit(); }, 0); fit();
     }
     function openRow(i) { var r = S.rows[i]; if (!r) return; if (r.last && o.onDay) o.onDay(r.last); else if (S.map && r.lat != null) S.map.setView([r.lat, r.lng], 16); }
     el.addEventListener("click", function (e) {

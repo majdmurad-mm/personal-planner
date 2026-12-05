@@ -201,3 +201,14 @@ Planner V2.3. Dry run with the rollback in a rolled-back transaction first.
 | 20261218017000_v23_backup | 2026-12-05 | Supabase SQL editor (backup_20261218: gps_pings, points_of_interest, milestones, health_daily) |
 | 20261218017100_location | 2026-12-05 | same session (location_visits, location_trips, location_settings, location_names; health_daily.stress_series; gps_pings index) |
 | (data, owner-approved in the brief) | 2026-12-05 | Google Timeline import through the signed-in app (counts in DECISIONS.md, no values here); Home and Work saved places; trips away as proposed milestones |
+
+Planner V2.4. Dry run with the rollback in a rolled-back transaction first (018100).
+
+| Migration | Applied | How |
+|---|---|---|
+| 20261219018000_v24_backup | 2026-12-05 | Supabase SQL editor (backup_20261219: person_moments, day_summaries, points_of_interest, health_daily, people) |
+| 20261219018100_v24_day | 2026-12-05 | same session (moment kind, archived bullets and cards, places I like, get_day_bundle) |
+| 20261219018200_v24_moment_cleanup | 2026-12-05 | same session (2 moments to change history, 6 archived, 1 kept; ids only) |
+| 20261219018300_v24_time_and_place | 2026-12-05 | same session (pillar name) |
+| 20261219018400_v24_bundle_contacts | 2026-12-05 | same session (get_day_bundle_contacts) |
+| (data, owner-approved in the brief) | 2026-12-05 | the kept moment's line (from the app); 4 Dec steps refreshed from Garmin Connect's page (values not recorded here) |

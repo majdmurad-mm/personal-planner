@@ -240,7 +240,7 @@
       // the map: kept across redraws of the same day (a toggle never reloads the tiles)
       var slot = dp.querySelector(".dm-slot"), mkey = S.date + "|" + S.theme;
       if (slot && S.pday && window.PPDayMap) {
-        if (S.map && S.map.key === mkey) { slot.appendChild(S.map.wrap); setTimeout(function () { if (S.map) S.map.h.map.invalidateSize(); }, 0); }
+        if (S.map && S.map.key === mkey) { slot.appendChild(S.map.wrap); setTimeout(function () { if (S.map && S.map.wrap.isConnected) { try { S.map.h.map.invalidateSize(); } catch (x) { /* replaced */ } } }, 0); }
         else {
           if (S.map) S.map.h.destroy();
           var wrap = document.createElement("div"); wrap.className = "dm-wrap"; slot.appendChild(wrap);

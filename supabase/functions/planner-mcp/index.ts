@@ -3640,7 +3640,7 @@ async function hereNow(): Promise<{ lat?: number; lng?: number; error?: string }
 }
 tool("create_place", {
   description:
-    "Save a place — a named pin on the user's Location map, or a place the owner likes or wants to try (liked, status, category, note, rating). Give it an `address` (a name like 'Rollberg Kino' works: Berlin is tried first) and it's geocoded for you, or here: true for where the owner is now; pass `lat`/`lng` only if you already know the exact coordinates. Never guess coordinates. 'Call this place X' = here: true with name X.",
+    "Save a place — a named pin on the user's Location map, or a place the owner likes or wants to try (liked, status, category, note, rating). Give it an `address` (a name such as a cinema or café works: Berlin is tried first) and it's geocoded for you, or here: true for where the owner is now; pass `lat`/`lng` only if you already know the exact coordinates. Never guess coordinates. 'Call this place X' = here: true with name X.",
   inputSchema: z.object({ ...PLACE_LIKE,
     name: z.string().describe("what the user calls it, e.g. 'the good bakery'"),
     address: z.string().optional().describe("address or place name to geocode, e.g. 'Torstraße 100, Berlin'"),
@@ -7428,7 +7428,7 @@ merged("memory_read", "Read Claude's memory. actions: get (one entry by key or i
   { when: { action: "get" }, tool: "memory_get" }, { when: { action: "search" }, tool: "memory_search" },
   { when: { action: "overview" }, tool: "memory_overview" }, { when: { action: "topics" }, tool: "memory_topics" },
 ]);
-merged("place", "Places on the Location page, and places the owner likes or wants to try. actions: create (name with address, a name like 'Rollberg Kino' (Berlin first), or here: true for where the owner is now; liked, status liked|want_to_go, category, note, rating), edit (also rename a place the owner has been: 'call this place X').", ["action"], [
+merged("place", "Places on the Location page, and places the owner likes or wants to try. actions: create (name with address, a place's name (Berlin first), or here: true for where the owner is now; liked, status liked|want_to_go, category, note, rating), edit (also rename a place the owner has been: 'call this place X').", ["action"], [
   { when: { action: "create" }, tool: "create_place" }, { when: { action: "edit" }, tool: "edit_place" },
 ]);
 merged("scenario", "Scenarios for a decision. actions: create (under an action, optionally under another scenario), edit.", ["action"], [

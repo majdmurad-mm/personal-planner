@@ -2681,3 +2681,205 @@ The Day timeline, the Life map, the Year matrix and the connector all use this o
   minutes, km).
 - **`get_day`:** gains a short `places` line built from cached names.
 - **No new write tools.** `upsert_health` gains the stress series option.
+
+
+# Decisions: Planner V2.4: Places lane, map card, stress, layout, editing day entries, Time and Place (5 Dec 2026)
+
+The brief was written as "V2.3", but V2.3 (the Day timeline and location) went live earlier the same day. This round is
+therefore V2.4: branch `v2.4`, tags `live-before-v2.4` and `v2.4-live`. The rule from the last round still holds: no
+coordinates, place names of private spots, people's names or notes appear in this file, the code or the commits.
+
+## Setup
+
+- **Backups:**
+  - a full export through the signed-in app: `backups/production-backup-2026-12-05-v24.json` (98 tables, 61,514 rows,
+    location included);
+  - migration `20261219018000_v24_backup` copies `person_moments`, `day_summaries`, `points_of_interest`, `health_daily`
+    and `people` into the private schema `backup_20261219`.
+- **Migrations** (each with a rollback in `supabase/migrations/rollback/`, applied in the SQL editor, the main one after a
+  dry run in a rolled-back transaction):
+  - **`018100_v24_day`:**
+    - `person_moments.kind` (moment or change);
+    - `day_summaries.archived_bullets` / `archived_cards`;
+    - `points_of_interest.liked` / `status` / `category` / `rating` / `source`;
+    - `get_day_bundle(from, to)`, which is security invoker, so RLS applies.
+  - **`018200_v24_moment_cleanup`:** by id only (see section 8).
+  - **`018300_v24_time_and_place`:** the pillar's name in the `pillars` table.
+  - **`018400_v24_bundle_contacts`:** `get_day_bundle_contacts(from, to)`.
+
+## 1. The Places lane
+
+- **Stays** are bars over their hours, in a calm tint, with Home and Work in their own colours (teal and amber, a lighter
+  tint of each in dark).
+- **Trips** are thin lines between them, coloured and dashed by mode (walk dotted; bus, tram and flight dashed; bike
+  thin-dashed; subway, train and car solid), with a small line icon where there is room. There are no emoji any more.
+- **A legend** under the timeline shows the place colours and the modes of that day.
+- **Labels:** a name sits inside its bar only when it fits whole. Otherwise nothing is drawn, and the full name with
+  times and length is on hover, focus or tap. Zooming in gives short stays room for their labels.
+  - **Alternative:** ellipsis. Rejected: the brief says nothing cut off.
+- **A stay that began on an earlier day** shows the part within this day's window (for example from the previous
+  evening), not its full length.
+- **Clicking a stay or trip** marks it in the timeline, the map and the list. Before this round, a click on a stay opened
+  Places and map.
+
+## 2. The map card
+
+- **Placement:** under the timeline, full width, 320 px tall on desktop and 380 px on phones, with the list beside the
+  map (below it on narrower screens). It is hidden on a day without location data.
+- **Tiles: the keyless Esri canvas** (World Light Gray in light mode, World Dark Gray in dark), not CARTO. Places and map
+  already uses Esri, and the code there notes that CARTO's tiles now need an API key. The brief says to use the existing
+  provider in that case.
+  - **Credit:** "Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors".
+  - **Warm tint:** a light sepia filter on the light tiles only.
+- **What it draws:**
+  - the path, from the points between each trip's start and end, coloured by mode (a straight dashed line when a trip
+    has no points);
+  - stays as circles sized by the square root of their minutes, numbered in time order;
+  - Home and Work as their own pins;
+  - fitted to the day with 12 % margin (a day away frames that city).
+- **Controls:** zoom, and [ Fit day ].
+- **Linking:**
+  - hovering or clicking in any one of timeline, list and map marks the same stay or trip in all three;
+  - moving over the timeline shows a dot on the map at that time: the nearest point within 20 minutes, else the stay
+    covering it.
+- **Phones:** one finger scrolls the page, two fingers pan and zoom, and a short hint says so.
+- **Privacy:** coordinates come from the database at run time only, and are never logged or put in a URL.
+- **The map is kept across redraws of the same day,** so opening a card doesn't reload the tiles.
+
+## 3. Stress through the day
+
+- **Where Garmin data comes from:** there is no sync job in the repo and no local scheduled task. Claude reads Garmin
+  Connect and sends days with `upsert_health` (kind day); the routine that does this lives with Claude, not in the
+  planner.
+- **The connector side:** `upsert_health` now also takes `body_battery_series` (stored as `body_battery_curve`) next to
+  `stress_series`. Its description asks for both series and for re-sending yesterday after midnight.
+- **Not backfilled:** reading Garmin's data service from the browser through the signed-in session was refused by the
+  permission check, and I didn't try to get around that. So no backfill was done, and every day still shows "average
+  only" until the Garmin read sends the series.
+- **Drawing:** the line is coloured in Garmin's bands (rest blue, low light orange, medium orange, high dark orange) over
+  faint band backgrounds, with the average in the label. Body battery has its own lane when there is data.
+
+## 4. Partial days
+
+- **How a day's row is written:** the same Garmin read, idempotent per date. A day's numbers can be sent again at any
+  time; nothing freezes a day.
+- **Partial:** a past day whose `synced_at` is before the end of that day (Berlin). A day with no sync time on record is
+  not marked, because it can't be known.
+  - **The Day page** shows a "partial" tag next to steps and stress, with the last sync time on hover.
+  - **Health › Today** adds "partial (synced HH:MM)" to steps and burned calories.
+- **The connector:** `upsert_health`'s reply lists recent `partial_days`, and `get_sync_status` reports the last sync per
+  source (Garmin with its partial days, Hevy, OwnTracks, bank imports, OneDrive).
+- **4 Dec:** its steps were refreshed from Garmin Connect's own steps page (read like a person reads it) and its sync
+  time set to now. Only steps were refreshed; its other numbers still come from the early sync. Values are not
+  recorded here.
+
+## 5. Packed cards
+
+- **How:** each card spans as many 4 px grid rows as it is tall, so the grid puts it straight under the card above it in
+  its column. The page order stays the pillar order, which keeps reading and keyboard order right.
+  - **Alternative 1:** two column containers. Rejected: the page order becomes column by column.
+  - **Alternative 2:** CSS columns. Rejected: the order runs down one column first.
+- **Narrow screens:** one column under 700 px. "Nothing logged for …" stays at the bottom.
+
+## 6. Speed
+
+- **Measured, on localhost with the real data:**
+  - the 25 separate reads take about 1.4 s in parallel; the activity log read is the slowest (0.8 s alone), and it was
+    silently capped at 1,000 rows;
+  - changing days inside the app took 0.3–0.4 s;
+  - a cold open on the live site was usable at 2.9 s, but the day was read **three times** (121 requests), because each
+    sidebar redraw forced a reload;
+  - start-up also read 60 days of points in 13 pages.
+- **Fixed:**
+  - **one call:** `get_day_bundle`, plus a small `get_day_bundle_contacts` in parallel. The activity log is now limited
+    to the days around the date and contact changes into it, so nothing is cut off at 1,000;
+  - **no repeat loads:** a refresh within 30 s of the last load is skipped;
+  - **a skeleton:** the header, a stats skeleton and a timeline skeleton show at once;
+  - **prefetch:** the days before and after are fetched in the background, so ‹ › is instant from cache (2 minutes);
+  - **lighter start-up:** Places and map keeps 14 days of points in memory, not 60;
+  - **the Time page** reads its location part at most every 5 minutes, not on every 30-second refresh.
+- **Result:** on localhost, a cold open is usable in about 1.9 s, and a day change takes 0.3–0.4 s, or is instant from
+  the prefetch. The live result is in the report.
+
+## 7. People moments: real contact only
+
+- **Planner changes** (renamed, pinned to a band, a score override, merged, an alias) become `kind = 'change'`. They are
+  left out of the Day page and the moments list, and show as a collapsed "Change history" on the person's profile.
+  - **New ones** are recognised when they are saved: a matching line, unless it is marked as contact.
+- **Backfill:** two moments became change history. Ids: `a25ef583-…`, `c49358e5-…`.
+- **A contact that came only from moments archived as wrong** is no longer "in touch" that day.
+
+## 8. Editing day entries, and the cleanup
+
+- **Ids:**
+  - a bullet's id is its summary id plus a hash of its text (bullets are plain text in the database), so it survives
+    other bullets moving;
+  - cards keep their id, and an old card without one gets one from its title;
+  - moments use their row id.
+  - `get_day` returns all three.
+- **The connector:**
+  - **`edit_day_entry`:** archive, restore, edit or move one bullet, card or moment. Archived and moved bullets and cards
+    go to `archived_bullets` / `archived_cards` with a reason, so nothing is deleted.
+  - **`save_day_summary` mode replace:** archives the old bullets and cards, then saves the new ones.
+  - **Merge mode** skips a bullet when the same or nearly the same words are already there: word overlap of at least
+    70 %, or at least 90 % of the shorter line.
+  - **`log_person_moment`** takes `id` (edit) and `archive: true`. The same person, day and nearly the same line is
+    merged.
+  - The nightly 23:59 summary uses `save_day_summary`, so the same rules apply to it.
+- **The Day page:** a ⋯ menu on each bullet, card and moment, with [ Archive ] and [ Move to … ]. "Show archived entries"
+  lists the day's archived ones with [ Restore ]. Every action can be undone.
+- **The cleanup** (migration `018200`, ids only; the names are in the report, not here):
+  - **4 Dec, wrong day:** three moments archived (`306809b8-…`, `cfe42d2b-…`, `52400707-…`). That person's last contact
+    is already 5 Dec.
+  - **4 Dec, near-duplicates of one conversation:** three archived (`3acc479d-…`, `fb55056c-…`, `79826ee3-…`). One was
+    kept (`96cd85d1-…`), marked contact and positive, with its line set from the app to the brief's wording.
+  - **The brief expected five near-identical moments.** Four existed: one person record, plus two unmatched moments
+    naming the same person. That second "person" in the day's list was those unmatched moments, so there was nothing
+    to merge.
+  - **15 Nov – 5 Dec:** checked for repeated bullets and cards (overlap ≥ 50 %, reviewed by hand) and repeated moments.
+    Nothing else was found; 4 Dec's summary had already been tidied before this round.
+
+## 9. The Life map
+
+- **Trips** within 16 px of each other are drawn as one dashed marker with their count ("7"). Hovering says "7 trips"
+  with the dates, a click zooms in, and they split as you zoom.
+- **Labels:** a label never sits on another label's leader line, and its own line never passes through a box nearer the
+  lanes. A label without a free place shows on hover, as before.
+- Year › Places works with the imported data.
+
+## 10. Time and Place
+
+- **The name:** "Time and Place" in the sidebar, the page title, legends, the Home tile (`pillars` table and code) and
+  the connector descriptions.
+  - The key stays `time`. `place` and `places` read as `time`, and old `#time/…` links keep working.
+- **The Places view,** a fourth tab next to Past (Life, Year), Present and Future, at `#time/places`:
+  - a map with a heat layer weighted by hours, the most visited places, places I like (★) and want to go to (☆), and
+    Home and Work;
+  - layer switches, a date range (this week, month, year, all) and a category filter;
+  - the places list, by visits or rating, with ☆ to like a place I've been;
+  - time per saved place per week or month;
+  - the trips away, each opening its first day.
+  - Clicking a place opens its last visit's Day page.
+- **Places I've been** are worked out from the visits rather than stored: stays clustered within 150 m, a spot stopped at
+  more than once, named from the middle of its visits.
+  - **Renaming one** ("call this place …") saves a saved place there (`place` create with `here: true` or the
+    address), which then names it everywhere.
+  - **Alternative:** a new table. Rejected: one more thing to keep in step.
+- **Places I like:** liked or want to go, with a category, note and rating, on `points_of_interest`.
+  - **By voice:** `place` create with `here: true` (the latest phone point within two hours) or a name; names are tried
+    with ", Berlin" first.
+  - **From the app:** ☆ on a stay in the map list, and in the Places view.
+  - A stay at a liked place shows ★.
+  - **`list` kind places** filters by liked, status, category, near (a geocoded area, within 2.5 km) and been.
+- **No Google Takeout "Saved" export** was in `data/private/location/`, so nothing was imported.
+- **The Home tile** adds one place line: "away: <city>, 2 nights" or "this week: mostly Berlin".
+
+## 11. OwnTracks status
+
+- **Settings › Location** shows:
+  - the phone's last point (time only);
+  - today's point count;
+  - the pause switch;
+  - a link to the tracking settings.
+- **Before any point has arrived,** it says so and gives the mode, URL and username to type. The password is never
+  printed.
