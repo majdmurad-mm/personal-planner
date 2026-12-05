@@ -110,3 +110,34 @@ To undo the database changes too, run in the Supabase SQL editor, newest first:
   from backup_20261217.people b where b.id = p.id and p.closeness is distinct from b.closeness;
   ```
   This puts back every person whose number changed since the backup. Check the row count first with a `select`.
+
+# Rolling back V2.2, the Day page by pillar (written 5 Dec 2026, not run)
+
+`live-before-v2.2` is the live state before this round (`62d7ea0`, the same as `v2.1-live`). `v2.2-live` (`4f66a2b`)
+is what went live.
+
+## 1. The website and the connector
+
+Option A, one commit that puts every file back:
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.2 -- .
+git commit -m "Roll back to live-before-v2.2"
+git push origin master
+```
+
+- Pages redeploys.
+- The connector goes back to 2.7.0 on its own, because the push touches `supabase/functions/**`.
+- The service worker build goes back to `2026-12-04-v2.1`. A changed build is enough for open pages to show the
+  "Updated, reload" toast.
+
+Option B is a hard reset of `master` to `live-before-v2.2` and a force push. That rewrites history; prefer Option A.
+
+## 2. The database
+
+Nothing to undo: this round changed no schema and no data. The saved cards were always in `day_summaries.cards`.
+They're simply shown now. The full export taken first is `backups/production-backup-2026-12-05.json` (local,
+gitignored).
