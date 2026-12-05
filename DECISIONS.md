@@ -2517,3 +2517,167 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
     still in place for when it does.
   - A way back to a page outside Time goes straight there, without a history step.
 - TIME_VER is now 20.
+
+
+# Decisions: Planner V2.3, the Day timeline, pillar cards and location (5 Dec 2026)
+
+The brief was written as "V2.2", but V2.2 (pillar cards, one day mood, `get_day` per pillar) was already live. This round
+is therefore V2.3: branch `v2.3`, tags `live-before-v2.3` and `v2.3-live`.
+- **Alternative:** re-use the V2.2 names. Rejected: the tags already exist and would collide.
+- The parts of the brief that V2.2 already delivered (pillar cards, the mood order, `get_day` with the full card text,
+  old pillar names mapped) are kept as they are and only re-checked.
+
+No location values, place names or coordinates appear in this file, the code, the tests or the commits. The tests use a
+made-up town grid.
+
+## Step 1: setup, backup, privacy
+
+- `data/private/` and the zip's name were added to `.gitignore` **before** unzipping. `git status` and `git check-ignore`
+  confirmed that nothing from them is tracked.
+- **Backups:**
+  - a full export through the signed-in app: `backups/production-backup-2026-12-05-v23.json` (94 tables, about 10,000
+    rows; two tables the app can't read were skipped, as before);
+  - migration `20261218017000_v23_backup` copies `gps_pings`, `points_of_interest`, `milestones` and `health_daily`
+    into the private schema `backup_20261218`.
+
+## Step 2: the location tables (migration 20261218017100_location, rollback in migrations/rollback)
+
+- **New tables:** `location_visits`, `location_trips`, `location_settings` (pause, retention, the phone's username, the
+  *hash* of its password) and `location_names` (the reverse-geocoding cache).
+  - Each has the same row-level security as `gps_pings`: only the owner (`auth.uid() = user_id`), for every operation.
+  - `anon` has no access.
+- **Also added:** `health_daily.stress_series` (`[[hour, stress], ...]`, the same shape as `body_battery_curve`) and an
+  index on `gps_pings (user_id, recorded_at)`.
+- **Visits and trips are unique on (user_id, start_time),** which makes the import repeatable.
+- **The rollback saves the four tables and the stress series into `backup_20261218` first, then drops them.** The points
+  in `gps_pings` stay unless the commented line in the rollback is run.
+- Applied in the Supabase SQL editor after a dry run inside a transaction that was rolled back.
+
+## Step 3: the Google Timeline import
+
+- **Run in the signed-in app** (RLS applies), from the unzipped CSVs served only to localhost. Script:
+  `_Memory/tests/location_import.js`.
+- **Points:** 47,830 rows into `gps_pings` (source `import`). A point counts as already there when it has the same
+  `recorded_at` and lies within 1 m; the second run inserted 0.
+- **Visits:** the file lists 85 visits twice, with the same start and a different place guess. The import keeps the
+  more probable guess, which gives 1,593 stays.
+  - **Alternative:** keep both. Rejected: two stays at the same moment would draw on top of each other.
+- **Trips:** 2,036 rows.
+- **Home and Work** were created on Places and map from the two labelled frequent places, since no saved place was
+  within 150 m. The 8 unlabelled frequent places weren't added as places.
+- **Range:** 8 Mar 2025 to 5 Dec 2026.
+- After the check, the zip and the CSVs move to a local folder outside the repo (named in the report).
+
+## Step 4: one place model, PPPlaces (`supabase/functions/_shared/places.js`)
+
+The Day timeline, the Life map, the Year matrix and the connector all use this one pure module.
+- **Where a day's stays come from:**
+  - a day with imported visits uses them, together with the trips;
+  - any other day groups its points into stays (10+ minutes within 100 m), and the gaps between stays are trips.
+- **Names, in order:**
+  1. a saved place within 150 m;
+  2. the cached reverse-geocoded street or neighbourhood, with the city added when it isn't Berlin;
+  3. "Unknown place".
+- **The reverse lookups** use OpenStreetMap Nominatim, the geocoder the app's address box already uses.
+  - Only the spot rounded to about 10 m is sent, never anything about the owner. The connector sends a generic
+    User-Agent.
+  - Each spot of about 100 m is looked up once and cached in `location_names`.
+  - **The Day page** looks up at most four new spots per day, after the page is shown, then redraws. **The connector**
+    looks up at most six per `get_day_places`; `get_day` uses cached names only.
+  - **Alternative:** a paid geocoder. Rejected: it needs a key and an account.
+- **Days away:**
+  - a day is "travelling" (away) when it has a stay more than 50 km from Home;
+  - a **trip** is a run of away days with at least one day of 6+ hours that far. So the day you leave and the day you
+    come back join the trip, while a three-hour day trip is travelling but not a trip.
+  - "Around Berlin" means a stay 2+ km from Home; "home" means neither.
+  - **Alternative:** the strict rule (only 6-hour days count). Rejected: it cuts off the travel days, and the trip the
+    brief asks to check needs its leaving day included.
+- **Home moves:** the saved Home is the current one. For earlier months, the home of that time is the last stay Google
+  marked HOME or INFERRED_HOME, and distances take the nearer of the two.
+  - Without this, months spent at an earlier flat showed as "around Berlin" every day.
+- **A trip's name** is the city where most hours were spent. A trip abroad also names the country.
+  - The station is medium for 3+ days or another country, else small.
+
+## Step 5: the Day timeline (`day/timeline.js`, under the stats strip)
+
+- **Axis:** 00:00 to 24:00. It starts at the hour of the previous evening's bedtime when the night began before
+  midnight, with a line at midnight and a "now" line on today. The zoom is [−] [+] over the whole day, 12 h, 6 h and 3 h,
+  and the timeline scrolls sideways.
+- **Lanes,** top to bottom: Sleep, Stress, Body battery, Places, Training, Notes and words, Things, Money. A lane with no
+  data that day is left out.
+- **Sleep stages:** Garmin stores the minutes of each stage, not when each stage happened. The sleep block shows the
+  proportions as a shaded bar, and the hover says the times aren't stored.
+  - **Alternative:** invent an order of stages. Rejected: that would make up data.
+- **Stress:** with `stress_series` it is a line coloured rest, low, medium or high (Garmin's bands), plus the average.
+  Without it, it is a flat band marked "average only".
+  - `upsert_health` (kind day) takes `stressSeries` or `stress_series`; negative values (Garmin's markers) are dropped.
+  - No intraday stress is stored yet, so every real day shows "average only" until a sync sends the series.
+- **Body battery:** drawn only from `body_battery_curve`, which no day has yet, so the lane stays hidden for now.
+- **Places:** stays as blocks (dashed when unknown) and trips as thin connectors with a mode icon. The duration shows
+  when there is room and is always in the hover.
+  - Clicking a stay opens Places and map at that spot.
+- **Training:** a Hevy workout is a block from start to start + duration. A workout or activity without a start time
+  sits on the day line, marked "start time not recorded". Most stored workouts have no start time.
+- **Notes and words:** a note sits at its creation time.
+  - **Journal entries** (reflection notes) appear only as "journal entry", never with their title or text.
+  - Ideas, references and decisions show their title.
+  - A Claude summary is a diamond at the time it was saved, and clicking it scrolls to the overview.
+- **Things:** a task sits at its `done_at` time, in its pillar's colour, and opens in the task editor. Events are
+  blocks from start to end. A task done without a time sits on the day line.
+- **Money:** the bank gives a date and no time, so each transaction is a chip on the day line. Hide € applies.
+- **Interaction:** hover or keyboard focus shows the details; click or Enter opens the item.
+- **Phones:** the overview first, then the timeline (scrolling sideways, lanes stacked, labels sticky), then the cards.
+
+## Step 6: Places and map
+
+- **The page used to read every point at start-up,** which a single read caps at 1,000 rows, so it only ever showed the
+  oldest days. It now reads the last 60 days, page by page.
+  - The GPX export reads every point.
+- **The trail** draws the latest 400 points as dots. Each dot's hover gives its source (OwnTracks, live GPS, the import)
+  and its time; OwnTracks dots are larger and green.
+- **⚙ tracking** opens a panel with:
+  - **Pause location tracking:** the receiver accepts and ignores pings while it is on;
+  - **Keep raw points:** keep everything (the default), or 3, 6, 12, 24 or 60 months;
+  - the phone's username and **Make the password**: the password is made in the browser and shown once, and only its
+    SHA-256 hash is stored;
+  - the URL to type into OwnTracks, and the Samsung battery reminder.
+
+## Step 7: the OwnTracks receiver (`supabase/functions/owntracks`)
+
+- **Login:** HTTP Basic, checked against `location_settings`; the password is compared by hash in constant time.
+  - **Not a function secret, unlike the brief.** A secret can only be set in the dashboard (the deploy token can't
+    write secrets), and someone would have to type or paste the token. Making it in the app keeps it off chat, logs and
+    the repo, and lets you replace it any time.
+  - **Alternative:** the brief's function secret. Possible later, if wanted.
+- **Rejected requests:** anything without a valid login gets 401, and 8 failures from one address lock it out for 15
+  minutes. Other errors: 405, 413, 400 and 429.
+- **Rate limit:** more than 30 posts a minute is refused.
+- **What is saved:** location messages go to `gps_pings` with source `owntracks`. A point out of range, in the future or
+  older than a year is dropped; other message types are acknowledged.
+- **The reply** is `[]`, which is what OwnTracks expects.
+- **Logs** hold only counts and status words: no coordinates, usernames or passwords.
+- **Retention:** applied only when set, at most once a day. The stays of the live points about to go are first kept in
+  `location_visits` (source `owntracks-kept`). Imported days already have their visits.
+
+## Step 8: the Life map and the Year matrix
+
+- **Trips away** become **proposed** travel milestones on the Places lane, titled "City, d–d Mon yyyy".
+  - Each has `legacy_table` 'location' and `legacy_id` = a stable uuid made from the trip's first day.
+  - The same trip, an archived one, or one whose first day shifted by up to two days is never added again.
+  - Only finished trips with a known city are added.
+  - They can be confirmed, renamed or archived by voice through `milestone`, whose description now says so.
+  - **Alternative:** compute the stations on the fly without storing them. Rejected: then voice couldn't confirm,
+    rename or dismiss them.
+- **Density on Places:** one tick per distinct spot (about 100 m) with a stay that day; the map bundles them per month.
+- **Year matrix › Places:** each day is home all day (faint), around Berlin, or travelling (blue).
+  - A day without location data is hatched, which covers everything before March 2025.
+  - The hover says where you were, in words.
+
+## Step 9: connector 2.9.0
+
+- **`get_location_history`:** gains `kind` (points by default, visits, trips). Points are now read page by page, since
+  one read stops at 1,000 rows.
+- **`get_day_places(date)`:** the day's stays (from–to, place, how it was named, km from Home, source) and trips (mode,
+  minutes, km).
+- **`get_day`:** gains a short `places` line built from cached names.
+- **No new write tools.** `upsert_health` gains the stress series option.
