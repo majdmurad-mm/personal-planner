@@ -2427,3 +2427,57 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   - No new write tools. Version 2.8.0.
   - **Considered:** keeping the old flat keys next to the new ones. It would double the answer and give two places for
     the same fact.
+
+## Step 4: the Day page
+
+- **Top:**
+  - The header has the date and weekday, ‹ › to move a day (Shift + ← / → work too), [Today], and the date picker.
+    The Day | Trends switch is kept.
+  - [← Back] names where the day was opened from: "Back to the Year grid, 2026", "Back to the Week" or "Back to
+    Present". Week and Present now pass a way back, as the Year grid already did.
+- **Stats strip:**
+  - Sleep score, mood, stress, workout, tasks done, spent.
+  - Under the mood it says how the mood was worked out.
+  - Each tile keeps a thin line in its pillar's colour, as the tiles had no other colour coding to keep. Sleep, stress
+    and workout use Health, mood Spirit, tasks Admin, spent Money.
+- **"From our conversations":**
+  - every bullet of every summary that day, newest last, then the topic chips, then any card not filed under a pillar;
+  - a small note says it was saved by Claude and isn't in your notes;
+  - each saved summary keeps its [Archive] button (with undo, as before);
+  - a day with cards but no bullets (15 and 16 Nov) says so and points to the cards below.
+- **Pillar cards:**
+  - Same shape every time: the pillar's colour on top, its icon and name, the key number on the right, then "From our
+    conversations" (each saved card, title and text, newest last), then "Data", then the linked people as chips.
+  - On a computer the header opens the pillar page: Health, Money, Work, People, Spirit, or Admin (the Admin page).
+  - A person chip opens that person on People. A name that isn't matched to anyone is a plain chip, marked as not
+    matched.
+  - Admin got its own calendar-with-tick icon. Home had none for it, and fell back to the Spirit spark.
+- **Colour is never the only cue:**
+  - a personal card says "personal" and "Tone: good";
+  - an emotion says "your check-in" (solid outline) or "read from conversation" (dashed);
+  - a person's tone is written out (positive, neutral, strained, conflict) next to its dot.
+- **Hide €** is the same switch as Money, Home and the ledger. It covers the strip, the Money card and Trends'
+  spending, and a [Hide € / Show amounts] link sits in the Money card.
+- **The old blocks**, folded in so nothing is lost:
+  - Health and Sport → Health;
+  - Check-in → Spirit (mood, energy, your note, daily log);
+  - Tasks and Calendar → the pillar of each task or event;
+  - Money → Money;
+  - People → People;
+  - Conversations with Claude → the overview and the pillar cards.
+  - Notes became a count with a link, because the journal is never shown here.
+- **Empty pillars:** one line at the bottom, "Nothing logged for Work, Admin." A day with nothing at all keeps its old
+  "Nothing was recorded for this day."
+- **Phones** (under 640 px):
+  - the stats strip scrolls sideways;
+  - the overview comes first;
+  - the pillar cards are collapsed to their header and key number. A tap, Enter or Space opens one, and an
+    [Open Health ›] button inside goes to the pillar page.
+- **Readability:**
+  - body text 14 px or more, labels 12 px or more;
+  - muted text at 6.4:1 on cards and 5.3:1 on card insets in light mode, and 6.4:1 and 5.8:1 in dark mode;
+  - focus stays on a card's header after it opens or closes.
+- **Layout:** two columns of pillar cards in pillar order (Health and Money, Work and People, Spirit and Admin).
+  - **Considered:** a masonry layout (CSS columns) to close the gaps under short cards. It reads top-to-bottom per
+    column and would break the pillar order across rows.
+- **Versions:** DAY_VER 6, TIME_VER 19, SPIRIT_VER 3, and `mood.js` with its own MOOD_VER 1.

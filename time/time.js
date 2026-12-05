@@ -292,7 +292,7 @@
       if ($("#matrix")) { var y = S.year || +M.today.slice(0, 4); matrix = window.PPMatrix.mount($("#matrix"), { year: y, layer: S.layer, today: M.today, fit: function () { var lg = root.querySelector("#matrix + .tm-legend"); return (lg ? lg.offsetHeight : 0) + 34; },
           onDay: function (d) { call("onOpenDay", d, { tab: "past", zoom: "year", year: S.year || +M.today.slice(0, 4), layer: S.layer, label: "Back to the Year grid, " + (S.year || M.today.slice(0, 4)) }); },   /* the Day page shows [← Back] to this year and layer */
           onMonthWrap: function (dir) { S.year = y + dir; if (S.year > +M.today.slice(0, 4) || S.year < +M.birth.slice(0, 4)) { S.year = y; return; } render(); matrix.set({ month: dir > 0 ? 0 : 11 }); } }); matrix.set({ data: yearScores(y) }); }
-      if ($("#week")) { week = window.PPWeek.mount($("#week"), { onDay: function (d) { call("onOpenDay", d); }, onWeek: function (n) { S.weekOff = n === 0 ? 0 : S.weekOff + n / 7; week.set(weekData(S.M)); } }); week.set(weekData(M)); }
+      if ($("#week")) { week = window.PPWeek.mount($("#week"), { onDay: function (d) { call("onOpenDay", d, { tab: S.tab, zoom: S.zoom, label: "Back to the Week" }); }, onWeek: function (n) { S.weekOff = n === 0 ? 0 : S.weekOff + n / 7; week.set(weekData(S.M)); } }); week.set(weekData(M)); }
       if ($("#todaySlot") && o.mountToday) { var slot = $("#todaySlot"); Promise.resolve(o.mountToday(slot)).then(function (h) { todayHandle = h || null; }).catch(function () { slot.innerHTML = '<p class="none" style="padding:24px">Today could not be loaded. It is still in the Command Center.</p>'; }); }
     }
     function showPanel() { var pn = $("#panel"); if (!pn) return; pn.innerHTML = panel(S.M); var h = pn.querySelector(".tm-h2") || pn.querySelector("button"); if (h) h.focus({ preventScroll: true }); if (pn.getBoundingClientRect().top > window.innerHeight - 140) pn.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
@@ -312,7 +312,7 @@
       if (d.layer && matrix) { S.layer = d.layer; matrix.set({ layer: d.layer }); [].forEach.call(root.querySelectorAll("[data-layer]"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.layer === S.layer)); }); var lg = root.querySelector("#matrix + .tm-legend"); if (lg) lg.outerHTML = yearLegend(); return; }
       if (d.year) { var y = (S.year || +S.M.today.slice(0, 4)) + +d.year; S.year = y; render(); var yb = $('[data-year="' + d.year + '"]'); if (yb && !yb.disabled) yb.focus(); return; }
       if (d.chapter) { S.panel = { type: "chapter", id: d.chapter }; showPanel(); var c = chapterById(d.chapter); if (metro && c) metro.range(day10(c.start_date), day10(c.end_date) || S.M.today); return; }
-      if (d.openDay) return void call("onOpenDay", d.openDay);
+      if (d.openDay) return void call("onOpenDay", d.openDay, { tab: S.tab, zoom: S.zoom, label: S.tab === "present" ? "Back to Present" : S.tab === "future" ? "Back to Future" : "Back to Time" });
       if (d.week || d.loadweek) { if (S.tab === "past") { call("onOpenPlanner", d.week || d.loadweek); } else if (metro) metro.focusDate(T.add(d.loadweek, 3), 21); return; }
       if (d.person) return void call("onOpenPerson", d.person);
       if (d.note) return void call("onOpenNote", d.note);

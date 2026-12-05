@@ -1,7 +1,10 @@
-/* The Day page: everything about one date in one place, and trends across days. A view only: the one thing it can do is archive a conversation summary.
+/* The Day page (V2.2): one date, built from pillar cards, plus trends across days. A view only: the one thing it can do
+   is archive a conversation summary (and remember Hide €).
    The host hands over load(from, to) → the raw rows for that range; PPDay.build (supabase/functions/_shared/day.js,
-   the same code the connector uses) turns them into a day. Sections appear only when the day has data for them;
-   a missing single value shows as "—". Each section carries its area colour. */
+   the same code the connector uses) turns them into a day: the stats strip, "From our conversations" (every bullet of
+   every summary saved that day), then one card per pillar that had something (Health, Money, Work, People, Spirit,
+   Admin), each with what we talked about and that pillar's own data. The mood is PPMood.day, the same everywhere.
+   On phones the cards are collapsed to their header and key number; a tap opens one. */
 (function () {
   var D = window.PPDay, P = window.PPDayPage = {};
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
@@ -10,14 +13,28 @@
   var nf = function (v) { return v == null ? "—" : new Intl.NumberFormat("en-GB").format(v); };
   var long = function (d) { return new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); };
   var short = function (d) { return new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
-  var CHARTS = [["sleepScore", "health", "line", 100], ["mood", "none", "line", 100], ["stressAvg", "health", "line", 100], ["steps", "health", "bar"], ["restingHr", "health", "line"], ["workoutVolume", "health", "bar"], ["tasksDone", "task", "bar"], ["spending", "task", "bar"]];
+  var CHARTS = [["sleepScore", "health", "line", 100], ["mood", "spirit", "line", 100], ["stressAvg", "health", "line", 100], ["steps", "health", "bar"], ["restingHr", "health", "line"], ["workoutVolume", "health", "bar"], ["tasksDone", "admin", "bar"], ["spending", "task", "bar"]];
+  var I = function (p) { return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + p + "</svg>"; };
+  var ICON = {
+    health: I('<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/><path d="M7.5 12h2.2l1.3-2.2 2 4 1.2-1.8h2.3"/>'),
+    money: I('<ellipse cx="10" cy="7.5" rx="5.5" ry="2.5"/><path d="M4.5 7.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4"/><path d="M8.5 16.4c.5 1.2 2.8 2.1 5.5 2.1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.7-2.1-4-2.4"/>'),
+    work: I('<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 12.5h17"/>'),
+    people: I('<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.2c2.3.1 4.2 1.9 4.8 4.3"/>'),
+    spirit: I('<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>'),
+    admin: I('<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><path d="M9 14.6l2 2 4-4"/>'),
+    chat: I('<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>')
+  };
+  var TONE_WORD = { positive: "positive", neutral: "neutral", strained: "strained", conflict: "conflict" };
+  var KIND_WORD = { call: "talked", met: "met", message: "messaged", other: "in touch" };
 
   P.mount = function (host, o) {
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
-    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light" };
+    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light", open: {}, hide: readHide() };
     root.innerHTML = '<link rel="stylesheet" href="' + (o.css || "day/day.css") + '"><div class="dp"></div>';
     var dp = root.querySelector(".dp");
-    var money = function (v) { return v == null ? "—" : new Intl.NumberFormat("en-GB", { style: "currency", currency: o.currency || "EUR" }).format(v); };
+    function readHide() { try { return localStorage.getItem("pp_hide_amounts") !== "0"; } catch (e) { return true; } }   // the same switch as Money, Home and the ledger
+    var moneyRaw = function (v) { return v == null ? "—" : new Intl.NumberFormat("en-GB", { style: "currency", currency: o.currency || "EUR" }).format(v); };
+    var money = function (v) { return v == null ? "—" : S.hide ? '<span class="hid" aria-label="amount hidden">€ ••</span>' : moneyRaw(v); };
 
     function need() { return S.tab === "trends" ? [D.add(S.today, -(S.span - 1)), S.today] : [S.date, S.date]; }
     function load() {
@@ -27,32 +44,119 @@
       return Promise.resolve(o.load(r[0], r[1])).then(function (raw) { S.raw = raw || {}; S.rawKey = key; S.err = ""; }, function (e) { S.raw = {}; S.rawKey = ""; S.err = "This day couldn’t be loaded. Check your connection and try again."; if (window.console) console.warn(e); }).then(function () { S.loading = false; draw(); });
     }
     function head() {
-      var isToday = S.date === S.today;
-      return '<header class="top"><div>' + (S.back ? '<button type="button" class="btn back" data-back aria-label="' + esc(S.back.label || "Back") + '">← Back</button>' : "") + '<p class="eyebrow">' + (S.tab === "trends" ? "Trends" : isToday ? "Today" : S.date < S.today ? "A past day" : "A day ahead") + '</p><h1>' + esc(S.tab === "trends" ? "The last " + S.span + " days" : long(S.date)) + '</h1></div>' +
-        '<div class="tools"><span class="seg" role="group" aria-label="View"><button data-tab="day" aria-pressed="' + (S.tab === "day") + '">Day</button><button data-tab="trends" aria-pressed="' + (S.tab === "trends") + '">Trends</button></span>' +
-        (S.tab === "day" ? '<span class="nav"><button class="btn" data-go="-1" aria-label="Previous day">←</button><input class="btn date" id="dpDate" type="date" value="' + esc(S.date) + '" aria-label="Choose a date"><button class="btn" data-go="1" aria-label="Next day">→</button><button class="btn" data-go="today"' + (isToday ? " disabled" : "") + ">Today</button></span>"
-          : '<span class="seg" role="group" aria-label="Period">' + [7, 30, 90].map(function (n) { return '<button data-span="' + n + '" aria-pressed="' + (S.span === n) + '">' + n + " days</button>"; }).join("") + "</span>") + "</div></header>";
+      var isToday = S.date === S.today, trends = S.tab === "trends";
+      return '<header class="top"><div class="ttl">' + (S.back ? '<button type="button" class="btn back" data-back>← ' + esc(S.back.label || "Back") + "</button>" : "") +
+        '<p class="eyebrow">' + (trends ? "Trends" : isToday ? "Today" : S.date < S.today ? "A past day" : "A day ahead") + "</p><h1>" + esc(trends ? "The last " + S.span + " days" : long(S.date)) + "</h1></div>" +
+        '<div class="tools">' + (trends ? "" : '<span class="nav"><button type="button" class="btn ic" data-go="-1" aria-label="Previous day">‹</button><input class="btn date" id="dpDate" type="date" value="' + esc(S.date) + '" aria-label="Choose a date"><button type="button" class="btn ic" data-go="1" aria-label="Next day">›</button><button type="button" class="btn" data-go="today"' + (isToday ? " disabled" : "") + ">Today</button></span>") +
+        '<span class="seg" role="group" aria-label="View"><button type="button" data-tab="day" aria-pressed="' + (S.tab === "day") + '">Day</button><button type="button" data-tab="trends" aria-pressed="' + trends + '">Trends</button></span>' +
+        (trends ? '<span class="seg" role="group" aria-label="Period">' + [7, 30, 90].map(function (n) { return '<button type="button" data-span="' + n + '" aria-pressed="' + (S.span === n) + '">' + n + " days</button>"; }).join("") + "</span>" : "") + "</div></header>";
     }
-    var sec = function (key, title, body, note) { return '<section class="card" style="--c:var(--area-' + key + ');--cs:var(--area-' + key + '-soft)" aria-label="' + esc(title) + '"><h2><i aria-hidden="true"></i>' + esc(title) + (note ? "<small>" + esc(note) + "</small>" : "") + "</h2>" + body + "</section>"; };
-    var kv = function (rows) { return '<dl class="kv">' + rows.map(function (r) { return "<div><dt>" + esc(r[0]) + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>"; };
+    var lab = function (t, extra) { return '<p class="lab">' + esc(t) + (extra || "") + "</p>"; };
+    var kv = function (rows) { rows = rows.filter(function (r) { return r; }); return rows.length ? '<dl class="kv">' + rows.map(function (r) { return "<div><dt>" + esc(r[0]) + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" : ""; };
+    var li = function (main, side, cls) { return "<li" + (cls ? ' class="' + cls + '"' : "") + ">" + main + (side ? "<small>" + side + "</small>" : "") + "</li>"; };
+    var list = function (items) { return items.length ? '<ul class="list">' + items.join("") + "</ul>" : ""; };
+    var chip = function (txt, cls, attrs) { return '<span class="chip' + (cls ? " " + cls : "") + '"' + (attrs || "") + ">" + txt + "</span>"; };
+    var personChip = function (p, tone) {
+      var t = tone ? '<em class="tone t-' + esc(tone) + '">' + esc(TONE_WORD[tone] || tone) + "</em>" : "";
+      return p.id ? '<button type="button" class="chip person" data-person="' + esc(p.id) + '" aria-label="Open ' + esc(p.name) + ' on People' + (tone ? ", tone " + esc(tone) : "") + '">' + esc(p.name) + t + "</button>" : chip(esc(p.name) + t, "person off", ' title="Not matched to anyone in People yet"');
+    };
+    function emotionChips(m) {
+      if (!m || !m.emotions || !m.emotions.length) return "";
+      return '<p class="chips emos">' + m.emotions.map(function (e) {
+        return e.by === "you" ? chip(esc(e.emotion) + '<small>your check-in</small>', "emo mine") : e.by === "conversation" ? chip(esc(e.emotion) + '<small>read from conversation</small>', "emo read") : chip(esc(e.emotion) + "<small>from your notes</small>", "emo read");
+      }).join("") + "</p>";
+    }
+    function convCard(c) {
+      var meta = [];
+      if (c.kind === "personal" && c.toneWord) meta.push(chip("Tone: " + esc(c.toneWord), "tonec"));
+      if (c.emotion) meta.push(chip(esc(c.emotion) + "<small>read from conversation</small>", "emo read"));
+      if (c.emotion2) meta.push(chip(esc(c.emotion2) + "<small>read from conversation</small>", "emo read"));
+      c.people.forEach(function (p) { meta.push(personChip(p, p.tone)); });
+      return '<article class="cv' + (c.kind === "personal" ? " personal" : "") + '"><h3>' + esc(c.title) + (c.kind === "personal" ? '<span class="kind">personal</span>' : "") + "</h3>" + (c.text ? "<p>" + esc(c.text) + "</p>" : "") + (meta.length ? '<p class="chips">' + meta.join("") + "</p>" : "") + "</article>";
+    }
+    function tasksHtml(t) {
+      if (!t) return "";
+      return (t.done.length ? lab("Done") + list(t.done.map(function (x) { return li('<span class="ck" aria-hidden="true">✓</span>' + esc(x.title), x.repeats ? "repeats" : "", "done"); })) : "") +
+        (t.due.length ? lab("Due, not done") + list(t.due.map(function (x) { return li('<span class="ck" aria-hidden="true">' + (x.kind === "deadline" ? "◆" : "○") + "</span>" + esc(x.title), x.doneLater ? "done " + esc(short(x.doneLater)) : ""); })) : "");
+    }
+    function eventsHtml(e) { return e ? lab("Calendar") + list(e.map(function (x) { return li('<span class="tm">' + dash(x.time) + "</span>" + esc(x.title), x.minutes ? x.minutes + " min" : ""); })) : ""; }
+    function moodHtml(m) {
+      if (!m) return "";
+      return '<div class="mood">' + (m.score != null ? "<b>" + m.score + '</b><span>/100 · ' + esc(m.label) + "</span>" : "<b>—</b>") + '</div><p class="basis">' + esc(m.basisText) + "</p>" +
+        (m.score != null ? '<div class="mbar" role="img" aria-label="Mood ' + m.score + ' of 100"><i style="width:' + m.score + '%"></i></div>' : "") +
+        (m.inputs.length ? '<ul class="mparts">' + m.inputs.map(function (p) { return "<li><span>" + esc(p.name) + '</span><span class="mb" aria-hidden="true"><i style="width:' + p.v + '%"></i></span><span class="mv">' + p.v + "</span><small>" + esc(p.t) + (m.inputs.length > 1 ? " · weight " + p.weight : "") + "</small></li>"; }).join("") + "</ul>" : "") +
+        (m.ignored && m.ignored.length ? '<p class="hint">Your check-in decides the mood; ' + esc(m.ignored.join(", ").toLowerCase()) + " " + (m.ignored.length === 1 ? "is" : "are") + " not counted.</p>" : "") +
+        emotionChips(m);
+    }
+    function dataHtml(p) {
+      var d = p.data; if (!d) return "";
+      var h = "";
+      if (p.key === "health") {
+        h += kv([d.sleep ? ["Sleep score", dash(d.sleep.score)] : null, d.sleep ? ["Slept", hm(d.sleep.minutes)] : null, d.sleep && (d.sleep.bed || d.sleep.wake) ? ["Bed and wake", dash(d.sleep.bed) + " – " + dash(d.sleep.wake)] : null,
+          d.restingHr != null ? ["Resting heart rate", dash(d.restingHr, " bpm")] : null, d.stressAvg != null ? ["Stress", dash(d.stressAvg)] : null, d.steps != null ? ["Steps", nf(d.steps)] : null, d.bodyBattery != null ? ["Body Battery", dash(d.bodyBattery)] : null]);
+        (d.workouts || []).forEach(function (w) {
+          h += '<div class="wo"><p class="t">' + esc(w.title) + "<small>" + [w.start, w.minutes != null ? w.minutes + " min" : null, w.volumeKg != null ? nf(Math.round(w.volumeKg)) + " kg" : null].filter(Boolean).join(" · ") + "</small></p>" +
+            (w.exercises.length ? '<ul class="ex">' + w.exercises.slice(0, 8).map(function (e) { return "<li><span>" + esc(e.name) + "</span><span>" + dash(e.topSet) + "</span></li>"; }).join("") + (w.exercises.length > 8 ? '<li class="more">and ' + (w.exercises.length - 8) + " more</li>" : "") + "</ul>" : "") + "</div>";
+        });
+        (d.activities || []).forEach(function (a) { h += '<div class="wo"><p class="t">' + esc(a.name) + "<small>" + [a.minutes != null ? Math.round(a.minutes) + " min" : null, a.km != null ? a.km + " km" : null, a.avgHr != null ? a.avgHr + " bpm" : null].filter(Boolean).join(" · ") + "</small></p></div>"; });
+        if (d.meals) h += lab("Meals") + list(d.meals.map(function (m) { return li(esc(m.type) + (m.text ? " · " + esc(m.text) : "")); }));
+        if (d.privateNote) h += '<p class="priv">' + esc(d.privateNote) + "</p>";
+      }
+      if (p.key === "money") {
+        h += '<p class="hidebar"><button type="button" class="lnk" data-hide aria-pressed="' + S.hide + '">' + (S.hide ? "Show amounts" : "Hide €") + "</button></p>" + kv([["Spent", money(d.spent)], ["Received", money(d.received)]]);
+        if (d.transactions) h += list(d.transactions.map(function (t) { return li("<span>" + esc(t.counterparty || t.description || "Transaction") + (t.category ? '<em class="cat">' + esc(t.category) + "</em>" : "") + "</span>", money(t.amount), "tx"); }));
+      }
+      if (p.key === "work" && d.updates) h += lab("Project updates") + list(d.updates.map(function (u) { return li(esc(u.title), esc(u.what)); }));
+      if (p.key === "people") {
+        if (d.contacts) h += lab("In touch") + list(d.contacts.map(function (c) { return li(c.id ? '<button type="button" class="lnk" data-person="' + esc(c.id) + '">' + esc(c.name) + "</button>" : esc(c.name), esc(KIND_WORD[c.kind] || "in touch")); }));
+        if (d.moments) h += lab("Moments") + list(d.moments.map(function (m) { return li((m.personId ? '<button type="button" class="lnk" data-person="' + esc(m.personId) + '">' + esc(m.name) + "</button>" : esc(m.name)) + (m.line ? '<span class="line">' + esc(m.line) + "</span>" : ""), '<em class="tone t-' + esc(m.tone) + '">' + esc(m.tone) + "</em>"); }));
+      }
+      if (p.key === "spirit") {
+        h += moodHtml(d.mood);
+        h += kv([d.energy != null ? ["Energy", d.energy + " of 5"] : null, d.checkinNote ? ["Your note", esc(d.checkinNote)] : null]);
+        if (d.dailyLog) h += lab("Daily log") + '<p class="chips">' + d.dailyLog.map(function (t) { return chip(esc(t)); }).join("") + "</p>";
+        if (d.experiences) h += lab("Experiences", "<small> · they fill life force</small>") + list(d.experiences.map(function (e) { return li(esc(e.title), esc([e.type, e.place].filter(Boolean).join(" · "))); }));
+        if (d.suggestion) h += lab("Journal suggestion") + '<div class="sugg"><b>' + esc(d.suggestion.title || "A suggested entry") + "</b>" + (d.suggestion.text ? "<span>" + esc(d.suggestion.text) + "</span>" : "") + '<small>A suggestion from Claude. Add it to your journal on the Spirit page.</small></div>';
+        if (d.notesWritten) h += '<p class="priv">' + d.notesWritten + (d.notesWritten === 1 ? " note" : " notes") + ' written this day. Your notes stay in My words. <button type="button" class="lnk" data-notes>Open My words</button></p>';
+      }
+      h += tasksHtml(d.tasks) + eventsHtml(d.events);
+      return h;
+    }
+    function keyNum(p) {
+      var k = p.key_number; if (!k) return "";
+      var v = k.unit === "€" ? money(k.value) : esc(k.value);
+      return '<span class="kn"><b>' + v + "</b><small>" + esc(k.label) + "</small></span>";
+    }
+    function pillarCard(p) {
+      var open = !!S.open[p.key], tok = esc(p.token), id = "pb-" + p.key;
+      var inner = '<i class="ic">' + (ICON[p.key] || ICON.spirit) + '</i><h2>' + esc(p.name) + "</h2>" + keyNum(p);
+      var body = "";
+      if (p.conversation.length) body += '<div class="blk">' + lab("From our conversations") + p.conversation.map(convCard).join("") + "</div>";
+      var dh = dataHtml(p); if (dh) body += '<div class="blk">' + lab("Data") + dh + "</div>";
+      if (p.people.length) body += '<p class="chips ppl" aria-label="People">' + p.people.map(function (x) { return personChip(x); }).join("") + "</p>";
+      body += '<button type="button" class="btn openp" data-pillar="' + esc(p.key) + '">Open ' + esc(p.name) + " ›</button>";
+      return '<section class="pc' + (open ? " open" : "") + '" style="--c:var(--area-' + tok + ");--cs:var(--area-" + tok + "-soft);--ct:var(--area-" + tok + '-text)" aria-label="' + esc(p.name) + '">' +
+        '<header class="ph"><button type="button" class="phb wide" data-pillar="' + esc(p.key) + '" aria-label="' + esc(p.name) + (p.key_number ? ", " + esc(p.key_number.unit === "€" && S.hide ? "amount hidden" : p.key_number.value) + " " + esc(p.key_number.label) : "") + '. Open the ' + esc(p.name) + ' page">' + inner + '<span class="go" aria-hidden="true">›</span></button>' +
+        '<button type="button" class="phb narrow" data-toggle="' + esc(p.key) + '" aria-expanded="' + open + '" aria-controls="' + id + '">' + inner + '<span class="chev" aria-hidden="true">▾</span></button></header>' +
+        '<div class="pb" id="' + id + '">' + body + "</div></section>";
+    }
     function dayHtml() {
-      var d = D.build(S.date, S.raw), s = d.summary, h = "";
-      h += '<div class="strip" role="group" aria-label="The day in numbers">' + [["Sleep score", dash(s.sleepScore)], ["Mood", s.mood == null ? "—" : s.mood + "<small>/100</small>"], ["Stress", dash(s.stressAvg)], ["Workout", s.workout ? "Yes" : "No"], ["Tasks done", String(s.tasksDone)], ["Spending", money(s.spending)]].map(function (t) { return '<div class="tile"><span>' + t[0] + "</span><b>" + t[1] + "</b></div>"; }).join("") + "</div>";
-      var cards = [];
-      if (d.health) { var x = d.health; cards.push(sec("health", "Health", kv([["Sleep score", dash(x.sleepScore)], ["Slept", hm(x.sleepMinutes)], ["Bed and wake", x.bed || x.wake ? dash(x.bed) + " – " + dash(x.wake) : "—"], ["Resting heart rate", dash(x.restingHr, " bpm")], ["Average stress", dash(x.stressAvg)], ["Body Battery", dash(x.bodyBattery)], ["Steps", nf(x.steps)]]), "last night’s sleep, today’s body")); }
-      if (d.sport) cards.push(sec("health", "Sport", d.sport.workouts.map(function (w) {
-        return '<div class="wo"><p class="t">' + esc(w.title) + "<small>" + [w.start, w.minutes != null ? w.minutes + " min" : null, w.volumeKg != null ? nf(Math.round(w.volumeKg)) + " kg" : null].filter(Boolean).join(" · ") + "</small></p>" + (w.exercises.length ? '<ul class="ex">' + w.exercises.slice(0, 8).map(function (e) { return "<li><span>" + esc(e.name) + "</span><span>" + dash(e.topSet) + "</span></li>"; }).join("") + (w.exercises.length > 8 ? '<li class="more">and ' + (w.exercises.length - 8) + " more</li>" : "") + "</ul>" : "") + "</div>";
-      }).join("") + d.sport.activities.map(function (a) { return '<div class="wo"><p class="t">' + esc(a.name) + "<small>" + [a.minutes != null ? Math.round(a.minutes) + " min" : null, a.km != null ? a.km + " km" : null, a.avgHr != null ? a.avgHr + " bpm" : null].filter(Boolean).join(" · ") + "</small></p></div>"; }).join("")));
-      if (d.tasks) cards.push(sec("task", "Tasks", (d.tasks.done.length ? '<p class="lab">Done this day</p><ul class="list">' + d.tasks.done.map(function (t) { return '<li class="done"><span class="ck" aria-hidden="true">✓</span>' + esc(t.title) + (t.repeats ? "<small>repeats</small>" : "") + "</li>"; }).join("") + "</ul>" : "") + (d.tasks.dueNotDone.length ? '<p class="lab">Due, not done</p><ul class="list">' + d.tasks.dueNotDone.map(function (t) { return '<li><span class="ck" aria-hidden="true">' + (t.kind === "deadline" ? "◆" : "○") + "</span>" + esc(t.title) + (t.doneLater ? "<small>done " + esc(short(t.doneLater)) + "</small>" : "") + "</li>"; }).join("") + "</ul>" : "")));
-      if (d.events) cards.push(sec("task", "Calendar", '<ul class="list">' + d.events.map(function (e) { return '<li><span class="tm">' + dash(e.time) + "</span>" + esc(e.title) + (e.minutes ? "<small>" + e.minutes + " min</small>" : "") + "</li>"; }).join("") + "</ul>"));
-      if (d.notes) cards.push(sec("growth", "Notes", d.notes.map(function (n) { return '<button class="note" data-note="' + esc(n.id) + '"><b>' + esc(n.title) + "</b><span>" + esc(n.firstLines) + "</span></button>"; }).join("")));
-      if (d.checkin) { var c = d.checkin, m = c.mood; cards.push(sec("none", "Check-in", (m ? '<div class="mood"><b>' + m.score + '</b><span>/100 · ' + esc(m.label) + '</span></div><div class="mbar"><i style="width:' + m.score + '%"></i></div><ul class="mparts">' + m.parts.map(function (p) { return "<li><span>" + esc(p.k) + '</span><span class="mb"><i style="width:' + p.v + '%"></i></span><span class="mv">' + p.v + "</span><small>" + esc(p.t) + "</small></li>"; }).join("") + '</ul><p class="hint">Mood is worked out, not typed in: from the feelings tagged in your notes, how you sounded with Claude, your check-in, sleep and stress. ' + (m.basis === "sleep and stress only" ? "Today it rests on sleep and stress only." : "") + "</p>" : "") + kv([["Energy", c.energy == null ? "—" : c.energy + " of 5"]].concat(c.note ? [["Note", esc(c.note)]] : [])) + (c.dailyLog.length ? '<p class="lab">Daily log</p><p class="chips">' + c.dailyLog.map(function (t) { return "<span>" + esc(t) + "</span>"; }).join("") + "</p>" : ""))); }
-      if (d.money) cards.push(sec("task", "Money", kv([["Spent", money(d.money.spent)]]) + '<ul class="list">' + d.money.transactions.map(function (t) { return "<li>" + esc(t.description || "Transaction") + '<small class="amt">' + money(t.amount) + "</small></li>"; }).join("") + "</ul>"));
-      if (d.people) cards.push(sec("people", "People", '<ul class="list">' + d.people.map(function (p) { return "<li>" + esc(p.name) + "<small>" + esc({ call: "talked", met: "met", message: "messaged", other: "in touch" }[p.kind] || "in touch") + "</small></li>"; }).join("") + "</ul>"));
-      if (d.conversations) cards.push(sec("none", "Conversations with Claude", d.conversations.map(function (c) {
-        return '<article class="conv"><p class="cmeta"><span>' + (c.source === "voice" ? "Voice" : "Chat") + (c.time ? " · " + esc(c.time) : "") + '</span><button class="arch" data-archive="' + esc(c.id) + '" aria-label="Archive this summary">Archive</button></p><ul>' + c.bullets.map(function (b) { return "<li>" + esc(b) + "</li>"; }).join("") + "</ul>" + (c.topics.length ? '<p class="chips">' + c.topics.map(function (t) { return "<span>" + esc(t) + "</span>"; }).join("") + "</p>" : "") + "</article>";
-      }).join(""), "saved by Claude, not in your notes"));
-      h += cards.length ? '<div class="grid">' + cards.join("") + "</div>" : '<section class="card empty"><p>' + (S.date > S.today ? "Nothing is planned for this day yet." : "Nothing was recorded for this day.") + "</p></section>";
+      var d = D.build(S.date, S.raw), s = d.summary, h = "", m = d.mood;
+      var tile = function (k, l, v, sub) { return '<div class="tile" style="--c:var(--area-' + k + ')"><span>' + l + "</span><b>" + v + "</b>" + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</div>"; };
+      h += '<div class="strip" role="group" aria-label="The day in numbers" tabindex="0">' +
+        tile("health", "Sleep score", dash(s.sleepScore)) + tile("spirit", "Mood", s.mood == null ? "—" : s.mood + "<small>/100</small>", m ? m.basisText : null) + tile("health", "Stress", dash(s.stressAvg)) +
+        tile("health", "Workout", s.workout ? "Yes" : "No") + tile("admin", "Tasks done", String(s.tasksDone)) + tile("task", "Spent", money(s.spending)) + "</div>";
+      if (d.overview || d.summaries) {
+        var ov = d.overview || { bullets: [], topics: [], unsorted: [] };
+        h += '<section class="ov" aria-label="From our conversations"><h2><i class="ic">' + ICON.chat + "</i>From our conversations<small>saved by Claude, not in your notes</small></h2>" +
+          (ov.bullets.length ? '<ul class="bul">' + ov.bullets.map(function (b) { return "<li>" + esc(b) + "</li>"; }).join("") + "</ul>" : !d.pillars.some(function (p) { return p.conversation.length; }) ? "" : '<p class="sub">No summary points this day; what we talked about is in the cards below.</p>') +
+          (ov.topics.length ? '<p class="chips topics">' + ov.topics.map(function (t) { return chip(esc(t)); }).join("") + "</p>" : "") +
+          (ov.unsorted.length ? '<div class="blk">' + lab("Not filed under a pillar") + ov.unsorted.map(convCard).join("") + "</div>" : "") +
+          '<ul class="sums">' + (d.summaries || []).map(function (c) { return '<li><span>Saved from ' + (c.source === "voice" ? "voice" : "chat") + (c.time ? " at " + esc(c.time) : "") + (c.cards ? " · " + c.cards + (c.cards === 1 ? " card" : " cards") : "") + '</span><button type="button" class="arch" data-archive="' + esc(c.id) + '" aria-label="Archive this summary' + (c.time ? " from " + esc(c.time) : "") + '">Archive</button></li>'; }).join("") + "</ul></section>";
+      }
+      if (d.pillars.length) h += '<div class="pgrid">' + d.pillars.map(pillarCard).join("") + "</div>";
+      else if (!d.overview) h += '<section class="card empty"><p>' + (S.date > S.today ? "Nothing is planned for this day yet." : "Nothing was recorded for this day.") + "</p></section>";
+      if (d.empty.length && d.empty.length < 6) h += '<p class="nothing">Nothing logged for ' + esc(d.empty.join(", ")) + ".</p>";
       return h;
     }
     function chart(m, key, kind, max, days) {
@@ -60,14 +164,14 @@
       var W = 320, H = 96, L = 4, T = 8, B = 16, n = days.length, top = max || Math.max.apply(null, have.concat([1])), lo = kind === "line" && !max && have.length ? Math.min.apply(null, have) * 0.9 : 0;
       var x = function (i) { return L + (n === 1 ? (W - 2 * L) / 2 : i * (W - 2 * L) / (n - 1)); }, y = function (v) { return T + (H - T - B) * (1 - (v - lo) / ((top - lo) || 1)); };
       var avg = have.length ? have.reduce(function (s, v) { return s + v; }, 0) / have.length : null, last = null; for (var i = n - 1; i >= 0; i--) if (vals[i] != null) { last = vals[i]; break; }
-      var fmtV = function (v) { return m === "spending" ? money(v) : nf(Math.round(v * 10) / 10); };
+      var fmtV = function (v) { return m === "spending" ? (S.hide ? "€ ••" : moneyRaw(v)) : nf(Math.round(v * 10) / 10); };
       var g = '<line class="base" x1="' + L + '" y1="' + (H - B) + '" x2="' + (W - L) + '" y2="' + (H - B) + '"/>';
       if (kind === "line") { var seg = [], cur = []; vals.forEach(function (v, i) { if (v == null) { if (cur.length) seg.push(cur); cur = []; } else cur.push(x(i).toFixed(1) + "," + y(v).toFixed(1)); }); if (cur.length) seg.push(cur); g += seg.map(function (s) { return '<polyline points="' + s.join(" ") + '"/>'; }).join(""); }
       var bw = Math.max(2, Math.min(14, (W - 2 * L) / n - 2));
       vals.forEach(function (v, i) {
-        if (v == null) return; var lab = short(days[i].date) + ": " + fmtV(v);
-        g += kind === "bar" ? '<rect class="pt" data-date="' + days[i].date + '" tabindex="0" role="link" aria-label="' + esc(lab) + '" x="' + (x(i) - bw / 2).toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, H - B - y(v)).toFixed(1) + '" rx="2"><title>' + esc(lab) + "</title></rect>"
-          : '<circle class="pt' + (n > 45 ? " sm" : "") + '" data-date="' + days[i].date + '" tabindex="0" role="link" aria-label="' + esc(lab) + '" cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="' + (n > 45 ? 1.8 : 3.2) + '"><title>' + esc(lab) + "</title></circle>";
+        if (v == null) return; var lb = short(days[i].date) + ": " + fmtV(v);
+        g += kind === "bar" ? '<rect class="pt" data-date="' + days[i].date + '" tabindex="0" role="link" aria-label="' + esc(lb) + '" x="' + (x(i) - bw / 2).toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, H - B - y(v)).toFixed(1) + '" rx="2"><title>' + esc(lb) + "</title></rect>"
+          : '<circle class="pt' + (n > 45 ? " sm" : "") + '" data-date="' + days[i].date + '" tabindex="0" role="link" aria-label="' + esc(lb) + '" cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="' + (n > 45 ? 1.8 : 3.2) + '"><title>' + esc(lb) + "</title></circle>";
       });
       g += '<text class="ax" x="' + L + '" y="' + (H - 3) + '">' + esc(short(days[0].date)) + '</text><text class="ax" x="' + (W - L) + '" y="' + (H - 3) + '" text-anchor="end">' + esc(short(days[n - 1].date)) + "</text>";
       return '<section class="card ch" style="--c:var(--area-' + key + ')"><h2><i aria-hidden="true"></i>' + esc(D.METRICS[m]) + "</h2>" + (have.length ? '<p class="num"><b>' + fmtV(last) + "</b><span>latest · average " + fmtV(avg) + " · " + have.length + " of " + n + ' days</span></p><svg viewBox="0 0 ' + W + " " + H + '" role="group" aria-label="' + esc(D.METRICS[m]) + ' by day">' + g + "</svg>" : '<p class="none">No data in this period.</p>') + "</section>";
@@ -78,26 +182,35 @@
     }
     function draw() {
       dp.dataset.theme = S.theme;
-      dp.innerHTML = '<div class="wrap">' + head() + (S.err ? '<section class="card empty"><p>' + esc(S.err) + '</p><button class="btn" data-retry="1">Try again</button></section>' : S.loading || !S.raw ? '<p class="loading" role="status">Loading…</p>' : S.tab === "trends" ? trendsHtml() : dayHtml()) + "</div>";
+      var f = root.activeElement, keep = f && (f.getAttribute("data-toggle") || f.getAttribute("data-go") || f.id);
+      dp.innerHTML = '<div class="wrap">' + head() + (S.err ? '<section class="card empty"><p>' + esc(S.err) + '</p><button type="button" class="btn" data-retry="1">Try again</button></section>' : S.loading || !S.raw ? '<p class="loading" role="status">Loading…</p>' : S.tab === "trends" ? trendsHtml() : dayHtml()) + "</div>";
+      if (keep) { var el = dp.querySelector('[data-toggle="' + keep + '"]') || dp.querySelector('[data-go="' + keep + '"]') || (keep === "dpDate" ? dp.querySelector("#dpDate") : null); if (el) el.focus({ preventScroll: true }); }
     }
-    function go(date, tab) { if (date) S.date = date; if (tab) S.tab = tab; if (o.onChange) o.onChange(S.date, S.tab); return load(); }
+    function go(date, tab) { if (date) { S.date = date; S.open = {}; } if (tab) S.tab = tab; if (o.onChange) o.onChange(S.date, S.tab); return load(); }
     dp.addEventListener("click", function (e) {
-      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-note],[data-date],[data-retry],[data-archive],[data-back]"); if (!t || t.disabled) return; var d = t.dataset;
-      if (d.back != null && S.back) { if (o.onBack) o.onBack(S.back); return; }   // back to where the day was opened from (the Year grid)
+      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-date],[data-retry],[data-archive],[data-back],[data-toggle],[data-pillar],[data-person],[data-notes],[data-hide]"); if (!t || t.disabled) return; var d = t.dataset;
+      if (d.hide != null) { S.hide = !S.hide; try { localStorage.setItem("pp_hide_amounts", S.hide ? "1" : "0"); } catch (x) { /* this browser only */ } draw(); var hb = dp.querySelector("[data-hide]"); if (hb) hb.focus({ preventScroll: true }); return; }
+      if (d.back != null && S.back) { if (o.onBack) o.onBack(S.back); return; }   // back to where the day was opened from
       if (d.go) go(d.go === "today" ? S.today : D.add(S.date, +d.go));
       else if (d.tab) go(null, d.tab);
       else if (d.span) { S.span = +d.span; load(); }
-      else if (d.note) { if (o.onOpenNote) o.onOpenNote(d.note); }
+      else if (d.toggle) { S.open[d.toggle] = !S.open[d.toggle]; draw(); }
+      else if (d.pillar) { if (o.onOpenPillar) o.onOpenPillar(d.pillar); }
+      else if (d.person) { if (o.onOpenPerson) o.onOpenPerson(d.person); }
+      else if (d.notes != null) { var b = D.build(S.date, S.raw); if (o.onOpenNote && b.notes && b.notes[0]) o.onOpenNote(b.notes[0].id); }
       else if (d.date) go(d.date, "day");
       else if (d.retry) { S.rawKey = ""; load(); }
       else if (d.archive && o.onArchiveSummary) { t.disabled = true; Promise.resolve(o.onArchiveSummary(d.archive)).then(function () { S.rawKey = ""; load(); }, function () { t.disabled = false; }); }
     });
     dp.addEventListener("change", function (e) { if (e.target.id === "dpDate" && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) go(e.target.value); });
-    dp.addEventListener("keydown", function (e) { var t = e.target.closest && e.target.closest(".pt[data-date]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(t.dataset.date, "day"); } });
+    dp.addEventListener("keydown", function (e) {
+      var t = e.target.closest && e.target.closest(".pt[data-date]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(t.dataset.date, "day"); return; }
+      if (S.tab === "day" && !e.altKey && !e.ctrlKey && !e.metaKey && !(e.target.matches && e.target.matches("input,textarea,select"))) { if (e.key === "ArrowLeft" && e.shiftKey) { e.preventDefault(); go(D.add(S.date, -1)); } else if (e.key === "ArrowRight" && e.shiftKey) { e.preventDefault(); go(D.add(S.date, 1)); } }
+    });
     load();
     return {
-      show: function (date, tab, back) { var hadBack = !!S.back; S.back = back || null; if (hadBack !== !!S.back && S.raw) draw(); if ((date && date !== S.date) || (tab && tab !== S.tab)) { if (date) S.date = date; if (tab) S.tab = tab; } return load(); },
-      update: function (d) { if (d.theme) S.theme = d.theme; if (d.today) S.today = d.today; if (d.refresh) S.rawKey = ""; return load(); },
+      show: function (date, tab, back) { var hadBack = !!S.back; S.back = back || null; if (hadBack !== !!S.back && S.raw) draw(); if ((date && date !== S.date) || (tab && tab !== S.tab)) { if (date) { S.date = date; S.open = {}; } if (tab) S.tab = tab; } return load(); },
+      update: function (d) { if (d.theme) S.theme = d.theme; if (d.today) S.today = d.today; var h = readHide(); if (h !== S.hide) { S.hide = h; if (S.raw && !d.refresh) draw(); } if (d.refresh) S.rawKey = ""; return load(); },
       state: function () { return { date: S.date, tab: S.tab, span: S.span }; }
     };
   };

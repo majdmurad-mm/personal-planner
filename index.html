@@ -5535,6 +5535,7 @@
   }
   function dayGoBack(b){
     if(history.state && history.state.ppDayBack){ history.back(); return; }   // the hashchange below reopens Time where it was
+    if(b.section){ dayBack = null; showSection(b.section); renderAll(); return; }
     timeWant = { tab:b.tab, zoom:b.zoom, year:b.year, layer:b.layer }; dayBack = null; showSection("time"); renderAll();
   }
   window.addEventListener("hashchange", function(){
@@ -21614,7 +21615,15 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "18", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "19", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
+  var MOOD_VER = "1", moodLoading = null;
+  function ppMoodReady(){
+    if(window.PPMood) return Promise.resolve();
+    if(moodLoading) return moodLoading;
+    moodLoading = new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = "supabase/functions/_shared/mood.js?v=" + MOOD_VER; el.onload = resolve; el.onerror = function(){ moodLoading = null; reject(new Error("mood.js")); }; document.head.appendChild(el); });
+    return moodLoading;
+  }
   function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
@@ -21622,7 +21631,7 @@
     if(window.PPTimePage && window.PPTime && window.PPMetro && window.PPMatrix && window.PPWeek) return Promise.resolve();
     if(timeLoading) return timeLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    timeLoading = one("supabase/functions/_shared/time.js?v=" + TIME_VER).then(function(){ return Promise.all(["metro", "matrix", "week"].map(function(f){ return one("time/" + f + ".js?v=" + TIME_VER); })); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
+    timeLoading = ppMoodReady().then(function(){ return one("supabase/functions/_shared/time.js?v=" + TIME_VER); }).then(function(){ return Promise.all(["metro", "matrix", "week"].map(function(f){ return one("time/" + f + ".js?v=" + TIME_VER); })); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
     timeLoading.catch(function(){ timeLoading = null; });
     return timeLoading;
   }
@@ -21647,8 +21656,9 @@
       rows(sb.from("health_status").select("status,start_date,end_date").is("archived_at", null)),
       rows(sb.from("fin_transactions").select("date,amount,kind,internal").is("archived_at", null).gte("date", "2015-01-01").limit(20000)),
       rows(sb.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("table_name", "people").eq("op", "update").order("created_at", { ascending:false }).limit(5000)),
-      rows(sb.from("health_checkins").select("date,mood,energy,source").is("archived_at", null)),
-      rows(sb.from("day_summaries").select("date").is("archived_at", null))
+      rows(sb.from("health_checkins").select("date,mood,energy,emotion,emotion2,source").is("archived_at", null)),
+      rows(sb.from("day_summaries").select("date,cards").is("archived_at", null)),
+      rows(sb.from("day_moods").select("date,amplitude,emotion,emotion2,status,archived_at").is("archived_at", null))
     ]);
     // contacts: each time a person's "last contact" changed (the Day page reads them the same way)
     var seenC = {}, contacts = []; got[15].forEach(function(r){ if(r.undone_at || !r.after || !r.after.last_contact_at) return; if(r.before && r.before.last_contact_at === r.after.last_contact_at) return; var d = String(r.after.last_contact_at).slice(0, 10), k = r.row_id + "@" + d; if(seenC[k]) return; seenC[k] = 1; contacts.push({ date:d }); });
@@ -21663,7 +21673,7 @@
     timeFetchedAt = Date.now();
     return {
       today:today, nowMin:now.getHours() * 60 + now.getMinutes(), settings:got[9], actions:got[0], events:got[1], habits:got[2], ticks:got[3], workouts:got[4], goals:got[5], projects:got[6],
-      chapters:got[7], milestones:got[8], sleep:sleep60, health:got[10], status:got[13], tx:got[14], contacts:contacts, checkins:got[16], summaries:got[17], healthToday:hToday, spendToday:got[11].length ? spend.reduce(function(a, t){ return a - (+t.amount); }, 0) : null,
+      chapters:got[7], milestones:got[8], sleep:sleep60, health:got[10], status:got[13], tx:got[14], contacts:contacts, checkins:got[16], summaries:got[17], moods:got[18], healthToday:hToday, spendToday:got[11].length ? spend.reduce(function(a, t){ return a - (+t.amount); }, 0) : null,
       sessionsMin:got[12] && +got[12].sessions_min ? +got[12].sessions_min : 2, paused:got[13].filter(function(p){ return p.status && p.status !== "normal"; }),
       people:(state.people || []).map(function(p){ return { id:p.id, name:p.name, year_met:p.yearMet || null }; }),
       notes:(state.journal || []).map(function(n){ return { id:n.id, date:n.date, title:n.title || "", sentiment:n.sentiment || [] }; }), linkTitles:titles
@@ -21790,6 +21800,7 @@
     },
     /* Spirit: the past week's mood and today's life force, from the shared PPSpirit (_shared/spirit.js) */
     get_spirit_stat: async function(){
+      await ppMoodReady();
       if(!window.PPSpirit) await new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = "supabase/functions/_shared/spirit.js?v=" + SPIRIT_VER; el.onload = resolve; el.onerror = reject; document.head.appendChild(el); });
       if(!window.PPPillars) await homeLoadScripts();
       var today = todayStr(), from = dateToLocalStr(new Date(Date.now() - 400 * 864e5));
@@ -21800,9 +21811,10 @@
         rows(sb.from("day_summaries").select("date,cards,archived_at").is("archived_at", null).gte("date", from)),
         rows(sb.from("journal").select("date,sentiment,note_type,archived_at").is("archived_at", null).gte("date", from)),
         rows(sb.from("experiences").select("*").is("archived_at", null)),
-        rows(sb.from("spirit_settings").select("*").limit(1))
+        rows(sb.from("spirit_settings").select("*").limit(1)),
+        rows(sb.from("health_daily").select("date,sleep_score,stress_avg").is("archived_at", null).gte("date", from))
       ]);
-      var raw = { moods:got[0], checkins:got[1], summaries:got[2], journal:got[3], experiences:got[4], settings:got[5][0] || null };
+      var raw = { moods:got[0], checkins:got[1], summaries:got[2], journal:got[3], experiences:got[4], settings:got[5][0] || null, health:got[6] };
       return window.PPPillars.spiritStat(window.PPSpirit.stat(raw, today));
     },
     /* Planner: admin tasks done this week against planned, plus overdue Planner tasks (PPPlan, _shared/planner.js) */
@@ -21943,12 +21955,12 @@
      What lifts you; the numbers come from PPSpirit (supabase/functions/_shared/spirit.js), the same code as the
      connector. The page reads and writes its own tables; the journal only changes when the owner clicks
      [ Add to journal ] on a suggestion. The old placeholder (spiritModel) is kept, unused. Bump SPIRIT_VER on changes. */
-  var SPIRIT_VER = "2", spiritLoading = null, spiritHandle = null;
+  var SPIRIT_VER = "3", spiritLoading = null, spiritHandle = null;
   function spiritLoadScripts(){
     if(window.PPSpiritPage && window.PPSpirit && window.PPMatrix) return Promise.resolve();
     if(spiritLoading) return spiritLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    spiritLoading = one("supabase/functions/_shared/spirit.js?v=" + SPIRIT_VER).then(function(){ return window.PPMatrix ? null : one("time/matrix.js?v=" + TIME_VER); }).then(function(){ return one("spirit/spirit.js?v=" + SPIRIT_VER); });
+    spiritLoading = ppMoodReady().then(function(){ return one("supabase/functions/_shared/spirit.js?v=" + SPIRIT_VER); }).then(function(){ return window.PPMatrix ? null : one("time/matrix.js?v=" + TIME_VER); }).then(function(){ return one("spirit/spirit.js?v=" + SPIRIT_VER); });
     spiritLoading.catch(function(){ spiritLoading = null; });
     return spiritLoading;
   }
@@ -21977,7 +21989,7 @@
     if(window.PPPlanPage && window.PPPlan && window.PPTime && window.PPWorkIcons) return Promise.resolve();
     if(planLoading) return planLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    planLoading = (window.PPTime ? Promise.resolve() : one("supabase/functions/_shared/time.js?v=" + TIME_VER)).then(function(){ return one("supabase/functions/_shared/planner.js?v=" + PLAN_VER); })
+    planLoading = (window.PPTime ? Promise.resolve() : ppMoodReady().then(function(){ return one("supabase/functions/_shared/time.js?v=" + TIME_VER); })).then(function(){ return one("supabase/functions/_shared/planner.js?v=" + PLAN_VER); })
       .then(function(){ return window.PPWorkIcons ? null : one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("planner/planner.js?v=" + PLAN_VER); });
     planLoading.catch(function(){ planLoading = null; });
     return planLoading;
@@ -22287,20 +22299,21 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
-  var DAY_VER = "5", dayLoading = null, dayHandle = null, dayLog = null;
+  var DAY_VER = "6", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
-    if(window.PPDayPage && window.PPDay && window.PPCommandCore) return Promise.resolve();
+    if(window.PPDayPage && window.PPDay && window.PPCommandCore && window.PPMood && window.PPPillars) return Promise.resolve();
     if(dayLoading) return dayLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    dayLoading = (window.PPCommandCore ? Promise.resolve() : one("command/core.js?v=" + COMMAND_VER)).then(function(){ return one("supabase/functions/_shared/day.js?v=" + DAY_VER); }).then(function(){ return one("day/day.js?v=" + DAY_VER); });
+    dayLoading = (window.PPCommandCore ? Promise.resolve() : one("command/core.js?v=" + COMMAND_VER)).then(ppMoodReady).then(function(){ return window.PPPillars ? null : one("supabase/functions/_shared/pillars.js?v=" + HOME_VER); }).then(function(){ return one("supabase/functions/_shared/day.js?v=" + DAY_VER); }).then(function(){ return one("day/day.js?v=" + DAY_VER); });
     dayLoading.catch(function(){ dayLoading = null; });
     return dayLoading;
   }
   // The raw rows for a range of dates. A table that does not exist yet simply contributes nothing.
+  function D_add1(d){ var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }
   async function dayLoad(from, to){
     var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
     var live = function(t, cols){ return sb.from(t).select(cols).gte("date", from).lte("date", to); };
-    if(!dayLog) dayLog = rows(sb.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").in("table_name", ["actions", "people"]).eq("op", "update").order("created_at", { ascending:false }).limit(5000));
+    if(!dayLog) dayLog = rows(sb.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").in("table_name", ["actions", "people", "projects"]).in("op", ["update", "insert"]).order("created_at", { ascending:false }).limit(6000));
     var got = await Promise.all([
       rows(live("health_daily", "date,sleep_score,sleep_minutes,bed_time,wake_time,resting_hr,stress_avg,body_battery_high,steps").is("archived_at", null)),
       rows(live("workouts", "id,date,started_at,duration_minutes,routine,title,volume_kg").is("archived_at", null)),
@@ -22308,7 +22321,15 @@
       rows(live("health_checkins", "*").is("archived_at", null)),
       rows(live("tracker_entries", "date,value,variable_id")), rows(sb.from("tracker_variables").select("id,name")),
       rows(live("fin_transactions", "date,amount,counterparty,purpose,category,kind,internal").is("archived_at", null)), dayLog,
-      rows(live("day_summaries", "id,date,summary,topics,source,created_at,archived_at").is("archived_at", null))
+      rows(live("day_summaries", "id,date,summary,topics,source,cards,pillar,created_at,archived_at").is("archived_at", null)),
+      rows(live("day_moods", "date,amplitude,emotion,emotion2,status,archived_at").is("archived_at", null)),
+      rows(live("person_moments", "person_id,date,summary,tone,is_contact,status,name_said,archived_at").is("archived_at", null)),
+      rows(sb.from("people").select("id,name,aliases,archived_at").is("archived_at", null)),
+      rows(sb.from("experiences").select("id,date,end_date,title,type,place,status,archived_at").is("archived_at", null).lte("date", to)),
+      rows(live("journal_suggestions", "id,date,title,text,status,archived_at").eq("status", "pending").is("archived_at", null)),
+      rows(live("meals", "date,meal_type,label,description,archived_at").is("archived_at", null)),
+      rows(sb.from("health_status").select("status,start_date,end_date,archived_at").is("archived_at", null).lte("start_date", to)),
+      rows(sb.from("body_notes").select("created_at,archived_at").is("archived_at", null).gte("created_at", from + "T00:00:00Z").lte("created_at", D_add1(to) + "T06:00:00Z"))
     ]);
     var ids = got[1].map(function(w){ return w.id; });
     var sets = ids.length ? await rows(sb.from("workout_sets").select("workout_id,exercise_index,set_index,exercise,set_type,weight_kg,reps,distance_m,duration_seconds,superseded_at").in("workout_id", ids).order("exercise_index").order("set_index").limit(5000)) : [];
@@ -22318,8 +22339,9 @@
       health:got[0], workouts:got[1], sets:sets, activities:got[2], checkins:got[3],
       tracker:got[4].map(function(e){ return { date:e.date, value:e.value, name:names[e.variable_id] || "Item" }; }),
       transactions:window.PPDay.ledgerTx(got[6]), log:got[7], summaries:got[8],
-      occ:C.expand(d.items, from, to).map(function(o){ var i = o.item; return { date:o.date, id:i.id, title:i.title, kind:i.kind, area:i.area, time:i.allDay ? null : i.time, dur:i.dur, done:!!o.done, repeats:!!i.recurrence }; }),
-      actions:state.actions.map(function(a){ return { id:a.id, title:a.title, date:a.date || null, done:!!a.done, recurring:!!a.recurrence, doneDates:a.recurrenceDone || [], area:actionCategory(a) || "" }; }),
+      moods:got[9], moments:got[10], people:got[11], experiences:got[12], suggestions:got[13], meals:got[14], status:got[15], bodyNotes:got[16],
+      occ:C.expand(d.items, from, to).map(function(o){ var i = o.item; return { date:o.date, id:i.id, title:i.title, kind:i.kind, area:i.area, pillar:i.pillar || null, time:i.allDay ? null : i.time, dur:i.dur, done:!!o.done, repeats:!!i.recurrence }; }),
+      actions:state.actions.map(function(a){ return { id:a.id, title:a.title, date:a.date || null, done:!!a.done, recurring:!!a.recurrence, doneDates:a.recurrenceDone || [], area:actionCategory(a) || "", pillar:a.pillar || null }; }),
       notes:state.journal.map(function(n){ return { id:n.id, date:n.date, title:n.title || "", text:n.text || "", sentiment:n.sentiment || [] }; })
     };
   }
@@ -22337,7 +22359,9 @@
           if(r.error){ dbErrorToast(r.error, "Couldn't archive"); throw r.error; }
           pushUndo("archive a conversation summary", async function(){ await sb.from("day_summaries").update({ archived_at:null }).eq("id", id); if(dayHandle) dayHandle.update({ refresh:true }); });
         },
-        onOpenNote:function(id){ showSection("self"); renderAll(); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); }
+        onOpenNote:function(id){ showSection("self"); renderAll(); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
+        onOpenPillar:function(k){ var sec = { health:"health", money:"finance", work:"work", people:"people", spirit:"spirit", admin:"plan", planner:"plan" }[k]; if(sec){ showSection(sec); renderAll(); } },
+        onOpenPerson:function(id){ showSection("people"); renderAll(); var n = 0; (function go(){ var hs = document.getElementById("peopleSkyHost"); if(window.PPPeople && hs && hs.shadowRoot && hs.shadowRoot.childElementCount){ setTimeout(function(){ window.PPPeople.select(id); }, 300); return; } if(++n < 40) setTimeout(go, 150); })(); }
       });
       var h0 = "#day/" + (want.tab === "trends" ? "trends" : (want.date || todayStr())); if(location.hash !== h0) history.replaceState(null, "", location.pathname + location.search + h0);
     }).catch(function(err){
