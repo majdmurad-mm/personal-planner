@@ -39,8 +39,11 @@ import "../_shared/pillars.js"; // sets globalThis.PPPillars: the pillars, the a
 import "../_shared/planner.js"; // sets globalThis.PPPlan: the Planner week, counters and stat (the Planner page uses the same code)
 import "../_shared/spirit.js"; // sets globalThis.PPSpirit: mood, life force and lifts (the Spirit page uses the same code)
 import "../_shared/people.js"; // sets globalThis.PPPeopleScore: the connection score and bands (the People page uses the same code)
+import "../_shared/places.js"; // sets globalThis.PPPlaces: stays, trips and days away (the Day timeline and the Life map use the same code)
 import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
+// deno-lint-ignore no-explicit-any
+const PPPlaces = (globalThis as any).PPPlaces;
 
 // ---- Secrets / environment -------------------------------------------------
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are injected automatically into
@@ -908,20 +911,33 @@ tool("list_located_items", {
 
 tool("get_location_history", {
   description:
-    "The user's own recorded position over time (GPS pings from the app's live-location layer and any imported Google Maps Timeline data). Defaults to the last 7 days. Points can be dense, so this samples down to a readable number rather than returning everything.",
+    "The user's own recorded position over time. kind points (default): GPS pings from the app's live layer, the OwnTracks phone app and the imported Google Maps Timeline, evenly sampled. kind visits: stays (start, end, place name when known). kind trips: trips between stays (start, end, distance, mode such as walk, subway, train, car). Defaults to the last 7 days. For one day's places in plain words use get_day_places.",
   inputSchema: z.object({
     from: z.string().optional().describe("YYYY-MM-DD inclusive lower bound (default: 7 days ago)"),
     to: z.string().optional().describe("YYYY-MM-DD inclusive upper bound (default: today)"),
     maxPoints: z.number().optional().describe("cap on returned points, evenly sampled (default 300, max 2000)"),
+    kind: z.enum(["points", "visits", "trips"]).optional().describe("points (default), visits or trips"),
   }),
-  handler: async (args: { from?: string; to?: string; maxPoints?: number }) => {
+  handler: async (args: { from?: string; to?: string; maxPoints?: number; kind?: string }) => {
     const to = args.to || todayUTC();
     const from = args.from || new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
-    const { data, error } = await owned("gps_pings")
-      .gte("recorded_at", from + "T00:00:00Z").lte("recorded_at", to + "T23:59:59Z")
-      .order("recorded_at");
-    if (error) return fail(error.message + " (has migration_location.sql been run?)");
-    const all = data || [];
+    if (args.kind === "visits" || args.kind === "trips") {
+      const lo = new Date(PPPlaces.dayStart(from)).toISOString(), hi = new Date(PPPlaces.dayStart(addDays(to, 1))).toISOString();
+      const table = args.kind === "visits" ? "location_visits" : "location_trips";
+      const r = await owned(table).is("archived_at", null).lt("start_time", hi).gte("end_time", lo).order("start_time").limit(3000);
+      if (r.error) return fail(r.error.message + " (has migration 20261218017100_location been run?)");
+      const rows = r.data || [];
+      if (args.kind === "trips") {
+        // deno-lint-ignore no-explicit-any
+        return ok({ from, to, kind: "trips", count: rows.length, trips: rows.map((t: any) => { const m = PPPlaces.mode(t.mode); return { date: PPPlaces.date(t.start_time), from: PPPlaces.hm(t.start_time), to: PPPlaces.hm(t.end_time), minutes: Math.round((Date.parse(t.end_time) - Date.parse(t.start_time)) / 60000), mode: m.label, distance_km: t.distance_m == null ? null : Math.round(t.distance_m / 100) / 10 }; }) });
+      }
+      const [pl, nm] = await Promise.all([owned("points_of_interest").is("archived_at", null), owned("location_names")]);
+      // deno-lint-ignore no-explicit-any
+      return ok({ from, to, kind: "visits", count: rows.length, visits: rows.map((v: any) => { const n = PPPlaces.name(v.lat, v.lng, pl.data || [], PPPlaces.namesMap(nm.data || [])); return { date: PPPlaces.date(v.start_time), from: PPPlaces.hm(v.start_time), to: PPPlaces.hm(v.end_time), until_date: PPPlaces.date(v.end_time), minutes: Math.round((Date.parse(v.end_time) - Date.parse(v.start_time)) / 60000), place: n.name, lat: +(+v.lat).toFixed(3), lng: +(+v.lng).toFixed(3) }; }) });
+    }
+    const got = await pingsBetween(new Date(PPPlaces.dayStart(from)).toISOString(), new Date(PPPlaces.dayStart(addDays(to, 1))).toISOString());
+    if (got.error) return fail(got.error + " (has migration_location.sql been run?)");
+    const all = got.rows;
     const cap = Math.max(1, Math.min(2000, args.maxPoints && args.maxPoints > 0 ? args.maxPoints : 300));
     // Evenly sampled rather than truncated: the first 300 of a week's pings is one
     // afternoon, which would read as "this is where they were all week".
@@ -936,6 +952,68 @@ tool("get_location_history", {
         lat: p.lat, lng: p.lng, recordedAt: p.recorded_at, source: p.source, accuracy: p.accuracy,
       })),
     });
+  },
+});
+
+/* V2.3: gps_pings in a time range, read in pages of 1,000 (one read stops at 1,000 rows). */
+// deno-lint-ignore no-explicit-any
+async function pingsBetween(lo: string, hi: string, cap = 60000): Promise<{ rows: any[]; error?: string }> {
+  // deno-lint-ignore no-explicit-any
+  let out: any[] = [], from = 0;
+  for (;;) {
+    const r = await owned("gps_pings").select("lat,lng,recorded_at,source,accuracy").gte("recorded_at", lo).lt("recorded_at", hi).order("recorded_at").range(from, from + 999);
+    if (r.error) return { rows: out, error: r.error.message };
+    out = out.concat(r.data || []);
+    if (!r.data || r.data.length < 1000 || out.length >= cap) return { rows: out };
+    from += 1000;
+  }
+}
+/* V2.3: reverse-geocode spots that have no saved place and no cached name (OpenStreetMap Nominatim, at most `max`
+   lookups, one a second, a generic User-Agent; nothing about the owner is sent). Each spot is stored in
+   location_names so it is looked up once. Returns the names map. */
+// deno-lint-ignore no-explicit-any
+async function placeNames(spots: any[], places: any[], max = 6) {
+  const r = await owned("location_names"), map = PPPlaces.namesMap(r.data || []);
+  const need = PPPlaces.missing(spots, places, map).slice(0, max);
+  for (let i = 0; i < need.length; i++) {
+    try {
+      if (i) await new Promise((z) => setTimeout(z, 1100));
+      const res = await fetch(PPPlaces.reverseUrl(need[i].lat, need[i].lng), { headers: { "Accept": "application/json", "User-Agent": NOMINATIM_UA } });
+      if (!res.ok) continue;
+      const row = { ...PPPlaces.fromNominatim(need[i].lat, need[i].lng, await res.json()), user_id: OWNER };
+      const up = await db.from("location_names").upsert(row, { onConflict: "user_id,key" });
+      if (!up.error) map[row.key] = row;
+    } catch { /* a failed lookup leaves "Unknown place" */ }
+  }
+  return map;
+}
+/* V2.3: one day's stays and trips, named (the Day timeline's Places lane uses the same PPPlaces.day). */
+async function dayPlaces(date: string, lookups = 6) {
+  const lo = PPPlaces.dayStart(date) - 12 * 3600000, hi = PPPlaces.dayStart(addDays(date, 1));
+  const [vis, trp, pl] = await Promise.all([
+    owned("location_visits").is("archived_at", null).lt("start_time", new Date(hi).toISOString()).gte("end_time", new Date(lo).toISOString()).order("start_time"),
+    owned("location_trips").is("archived_at", null).lt("start_time", new Date(hi).toISOString()).gte("end_time", new Date(lo).toISOString()).order("start_time"),
+    owned("points_of_interest").is("archived_at", null),
+  ]);
+  if (vis.error) return { error: vis.error.message + " (has migration 20261218017100_location been run?)" };
+  const pings = (vis.data || []).length ? [] : (await pingsBetween(new Date(lo).toISOString(), new Date(hi).toISOString())).rows;
+  const raw = { visits: vis.data || [], trips: trp.data || [], pings, places: pl.data || [], names: {} };
+  const first = PPPlaces.day(date, raw);
+  raw.names = await placeNames(first.stays, raw.places, lookups);
+  return { day: PPPlaces.day(date, raw) };
+}
+tool("get_day_places", {
+  description: "Where the owner was on one day, in plain words: the stays (from–to, place name: a saved place such as Home or Work within 150 m, else the street or area, the city when outside Berlin, else 'Unknown place'; distance from Home) and the trips between them (from–to, mode such as walk, subway, train, bike, car, flight, minutes, km). From the imported Google Timeline, or from the phone's live points (OwnTracks) grouped into stays of 10+ minutes. Read-only. Use it for day reports and 'where was I on Saturday'.",
+  inputSchema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)") }),
+  handler: async (a: { date?: string }) => {
+    const d = a.date || berlinToday(), r = await dayPlaces(d);
+    if (r.error) return fail(r.error);
+    const x = r.day!;
+    // deno-lint-ignore no-explicit-any
+    const stays = x.stays.map((s: any) => ({ from: s.from, to: s.to, minutes: s.minutes, place: s.name, named_by: s.kind === "place" ? "saved place" : s.kind === "area" ? "map area" : "unknown", km_from_home: s.km_from_home, source: s.source }));
+    // deno-lint-ignore no-explicit-any
+    const trips = x.trips.map((t: any) => ({ from: t.from, to: t.to, minutes: t.minutes, mode: t.modeLabel, km: t.distance_m == null ? null : Math.round(t.distance_m / 100) / 10 }));
+    return ok({ date: d, source: x.source === "import" ? "Google Timeline import" : x.source === "live" ? "phone (live points)" : null, stays, trips, note: stays.length || trips.length ? undefined : "No location data for this day." });
   },
 });
 
@@ -3341,7 +3419,14 @@ const DAY_METRICS = ["sleepScore", "mood", "stressAvg", "steps", "restingHr", "w
 tool("get_day", {
   description: "Everything about one day, as on the Day page: a summary (sleep score, mood and how it was worked out, stress, workout yes/no, tasks done, spending); the mood with its inputs (the owner's check-in always wins; otherwise personal cards read from conversation, note sentiment, then sleep and stress) and emotions; 'from_our_conversations' (every summary bullet and topic of the day); then per pillar (health, money, work, people, spirit, admin) the saved conversation cards with their FULL text, kind, tone, emotions and people, plus that pillar's data (sleep, workouts with top sets, meals; spent, received and transactions; work tasks and project updates; who the owner was in touch with and each person's moments with tone; mood, check-in, experiences, a pending journal suggestion; admin tasks and events). Pillars with nothing are listed in nothing_logged. A missing value is null, never 0. Read-only; the journal text is never included. Use it for 'how was my Tuesday' or before a daily review.",
   inputSchema: z.object({ date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)") }),
-  handler: async (a: { date?: string }) => { const d = a.date || berlinToday(); return ok(PPDay.brief(PPDay.build(d, await dayRaw(d, d)))); },
+  handler: async (a: { date?: string }) => {
+    const d = a.date || berlinToday(), out = PPDay.brief(PPDay.build(d, await dayRaw(d, d)));
+    // V2.3: where the owner was (cached place names only here; get_day_places looks up new ones)
+    const pl = await dayPlaces(d, 0).catch(() => null);
+    // deno-lint-ignore no-explicit-any
+    if (pl && pl.day && (pl.day.stays.length || pl.day.trips.length)) out.places = { stays: pl.day.stays.map((s: any) => s.from + "–" + s.to + " " + s.name), trips: pl.day.trips.map((t: any) => t.from + "–" + t.to + " " + t.modeLabel + " (" + t.minutes + " min)"), more: "get_day_places has the details" };
+    return ok(out);
+  },
 });
 tool("get_days", {
   description: "The same day data for a range of dates (at most 92 days), for trends and weekly reviews. Without metrics it returns each day's summary line (sleep score, mood, stress, workout, tasks done, spending); with metrics it returns one series per metric as [date, value] pairs plus the average, with null where a day has no data. Pass full: true (ranges up to 14 days) for every day in the get_day form.",
@@ -3630,6 +3715,9 @@ tool("upsert_health_day", {
     bodyBatteryDrained: z.number().int().min(0).max(200).nullable().optional(),
     bodyBatteryCurve: z.array(z.tuple([z.number().min(0).max(24), z.number().min(0).max(100)])).max(96).nullable().optional()
       .describe("optional points across the day as [hour, value], e.g. [[0,41],[6.5,78]]"),
+    stressSeries: z.array(z.tuple([z.number().min(0).max(24), z.number().min(-2).max(100)])).max(480).nullable().optional()
+      .describe("V2.3: Garmin's stress timeline as [hour, stress], e.g. every 15 or 3 minutes: [[0.25,22],[0.5,25]]. Negative values (Garmin's 'rest' / 'activity' markers) are dropped. Feeds the Day timeline's stress lane"),
+    stress_series: z.array(z.tuple([z.number().min(0).max(24), z.number().min(-2).max(100)])).max(480).nullable().optional().describe("same as stressSeries"),
     stressAvg: pct(), stressLowMinutes: mins(), stressMediumMinutes: mins(), stressHighMinutes: mins(),
     steps: z.number().int().min(0).max(100000).nullable().optional(),
     stepsGoal: z.number().int().min(0).max(100000).nullable().optional().describe("Garmin's goal for that day"),
@@ -3651,6 +3739,9 @@ tool("upsert_health_day", {
       stress_high_minutes: a.stressHighMinutes, steps: a.steps, steps_goal: a.stepsGoal, intensity_minutes: a.intensityMinutes,
       active_calories: a.activeCalories, vo2_max: a.vo2Max, training_readiness: a.trainingReadiness, source: a.source,
     };
+    const ss = a.stressSeries !== undefined ? a.stressSeries : a.stress_series;
+    // deno-lint-ignore no-explicit-any
+    if (ss !== undefined) fields.stress_series = ss === null ? null : ss.filter((p: any) => p[1] >= 0).map((p: any) => [Math.round(p[0] * 1000) / 1000, Math.round(p[1])]).sort((x: any, y: any) => x[0] - y[0]);
     if (!Object.values(fields).some((v) => v !== undefined)) return fail("Nothing to save: send at least one measured field.");
     const r = await healthUpsert("health_daily", { date }, fields, ["updated_at", "synced_at"]);
     if (r.error) return fail(r.error);
@@ -6410,7 +6501,7 @@ tool("chapter", {
   },
 });
 tool("milestone", {
-  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). The page updates by itself. Only store what the owner said.",
+  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). Trips away from Berlin found in the location history (6+ hours more than 50 km from Home) appear as proposed travel milestones on the Life map's Places lane, titled like 'City, 3–5 May 2026': confirm one, rename it (edit with a new title) or archive it when it is wrong (it is not found again). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed milestone"), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
@@ -7009,7 +7100,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.8.0";
+const CONNECTOR_VERSION = "2.9.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};

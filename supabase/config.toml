@@ -13,3 +13,6 @@ verify_jwt = false
 
 [functions.comm-mail]
 verify_jwt = false
+
+[functions.owntracks]
+verify_jwt = false

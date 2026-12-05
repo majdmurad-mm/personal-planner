@@ -1,0 +1,114 @@
+// owntracks: the receiver for the OwnTracks phone app (HTTP mode). Planner V2.3.
+//
+// OwnTracks posts JSON ({ _type: "location", lat, lon, tst, acc, alt, vel, batt, ... }) with HTTP Basic auth.
+// The username is location_settings.owntracks_user; the password is checked against owntracks_token_hash (SHA-256,
+// hex), which the owner makes on Places and map (the password is shown once there and never stored).
+// - Anything without valid Basic auth: 401. Wrong method: 405. Too large: 413. Too many requests: 429.
+// - Paused (location_settings.paused): the ping is accepted and ignored.
+// - Location messages are written to gps_pings with source 'owntracks'. Other message types are acknowledged.
+// - Retention: when retention_months is set, raw points older than that are deleted at most once a day, after their
+//   stays are kept in location_visits (source 'owntracks-kept'). Nothing is deleted while it is empty.
+// - Logs never contain coordinates, usernames or passwords: only counts and status words.
+// The response is a JSON array ([]), which is what OwnTracks expects.
+import { createClient } from "@supabase/supabase-js";
+import "../_shared/places.js";
+// deno-lint-ignore no-explicit-any
+const PP = (globalThis as any).PPPlaces;
+
+const BUILD = "__BUILD_COMMIT__";
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const JSON_HEADERS = { "content-type": "application/json" };
+const reply = (status: number, body: unknown = []) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+
+// Rate limits (per function instance): failed logins per address, and accepted posts per user.
+const fails = new Map<string, { n: number; until: number }>();
+const posts = new Map<string, number[]>();
+const MAX_FAILS = 8, LOCK_MS = 15 * 60000, MAX_POSTS_PER_MIN = 30, MAX_BODY = 64 * 1024;
+
+async function sha256(s: string): Promise<string> {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+function sameText(a: string, b: string): boolean {   // constant-time compare of two hex strings
+  if (a.length !== b.length) return false;
+  let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+function basic(req: Request): { user: string; pass: string } | null {
+  const h = req.headers.get("authorization") || "";
+  const m = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(h.trim()); if (!m) return null;
+  let raw = ""; try { raw = atob(m[1]); } catch { return null; }
+  const i = raw.indexOf(":"); if (i < 1) return null;
+  return { user: raw.slice(0, i).trim().toLowerCase(), pass: raw.slice(i + 1) };
+}
+
+// deno-lint-ignore no-explicit-any
+async function prune(s: any) {
+  if (!s.retention_months) return;
+  const dayMs = 86400000, now = Date.now();
+  if (s.last_pruned_at && now - Date.parse(s.last_pruned_at) < dayMs) return;
+  const cutoff = new Date(now - s.retention_months * 30.44 * dayMs).toISOString();
+  // keep the stays of the points about to go (days that have no visits yet)
+  const old = await db.from("gps_pings").select("recorded_at,lat,lng,source").eq("user_id", s.user_id).lt("recorded_at", cutoff).order("recorded_at").limit(20000);
+  if (old.error) { console.log("prune: read failed"); return; }
+  const pts = old.data || [];
+  if (pts.length) {
+    // imported points' days already have their visits (location_visits from Google): keep stays of the live points only
+    // deno-lint-ignore no-explicit-any
+    const g = PP.group(pts.filter((p: any) => p.source !== "import"));
+    // deno-lint-ignore no-explicit-any
+    const rows = g.stays.map((v: any) => ({ user_id: s.user_id, start_time: new Date(v.start).toISOString(), end_time: new Date(v.end).toISOString(), lat: v.lat, lng: v.lng, source: "owntracks-kept" }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const up = await db.from("location_visits").upsert(rows.slice(i, i + 500), { onConflict: "user_id,start_time", ignoreDuplicates: true });
+      if (up.error) { console.log("prune: keeping stays failed, nothing deleted"); return; }
+    }
+    // only the points whose stays were just kept (up to the last one read), never anything newer than the cutoff
+    const del = await db.from("gps_pings").delete().eq("user_id", s.user_id).lte("recorded_at", pts[pts.length - 1].recorded_at).lt("recorded_at", cutoff);
+    if (del.error) { console.log("prune: delete failed"); return; }
+    console.log("prune: kept " + rows.length + " stays, removed points older than the retention");
+  }
+  await db.from("location_settings").update({ last_pruned_at: new Date().toISOString() }).eq("user_id", s.user_id);
+}
+
+Deno.serve(async (req: Request) => {
+  const url = new URL(req.url);
+  if (req.method === "GET" && url.pathname.endsWith("/health")) return reply(200, { ok: true, build: BUILD });
+  if (req.method !== "POST") return reply(405, { error: "POST only" });
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+  const f = fails.get(ip);
+  if (f && f.until > Date.now()) return reply(429, { error: "too many failed attempts, try later" });
+
+  const cred = basic(req);
+  const fail = () => { const x = fails.get(ip) || { n: 0, until: 0 }; x.n++; if (x.n >= MAX_FAILS) { x.until = Date.now() + LOCK_MS; x.n = 0; } fails.set(ip, x); console.log("auth: rejected"); return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { ...JSON_HEADERS, "www-authenticate": 'Basic realm="planner"' } }); };
+  if (!cred || !/^[a-z0-9_-]{3,40}$/.test(cred.user) || cred.pass.length < 20 || cred.pass.length > 200) return fail();
+  const sr = await db.from("location_settings").select("*").eq("owntracks_user", cred.user).maybeSingle();
+  if (sr.error) { console.log("settings: read failed"); return reply(503, { error: "try again" }); }
+  const s = sr.data;
+  if (!s || !s.owntracks_token_hash || !sameText(await sha256(cred.pass), s.owntracks_token_hash)) return fail();
+  fails.delete(ip);
+
+  const now = Date.now(), recent = (posts.get(s.user_id) || []).filter((t) => now - t < 60000);
+  if (recent.length >= MAX_POSTS_PER_MIN) return reply(429, { error: "slow down" });
+  recent.push(now); posts.set(s.user_id, recent);
+
+  const len = +(req.headers.get("content-length") || 0); if (len > MAX_BODY) return reply(413, { error: "too large" });
+  let body: unknown; try { const t = await req.text(); if (t.length > MAX_BODY) return reply(413, { error: "too large" }); body = JSON.parse(t); } catch { return reply(400, { error: "not JSON" }); }
+  // deno-lint-ignore no-explicit-any
+  const msgs: any[] = (Array.isArray(body) ? body : [body]).filter((m) => m && typeof m === "object").slice(0, 50);
+  if (s.paused) { console.log("paused: ignored " + msgs.length); return reply(200); }
+
+  const rows = msgs.filter((m) => m._type === "location").map((m) => {
+    const lat = +m.lat, lng = +m.lon, tst = +m.tst;
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !isFinite(tst) || tst <= 0) return null;
+    const t = tst * 1000; if (t > now + 10 * 60000 || t < now - 365 * 86400000) return null;   // no future points, nothing older than a year
+    return { user_id: s.user_id, lat, lng, recorded_at: new Date(t).toISOString(), source: "owntracks", accuracy: isFinite(+m.acc) ? +m.acc : null };
+  }).filter(Boolean);
+  if (rows.length) {
+    const ins = await db.from("gps_pings").insert(rows);
+    if (ins.error) { console.log("insert: failed"); return reply(500, { error: "could not save" }); }
+    await db.from("location_settings").update({ last_ping_at: new Date().toISOString() }).eq("user_id", s.user_id);
+  }
+  console.log("ok: " + rows.length + " of " + msgs.length + " saved");
+  try { await prune(s); } catch { console.log("prune: error"); }
+  return reply(200);
+});
