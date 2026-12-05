@@ -1,10 +1,12 @@
-/* The Day page (V2.2): one date, built from pillar cards, plus trends across days. A view only: the one thing it can do
+/* The Day page (V2.2, timeline V2.3): one date, built from pillar cards, plus trends across days. A view only: the one thing it can do
    is archive a conversation summary (and remember Hide €).
    The host hands over load(from, to) → the raw rows for that range; PPDay.build (supabase/functions/_shared/day.js,
    the same code the connector uses) turns them into a day: the stats strip, "From our conversations" (every bullet of
    every summary saved that day), then one card per pillar that had something (Health, Money, Work, People, Spirit,
    Admin), each with what we talked about and that pillar's own data. The mood is PPMood.day, the same everywhere.
-   On phones the cards are collapsed to their header and key number; a tap opens one. */
+   On phones the cards are collapsed to their header and key number; a tap opens one.
+   V2.3: under the stats strip, the 24-hour timeline (day/timeline.js): sleep, stress, body battery, places, training,
+   notes and words, things, money, at the times they happened; [−] [+] zoom; click a station to open it. */
 (function () {
   var D = window.PPDay, P = window.PPDayPage = {};
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
@@ -29,7 +31,7 @@
 
   P.mount = function (host, o) {
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
-    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light", open: {}, hide: readHide() };
+    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light", open: {}, hide: readHide(), tlz: 0 };
     root.innerHTML = '<link rel="stylesheet" href="' + (o.css || "day/day.css") + '"><div class="dp"></div>';
     var dp = root.querySelector(".dp");
     function readHide() { try { return localStorage.getItem("pp_hide_amounts") !== "0"; } catch (e) { return true; } }   // the same switch as Money, Home and the ledger
@@ -41,7 +43,7 @@
       var r = need(), key = r[0] + ".." + r[1];
       if (S.rawKey === key && S.raw) return Promise.resolve();
       S.loading = true; draw();
-      return Promise.resolve(o.load(r[0], r[1])).then(function (raw) { S.raw = raw || {}; S.rawKey = key; S.err = ""; }, function (e) { S.raw = {}; S.rawKey = ""; S.err = "This day couldn’t be loaded. Check your connection and try again."; if (window.console) console.warn(e); }).then(function () { S.loading = false; draw(); });
+      return Promise.resolve(o.load(r[0], r[1])).then(function (raw) { S.raw = raw || {}; S.rawKey = key; S.err = ""; }, function (e) { S.raw = {}; S.rawKey = ""; S.err = "This day couldn’t be loaded. Check your connection and try again."; if (window.console) console.warn(e); }).then(function () { S.loading = false; draw(); if (S.tab === "day" && S.raw && !S.err && o.onLoaded) o.onLoaded(S.date, S.raw); });
     }
     function head() {
       var isToday = S.date === S.today, trends = S.tab === "trends";
@@ -146,6 +148,8 @@
       h += '<div class="strip" role="group" aria-label="The day in numbers" tabindex="0">' +
         tile("health", "Sleep score", dash(s.sleepScore)) + tile("spirit", "Mood", s.mood == null ? "—" : s.mood + "<small>/100</small>", m ? m.basisText : null) + tile("health", "Stress", dash(s.stressAvg)) +
         tile("health", "Workout", s.workout ? "Yes" : "No") + tile("admin", "Tasks done", String(s.tasksDone)) + tile("task", "Spent", money(s.spending)) + "</div>";
+      // V2.3: the 24-hour timeline (day/timeline.js), under the stats strip
+      if (window.PPDayTimeline) { var nowD = new Date(), nowMin = nowD.getHours() * 60 + nowD.getMinutes(); h += window.PPDayTimeline.html(window.PPDayTimeline.model(S.date, S.raw, { today: S.today, nowMin: nowMin }), { zoom: S.tlz, hide: S.hide, money: function (v) { return S.hide ? "€ ••" : moneyRaw(v); } }); }
       if (d.overview || d.summaries) {
         var ov = d.overview || { bullets: [], topics: [], unsorted: [] };
         h += '<section class="ov" aria-label="From our conversations"><h2><i class="ic">' + ICON.chat + "</i>From our conversations<small>saved by Claude, not in your notes</small></h2>" +
@@ -188,8 +192,21 @@
     }
     function go(date, tab) { if (date) { S.date = date; S.open = {}; } if (tab) S.tab = tab; if (o.onChange) o.onChange(S.date, S.tab); return load(); }
     dp.addEventListener("click", function (e) {
-      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-date],[data-retry],[data-archive],[data-back],[data-toggle],[data-pillar],[data-person],[data-notes],[data-hide]"); if (!t || t.disabled) return; var d = t.dataset;
+      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-date],[data-retry],[data-archive],[data-back],[data-toggle],[data-pillar],[data-person],[data-notes],[data-hide],[data-tlzoom],[data-tlplace],[data-tlnote],[data-tlworkout],[data-tltask],[data-tlevent],[data-tlov]"); if (!t || t.disabled) return; var d = t.dataset;
       if (d.hide != null) { S.hide = !S.hide; try { localStorage.setItem("pp_hide_amounts", S.hide ? "1" : "0"); } catch (x) { /* this browser only */ } draw(); var hb = dp.querySelector("[data-hide]"); if (hb) hb.focus({ preventScroll: true }); return; }
+      if (d.tlzoom) {
+        var sc = dp.querySelector(".tl-scroll"), mid = sc ? (sc.scrollLeft + sc.clientWidth / 2) / sc.scrollWidth : 0.5;
+        S.tlz = Math.max(0, Math.min(3, S.tlz + +d.tlzoom)); draw();
+        var sc2 = dp.querySelector(".tl-scroll"); if (sc2) sc2.scrollLeft = mid * sc2.scrollWidth - sc2.clientWidth / 2;
+        var zb = dp.querySelector('[data-tlzoom="' + d.tlzoom + '"]:not([disabled])') || dp.querySelector("[data-tlzoom]:not([disabled])"); if (zb) zb.focus({ preventScroll: true });
+        return;
+      }
+      if (d.tlplace) { var pp = d.tlplace.split("|"); if (o.onOpenPlace) o.onOpenPlace(+pp[0], +pp[1], pp.slice(2).join("|")); return; }
+      if (d.tlnote) { if (o.onOpenNote) o.onOpenNote(d.tlnote); return; }
+      if (d.tlworkout) { if (o.onOpenWorkout) o.onOpenWorkout(d.tlworkout); else if (o.onOpenPillar) o.onOpenPillar("health"); return; }
+      if (d.tltask) { if (o.onOpenTask) o.onOpenTask(d.tltask); return; }
+      if (d.tlevent) { if (o.onOpenEvent) o.onOpenEvent(d.tlevent); return; }
+      if (d.tlov) { var ovs = dp.querySelector(".ov"); if (ovs) { ovs.scrollIntoView({ behavior: "smooth", block: "start" }); var h2 = ovs.querySelector("h2"); if (h2) { h2.tabIndex = -1; h2.focus({ preventScroll: true }); } } return; }
       if (d.back != null && S.back) { if (o.onBack) o.onBack(S.back); return; }   // back to where the day was opened from
       if (d.go) go(d.go === "today" ? S.today : D.add(S.date, +d.go));
       else if (d.tab) go(null, d.tab);
@@ -202,6 +219,17 @@
       else if (d.retry) { S.rawKey = ""; load(); }
       else if (d.archive && o.onArchiveSummary) { t.disabled = true; Promise.resolve(o.onArchiveSummary(d.archive)).then(function () { S.rawKey = ""; load(); }, function () { t.disabled = false; }); }
     });
+    // V2.3: the timeline's details on hover and on keyboard focus
+    function tlTip(b) {
+      var tl = b.closest(".tl"), tip = tl && tl.querySelector(".tl-tip"); if (!tip) return;
+      tip.textContent = b.getAttribute("data-tip"); tip.hidden = false;
+      var r = b.getBoundingClientRect(), hr = tl.getBoundingClientRect(), w = tip.offsetWidth, left = Math.max(r.left, hr.left), x = left - hr.left + Math.min(r.width, 40) / 2;
+      tip.style.left = Math.max(4, Math.min(hr.width - w - 4, x - w / 2)) + "px"; tip.style.top = (r.top - hr.top - tip.offsetHeight - 6) + "px";
+    }
+    function tlHide() { var tip = dp.querySelector(".tl-tip"); if (tip) tip.hidden = true; }
+    dp.addEventListener("pointerover", function (e) { var b = e.target.closest && e.target.closest(".tl [data-tip]"); if (b) tlTip(b); });
+    dp.addEventListener("pointerout", function (e) { if (e.target.closest && e.target.closest(".tl [data-tip]")) tlHide(); });
+    dp.addEventListener("focusin", function (e) { var b = e.target.closest && e.target.closest(".tl [data-tip]"); if (b) tlTip(b); else tlHide(); });
     dp.addEventListener("change", function (e) { if (e.target.id === "dpDate" && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) go(e.target.value); });
     dp.addEventListener("keydown", function (e) {
       var t = e.target.closest && e.target.closest(".pt[data-date]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(t.dataset.date, "day"); return; }

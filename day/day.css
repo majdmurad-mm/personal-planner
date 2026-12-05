@@ -113,6 +113,58 @@ h1{font:500 clamp(26px,5cqw,40px)/1.1 var(--disp);letter-spacing:-.01em;margin-t
 .ch .pt{fill:var(--c);stroke:var(--card);stroke-width:2;cursor:pointer;outline:none}.ch rect.pt,.ch .pt.sm{stroke-width:0}
 .ch .pt:hover,.ch .pt:focus-visible{fill:var(--text)}
 .ch .base{stroke:var(--line);stroke-width:1}.ch .ax{font:10px var(--sans);fill:var(--muted)}
+/* V2.3: the 24-hour timeline, in the Life map's language: thin lanes in pillar colours, small stations */
+.tl{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px 10px;margin-bottom:14px}
+.tl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.tl-head h2{font:500 18px/1.2 var(--disp)}
+.tl-zoom{display:inline-flex;align-items:center;gap:6px}.tl-zoom .btn{min-width:36px;text-align:center;padding:4px 10px;font-size:16px}
+.tl-zl{font-size:13px;color:var(--muted);min-width:68px;text-align:center}
+.tl{--lw:118px}
+.tl-scroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;border-radius:8px}
+.tl-inner{position:relative;width:calc(var(--lw) + (100% - var(--lw)) * var(--z,1))}
+.tl-grid{position:absolute;top:0;bottom:0;left:var(--lw);right:0;pointer-events:none;z-index:2}
+.tl-row{position:relative;display:flex;min-height:34px;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.tl-row.ax{height:22px;min-height:22px;border-bottom:1px solid var(--line)}
+.tl-lab{position:sticky;left:0;z-index:6;flex:0 0 var(--lw);background:var(--card);display:flex;flex-direction:column;justify-content:center;border-left:3px solid var(--c);padding:2px 8px;min-width:0}
+.tl-lab.ax{border:0}
+.tl-lab b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tl-lab small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-cell{position:relative;flex:1 1 auto;min-width:0;overflow-x:clip}
+.tl-tick{position:absolute;top:0;bottom:0;border-left:1px dashed color-mix(in srgb,var(--line) 80%,transparent)}
+.tl-tick i{position:absolute;top:4px;left:4px;font:normal 12px/1 var(--sans);color:var(--muted);white-space:nowrap}.tl-tick small{font-size:12px}
+.tl-mid{position:absolute;top:22px;bottom:0;border-left:1.5px solid var(--muted);opacity:.6}
+.tl-now{position:absolute;top:0;bottom:0;border-left:2px solid var(--area-time);z-index:3}
+.tl-now i{position:absolute;top:4px;left:4px;font:600 12px/1 var(--sans);color:var(--text);background:var(--card);padding:0 3px;border-radius:4px}
+.tl-track{position:relative;height:34px}
+.tl-it{position:absolute;top:7px;height:20px;border-radius:5px;outline-offset:1px}
+.tl-bl{background:color-mix(in srgb,var(--c) 22%,var(--card));border:1px solid color-mix(in srgb,var(--c) 70%,transparent);overflow:hidden;display:flex;align-items:center;padding:0 5px;min-width:6px}
+.tl-bl .tx{position:relative;font-size:12px;line-height:1;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-bl.unk{border-style:dashed}
+.tl-bl.band{top:13px;height:8px;padding:0;border-radius:4px;background:color-mix(in srgb,var(--c) 30%,transparent);border:0}
+.tl-bl.band .tx{position:absolute;left:8px;top:-12px;font-size:12px;color:var(--muted);background:var(--card);padding:0 4px;border-radius:4px}
+.tl-bl .stg{position:absolute;left:0;right:0;bottom:0;height:5px;display:flex}.stg i{display:block;height:100%}
+.stg .s-deep{background:color-mix(in srgb,var(--c) 95%,#000)}.stg .s-light{background:color-mix(in srgb,var(--c) 55%,transparent)}.stg .s-rem{background:color-mix(in srgb,var(--c) 75%,#fff)}.stg .s-awake{background:var(--line)}
+.tl-trip{top:16px;height:3px;border-radius:2px;background:color-mix(in srgb,var(--c) 70%,transparent);display:flex;justify-content:center}
+.tl-trip span{position:relative;top:-9px;font-size:12px;line-height:1;background:var(--card);border-radius:4px;padding:0 1px}
+.tl-trip::before{content:"";position:absolute;inset:-8px 0}
+.tl-st{width:12px;height:12px;top:11px;margin-left:-6px;border-radius:50%;background:var(--card);border:2px solid var(--c)}
+.tl-st.done{background:var(--c)}.tl-st.chat{border-radius:3px;transform:rotate(45deg)}
+.tl-st::before{content:"";position:absolute;inset:-8px}
+.tl-st i{display:none}
+.tl-ser{top:3px;height:28px;border-radius:0;background:none}
+.tl-ser svg{width:100%;height:100%;display:block;overflow:visible}
+.tl-ser polyline{fill:none;stroke:var(--c);stroke-width:1.6;vector-effect:non-scaling-stroke}
+.tl-ser polygon.area{fill:color-mix(in srgb,var(--c) 18%,transparent);stroke:none}
+.tl-ser line{stroke-width:2;vector-effect:non-scaling-stroke}
+.lv-rest{stroke:#4F8FB8;--c:#4F8FB8}.lv-low{stroke:#3E9A6A;--c:#3E9A6A}.lv-medium{stroke:#D08A1E;--c:#D08A1E}.lv-high{stroke:#C4452D;--c:#C4452D}
+.tl-it:hover,.tl-it:focus-visible{z-index:4;filter:brightness(1.06);box-shadow:0 0 0 2px var(--text)}
+.tl-ser:hover,.tl-ser:focus-visible{box-shadow:inset 0 0 0 2px var(--text)}
+.tl-un{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding:0 4px 6px;position:sticky;left:var(--lw);z-index:5;max-width:min(100%,calc(100vw - 60px))}
+.tl-unl{font-size:12px;color:var(--muted)}
+.tl-chip{font-size:12px;line-height:1.2;padding:3px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--c) 60%,transparent);background:color-mix(in srgb,var(--c) 12%,var(--card));color:var(--text);max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-chip:hover,.tl-chip:focus-visible{border-color:var(--text)}
+.tl-track.empty{height:6px}
+.tl-tip{position:absolute;z-index:9;max-width:340px;background:var(--text);color:var(--bg);font-size:13px;line-height:1.35;padding:6px 9px;border-radius:8px;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.tl-track.empty+.tl-un{padding-top:6px}
 @container dp (max-width:900px){.strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* phones: the strip scrolls sideways, the overview first, pillar cards collapsed to header and key number */
 @container dp (max-width:640px){
@@ -128,6 +180,11 @@ h1{font:500 clamp(26px,5cqw,40px)/1.1 var(--disp);letter-spacing:-.01em;margin-t
  .ov{padding:14px}
  .ov h2 small{margin-left:0;width:100%}
  .mparts li{grid-template-columns:120px minmax(40px,1fr) 28px}
+ /* V2.3: overview first, then the timeline (it scrolls sideways, lanes stacked), then the cards */
+ .wrap{display:flex;flex-direction:column}
+ .tl{order:1;padding:10px 10px 8px}.pgrid,.nothing,.card.empty{order:2}
+ .tl{--lw:92px}
+ .tl-inner{min-width:680px}
 }
 @media (prefers-reduced-motion:no-preference){.chev{transition:transform .15s}}
 @media (forced-colors:active){.chip.emo.read{border-style:dashed}.pc{border-top-color:CanvasText}}
