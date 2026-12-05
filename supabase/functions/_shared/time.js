@@ -60,7 +60,7 @@
      own pillar set), Health → Health, Finance → Money, Sol → Spirit. Anything else is null: "No pillar". */
   /* Planner pillar (3 Dec): Maintenance is Planner (admin), Growth is Work; Time owns no tasks. "skills" stays readable for old rows. */
   T.PILLARS = ["health", "money", "time", "work", "people", "spirit", "admin", "skills"];
-  T.PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", planner: "Admin", skills: "Skills" };
+  T.PILLAR_NAME = { health: "Health", money: "Money", time: "Time and Place", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", planner: "Admin", skills: "Skills" };
   var AREA_PILLAR = { Career: "work", Finance: "money", Maintenance: "admin", Health: "health", Growth: "spirit", Relationships: "people", Sol: "spirit" };
   T.areaPillar = function (area) { return AREA_PILLAR[T.area(area)] || null; };
   T.pillarName = function (p) { return T.PILLAR_NAME[p] || "No pillar"; };

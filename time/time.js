@@ -9,7 +9,7 @@
 (function () {
   var T = window.PPTime, P = window.PPTimePage = {};
   var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"]], ZOOMS = [["life", "Life"], ["year", "Year"]];   // the Week moved to the Planner pillar (3 Dec): a week link opens the Planner
-  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["admin", "Admin"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"], ["places", "Places"]];
+  var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time and Place"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["admin", "Admin"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"], ["places", "Places"]];
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var h1 = function (min) { if (min == null) return "—"; var h = Math.round(min / 6) / 10; return String(h).replace(".", ",") + " h"; };
   var hNum = function (h) { return h == null ? "—" : String(Math.round(h * 10) / 10).replace(".", ","); };
@@ -98,7 +98,7 @@
       var st = M.stat, date = dt(M.today).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
       var note = !M.s.workSet ? '<p class="tm-assume"><span><b>Free hours are assumed:</b> your work hours are not set, so work is not counted yet.</span> <button type="button" class="pp-btn br sm" data-act="myweek">Set your work hours</button></p>'
         : '<p class="tm-sub2">Work ' + esc(daysText(M.s.workDays) + " " + T.hhmm(M.s.workStart) + "–" + T.hhmm(M.s.workEnd)) + " · sleep " + esc(T.hhmm(M.win.start) + "–" + T.hhmm(M.win.end)) + (M.win.source === "garmin" ? " (from Garmin)" : M.win.source === "default" ? " (assumed)" : "") + ' <button type="button" class="pp-btn quiet sm" data-act="myweek">My week</button></p>';
-      return '<header class="tm-top"><div><h1 class="tm-t" tabindex="-1">Time <span>· ' + esc(date) + '</span></h1><p class="tm-stat"><b>' + hNum(st.free_hours_left) + " h</b> free left this week" + (M.s.workSet ? "" : " <em>assumed</em>") + " · " + hNum(st.planned_hours_left) + " h of it planned</p></div>" + note + "</header>" +
+      return '<header class="tm-top"><div><h1 class="tm-t" tabindex="-1">Time and Place <span>· ' + esc(date) + '</span></h1><p class="tm-stat"><b>' + hNum(st.free_hours_left) + " h</b> free left this week" + (M.s.workSet ? "" : " <em>assumed</em>") + " · " + hNum(st.planned_hours_left) + " h of it planned</p></div>" + note + "</header>" +
         (S.myweek ? myWeekForm(M) : "");
     }
     function myWeekForm(M) {
@@ -112,7 +112,7 @@
         '<div class="tm-acts"><button class="pp-btn br primary">Save my week</button><button type="button" class="pp-btn br" data-act="myweek">Close</button>' + (S.msg ? '<span class="tm-msg' + (S.msgBad ? " pp-bad" : "") + '" role="status">' + esc(S.msg) + "</span>" : "") + "</div></form>";
     }
     function rail(M) {
-      return '<nav class="tm-rail" role="tablist" aria-label="Time">' + TABS.map(function (t) {
+      return '<nav class="tm-rail" role="tablist" aria-label="Time and Place">' + TABS.map(function (t) {
         var sub = t[0] === "past" ? "since " + M.birth.slice(0, 4) : t[0] === "present" ? dt(M.today).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "to " + M.end.slice(0, 4);
         return '<button role="tab" id="tab-' + t[0] + '" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '" tabindex="' + (S.tab === t[0] ? 0 : -1) + '" class="tm-rt' + (S.tab === t[0] ? " on" : "") + '"><i></i><b>' + t[1] + "</b><span>" + esc(sub) + "</span></button>";
       }).join('<span class="tm-rl" aria-hidden="true"></span>') + "</nav>";

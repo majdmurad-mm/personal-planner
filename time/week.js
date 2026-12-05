@@ -9,7 +9,7 @@
   var PAD = function (n) { return (n < 10 ? "0" : "") + n; };
   var hhmm = function (m) { m = ((Math.round(m) % 1440) + 1440) % 1440; return Math.floor(m / 60) + ":" + PAD(m % 60); };
   var dur = function (min) { return min >= 60 ? (Math.round(min / 6) / 10 + " h").replace(".", ",") : Math.round(min) + " min"; };
-  var NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", skills: "Skills" };
+  var NAME = { health: "Health", money: "Money", time: "Time and Place", work: "Work", people: "People", spirit: "Spirit", skills: "Skills" };
   var KIND = { task: "Task", event: "Event", habit: "Habit", workout: "Workout", work: "Work block" };
   function ring(v, max, col) {
     var r = 15, c = 2 * Math.PI * r, f = max ? Math.max(0, Math.min(1, v / max)) : 0;

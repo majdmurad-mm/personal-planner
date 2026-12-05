@@ -16,7 +16,7 @@
   P.LIST = [
     { key: "health", name: "Health", colour_token: "health", icon: "heart", position: 1, stat_function: "get_health_stat", holds: "body, training, rest, food, medical" },
     { key: "money", name: "Money", colour_token: "task", icon: "coins", position: 2, stat_function: "get_money_stat", holds: "accounts, spending, loans, savings and investments" },
-    { key: "time", name: "Time", colour_token: "work", icon: "line", position: 3, stat_function: "get_time_stat", holds: "past, present, future: hours, free hours and what fills them" },
+    { key: "time", name: "Time and Place", colour_token: "work", icon: "line", position: 3, stat_function: "get_time_stat", holds: "when and where: past, present, future, free hours, and the places I've been and like" },
     { key: "work", name: "Work", colour_token: "work", icon: "briefcase", position: 4, stat_function: "get_work_stat", holds: "Google and ArdForm Geo: work projects, deadlines and hours" },
     { key: "people", name: "People", colour_token: "people", icon: "people", position: 5, stat_function: "get_people_stat", holds: "relationships" },
     { key: "spirit", name: "Spirit", colour_token: "spirit", icon: "spark", position: 6, stat_function: "get_spirit_stat", holds: "mood, reflection, music, travel, experiences" },
@@ -27,7 +27,7 @@
   P.KEYS = P.LIST.map(function (p) { return p.key; });
   P.byKey = function (k, list) { return (list || P.LIST).filter(function (p) { return p.key === k; })[0] || null; };
   /* "planner" was this pillar's key until 4 Dec (Follow-up): it still reads as Admin */
-  P.alias = function (k) { return k === "planner" ? "admin" : k; };
+  P.alias = function (k) { return k === "planner" ? "admin" : k === "place" || k === "places" ? "time" : k; };   // V2.4: "place" reads as Time and Place
   P.name = function (k) { k = P.alias(k); var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.name : "No pillar"; };
   P.token = function (k) { k = P.alias(k); var p = P.byKey(k) || P.byKey(k, P.ARCHIVED); return p ? p.colour_token : "none"; };
   /* The five Data parts: where the data comes from. Neutral, never a pillar colour. */
@@ -40,7 +40,7 @@
   ];
 
   /* ---------- the old free-text area, read as a pillar (the same reading as pillar_from_area() in SQL) ---------- */
-  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "admin", home: "admin", admin: "admin", planner: "admin", time: "time",
+  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "admin", home: "admin", admin: "admin", planner: "admin", time: "time", place: "time", places: "time",
     relationships: "people", people: "people", sol: "spirit", life: "spirit", spirit: "spirit", growth: "spirit", learning: "skills", self: "spirit", skills: "skills" };   // Follow-up: Growth → Spirit (learning → Skills)
   P.fromArea = function (area) { if (Array.isArray(area)) area = area[0]; return FROM_AREA[String(area == null ? "" : area).trim().toLowerCase()] || null; };
   /* Time owns no tasks any more (Planner, 3 Dec): admin is the Planner pillar. Kept for old callers; always null. */

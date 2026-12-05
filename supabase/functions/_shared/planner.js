@@ -10,7 +10,7 @@
 (function (g) {
   var L = {}, T = function () { return g.PPTime; };
   var day10 = function (s) { return s ? String(s).slice(0, 10) : null; };
-  L.PILLAR_NAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", planner: "Admin", skills: "Skills" };
+  L.PILLAR_NAME = { health: "Health", money: "Money", time: "Time and Place", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", planner: "Admin", skills: "Skills" };
   L.COUNTERS = ["work", "health", "people", "money", "admin"];
 
   /* "call the landlord 10:00" → { title: "call the landlord", time: "10:00" }. Understands 10:00, 10.30, 10h, 10am, 3pm, "at 10". */
