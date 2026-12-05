@@ -81,7 +81,7 @@
     (raw.notes || []).filter(function (n) { return String(n.date).slice(0, 10) === date && !n.archivedAt; }).forEach(function (n) {
       var j = TL.isJournal(n), label = j ? "journal entry" : (n.title || "note"), s = minOf(n.createdAt || n.created_at, date);
       if (s == null && n.timeOfDay) s = hhmm(n.timeOfDay);
-      var it = { kind: "station", s: s, title: label, short: j ? "journal" : label, detail: (s != null ? clk(s) + " · " : "") + (j ? "journal entry (its text stays private)" : (n.noteType || "note")), pillar: "spirit", open: { note: n.id } };
+      var it = { kind: "station", s: s, title: label, short: j ? "journal entry" : "note", /* a title only on hover or focus */ detail: (s != null ? clk(s) + " · " : "") + (j ? "journal entry (its text stays private)" : (n.noteType || "note")), pillar: "spirit", open: { note: n.id } };
       if (s == null) { it.kind = "chip"; nu.push(it); } else nw.push(it);
     });
     (raw.summaries || []).filter(function (c) { return String(c.date).slice(0, 10) === date && !c.archived_at; }).forEach(function (c) {
