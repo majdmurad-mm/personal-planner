@@ -114,7 +114,12 @@
       note: v == null ? "No balances yet." : null });
   };
   /* Time: free hours left this week, from PPTime.stat(); lastWeekFree (hours) gives the trend when known. */
-  P.timeStat = function (st, today, lastWeekFree) {
+  P.timeStat = function (st, today, lastWeekFree, placeLine) {
+    var out = P.timeStatHours(st, today, lastWeekFree);
+    if (placeLine) { out.place = placeLine; out.note = (out.note ? out.note + ". " : "") + placeLine.charAt(0).toUpperCase() + placeLine.slice(1); }   // V2.4: where, too
+    return out;
+  };
+  P.timeStatHours = function (st, today, lastWeekFree) {
     st = st || {}; var v = num(st.free_hours_left), all = num(st.free_hours), prev = num(lastWeekFree);
     var trend = all == null || prev == null ? null : all - prev > 2 ? "up" : prev - all > 2 ? "down" : "steady";
     return P.stat("time", { value: v, display: v == null ? null : String(v).replace(".", ",") + " h", label: "free hours left this week", trend: trend, trend_good: trend === "steady" || trend == null ? null : trend === "up", as_of: today || null,

@@ -8,7 +8,7 @@
    Work hours count only once they are set in "My week"; until then free hours say "assumed". Missing values show "—". */
 (function () {
   var T = window.PPTime, P = window.PPTimePage = {};
-  var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"]], ZOOMS = [["life", "Life"], ["year", "Year"]];   // the Week moved to the Planner pillar (3 Dec): a week link opens the Planner
+  var TABS = [["past", "Past"], ["present", "Present"], ["future", "Future"], ["places", "Places"]], ZOOMS = [["life", "Life"], ["year", "Year"]];   // the Week moved to the Planner pillar (3 Dec): a week link opens the Planner
   var LAYERS = [["all", "All"], ["health", "Health"], ["money", "Money"], ["time", "Time and Place"], ["work", "Work"], ["people", "People"], ["spirit", "Spirit"], ["admin", "Admin"]], VIEWS = [["mood", "Mood"], ["energy", "Energy"], ["places", "Places"]];
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var h1 = function (min) { if (min == null) return "—"; var h = Math.round(min / 6) / 10; return String(h).replace(".", ",") + " h"; };
@@ -25,12 +25,13 @@
   P.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
+    var placesH = null;   // V2.4: the Places view
     var wantWeek = o.zoom === "week"; if (wantWeek) setTimeout(function () { call("onOpenPlanner", null); }, 0);
     var S = { tab: o.tab || "past", zoom: o.zoom && o.zoom !== "week" ? o.zoom : "life", raw: null, loading: true, err: "", panel: null, msg: "", msgBad: false, layer: o.layer || "all", year: o.year || null, weekOff: 0, scale: "compressed", myweek: !!o.myweek, unblur: false };
     try { var sc = localStorage.getItem("pp.time.scale"); if (sc === "even") S.scale = "even"; } catch (e) { /* private window */ }
     var theme = o.theme || "light", ui = o.uiBase || "shared/ui/", q = o.ver ? "?v=" + o.ver : "";
     if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + q; document.head.appendChild(fl); }
-    root.innerHTML = '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.css || "time/time.css") + '"><div class="tm ppui" data-theme="' + theme + '"><div class="tm-wrap"><p class="none" style="padding:40px 0">Reading your time…</p></div></div>';
+    root.innerHTML = (o.leafletCss ? '<link rel="stylesheet" href="' + esc(o.leafletCss) + '">' : "") + '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.css || "time/time.css") + '"><div class="tm ppui" data-theme="' + theme + '"><div class="tm-wrap"><p class="none" style="padding:40px 0">Reading your time…</p></div></div>';
     var tm = root.querySelector(".tm"), $ = function (s) { return root.querySelector(s); };
     var metro = null, matrix = null, week = null, todayHandle = null, scoreCache = {};
     [].forEach.call(root.querySelectorAll("link"), function (l) { l.addEventListener("load", function () { if (metro) metro.theme(); }); });
@@ -113,7 +114,7 @@
     }
     function rail(M) {
       return '<nav class="tm-rail" role="tablist" aria-label="Time and Place">' + TABS.map(function (t) {
-        var sub = t[0] === "past" ? "since " + M.birth.slice(0, 4) : t[0] === "present" ? dt(M.today).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "to " + M.end.slice(0, 4);
+        var sub = t[0] === "places" ? "where you've been" : t[0] === "past" ? "since " + M.birth.slice(0, 4) : t[0] === "present" ? dt(M.today).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "to " + M.end.slice(0, 4);
         return '<button role="tab" id="tab-' + t[0] + '" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '" tabindex="' + (S.tab === t[0] ? 0 : -1) + '" class="tm-rt' + (S.tab === t[0] ? " on" : "") + '"><i></i><b>' + t[1] + "</b><span>" + esc(sub) + "</span></button>";
       }).join('<span class="tm-rl" aria-hidden="true"></span>') + "</nav>";
     }
@@ -272,7 +273,7 @@
       if (!scoreCache[y]) { scoreCache[y] = T.dayScores(S.raw, y + "-01-01", y + "-12-31"); scoreCache[y].places = (S.M && S.M.places) || null; }
       return scoreCache[y];
     }
-    function teardown() { if (metro) metro.destroy(); metro = null; if (matrix) matrix.destroy(); matrix = null; if (week) week.destroy(); week = null; if (todayHandle && todayHandle.destroy) todayHandle.destroy(); todayHandle = null; }
+    function teardown() { if (placesH) placesH.destroy(); placesH = null; if (metro) metro.destroy(); metro = null; if (matrix) matrix.destroy(); matrix = null; if (week) week.destroy(); week = null; if (todayHandle && todayHandle.destroy) todayHandle.destroy(); todayHandle = null; }
     function render(keep) {
       tm.dataset.theme = theme;
       if (S.loading && !S.raw) return;
@@ -281,7 +282,7 @@
       if (keep && metro && $("#metro")) { $("#head").innerHTML = header(M); var pn = $("#panel"); if (pn) pn.innerHTML = panel(M); metro.setData(metroData(M, S.tab === "future"), true); return; }
       var focusTab = root.activeElement && root.activeElement.dataset ? (root.activeElement.dataset.tab || root.activeElement.dataset.zoom || null) : null;
       teardown();
-      var body = S.tab === "past" ? past(M) : S.tab === "future" ? future(M) : present(M);
+      var body = S.tab === "past" ? past(M) : S.tab === "future" ? future(M) : S.tab === "places" ? '<div id="placesView" class="tm-places"></div>' : present(M);
       tm.innerHTML = '<div class="tm-wrap"><div id="head">' + header(M) + "</div>" + rail(M) + '<main id="view" class="tm-page" role="tabpanel" aria-labelledby="tab-' + S.tab + '">' + body + "</main></div>";
       mountParts(M);
       if (focusTab) { var f = root.querySelector('[data-tab="' + focusTab + '"],[data-zoom="' + focusTab + '"]'); if (f) f.focus(); }
@@ -302,6 +303,8 @@
           onDay: function (d) { call("onOpenDay", d, { tab: "past", zoom: "year", year: S.year || +M.today.slice(0, 4), layer: S.layer, label: "Back to the Year grid, " + (S.year || M.today.slice(0, 4)) }); },   /* the Day page shows [← Back] to this year and layer */
           onMonthWrap: function (dir) { S.year = y + dir; if (S.year > +M.today.slice(0, 4) || S.year < +M.birth.slice(0, 4)) { S.year = y; return; } render(); matrix.set({ month: dir > 0 ? 0 : 11 }); } }); matrix.set({ data: yearScores(y) }); }
       if ($("#week")) { week = window.PPWeek.mount($("#week"), { onDay: function (d) { call("onOpenDay", d, { tab: S.tab, zoom: S.zoom, label: "Back to the Week" }); }, onWeek: function (n) { S.weekOff = n === 0 ? 0 : S.weekOff + n / 7; week.set(weekData(S.M)); } }); week.set(weekData(M)); }
+      if ($("#placesView") && window.PPPlacesView) placesH = window.PPPlacesView.mount($("#placesView"), { location: S.raw.location || {}, today: M.today, theme: theme,
+        onDay: function (d) { call("onOpenDay", d, { tab: "places", label: "Back to Places" }); }, onLike: o.onLikePlace ? function (pl) { return o.onLikePlace(pl); } : null });
       if ($("#todaySlot") && o.mountToday) { var slot = $("#todaySlot"); Promise.resolve(o.mountToday(slot)).then(function (h) { todayHandle = h || null; }).catch(function () { slot.innerHTML = '<p class="none" style="padding:24px">Today could not be loaded. It is still in the Command Center.</p>'; }); }
     }
     function showPanel() { var pn = $("#panel"); if (!pn) return; pn.innerHTML = panel(S.M); var h = pn.querySelector(".tm-h2") || pn.querySelector("button"); if (h) h.focus({ preventScroll: true }); if (pn.getBoundingClientRect().top > window.innerHeight - 140) pn.scrollIntoView({ behavior: "smooth", block: "nearest" }); }

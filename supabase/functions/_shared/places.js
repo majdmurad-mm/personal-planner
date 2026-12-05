@@ -209,6 +209,7 @@
       for (var i = 0; i < cl.length; i++) if (P.dist(cl[i].lat, cl[i].lng, lat, lng) <= P.NAME_RADIUS) { c = cl[i]; break; }
       if (!c) { c = { lat: lat, lng: lng, n: 0, hours: 0, first: d, last: d }; cl.push(c); }
       c.n++; c.hours += h; if (d < c.first) c.first = d; if (d > c.last) c.last = d;
+      c.lat += (lat - c.lat) / c.n; c.lng += (lng - c.lng) / c.n;   // the middle of its visits names it
     });
     return cl.filter(function (c) { return c.n > (o.min || 1); }).map(function (c) {
       var nm = P.name(c.lat, c.lng, places, map, o);
@@ -226,6 +227,18 @@
       r.periods[k] = Math.round(((r.periods[k] || 0) + h) * 10) / 10; r.total += h;
     });
     return Object.keys(out).map(function (k) { out[k].total = Math.round(out[k].total * 10) / 10; return out[k]; }).sort(function (a, b) { return b.total - a.total; });
+  };
+  /* V2.4: the Home tile's place line for the week: "away: Bremen, 2 nights" (or "away now: …") when this week had a
+     trip, else "this week: mostly Berlin". null without data. */
+  P.weekLine = function (loc, today, o) {
+    o = o || {}; if (!loc) return null;
+    var D = P.days(loc), days = D.days; if (!D.home) return null;
+    var x = new Date(today + "T12:00:00Z"), mon = P.addDays(today, -((x.getUTCDay() + 6) % 7)), wk = {}, any = false;
+    for (var d = mon; d <= today; d = P.addDays(d, 1)) if (days[d]) { wk[d] = days[d]; any = true; }
+    if (!any) return null;
+    var trips = P.tripsAway(wk, loc.names || [], o);
+    if (trips.length) { var t = trips[trips.length - 1], nights = Math.max(0, t.days - 1), where = t.city || "away from home"; return (t.end >= today ? "away now: " : "away: ") + where + (nights ? ", " + nights + (nights === 1 ? " night" : " nights") : ""); }
+    return "this week: mostly " + (o.homeCity || "Berlin");
   };
   /* Per month, how many distinct spots (about 100 m) had a stay: { "YYYY-MM": n }. */
   P.monthDensity = function (visits, pings) {

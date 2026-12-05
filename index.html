@@ -21717,11 +21717,11 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "21", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "22", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
   var MOOD_VER = "1", moodLoading = null;
   /* V2.3: PPPlaces (stays, trips, days away), used by the Time page and the Day timeline. Bump PLACES_VER on change. */
-  var PLACES_VER = "1", placesLoading = null;
+  var PLACES_VER = "2", placesLoading = null, timeLocCache = null;
   function ppPlacesReady(){
     if(window.PPPlaces) return Promise.resolve();
     if(placesLoading) return placesLoading;
@@ -21743,7 +21743,7 @@
     var got = await Promise.all([
       ppAllRows(function(a, b){ return sb.from("location_visits").select("start_time,end_time,lat,lng,source,semantic_type,archived_at").is("archived_at", null).order("start_time").range(a, b); }),
       ppAllRows(function(a, b){ return sb.from("gps_pings").select("recorded_at,lat,lng,source").neq("source", "import").gte("recorded_at", new Date(Date.now() - 400 * 864e5).toISOString()).order("recorded_at").range(a, b); }),
-      sb.from("points_of_interest").select("id,name,lat,lng,archived_at").is("archived_at", null).then(function(r){ return r.data || []; }, function(){ return []; }),
+      sb.from("points_of_interest").select("id,name,lat,lng,archived_at,liked,status,category,rating,notes").is("archived_at", null).then(function(r){ return r.data || []; }, function(){ return []; }),
       ppAllRows(function(a, b){ return sb.from("location_names").select("*").range(a, b); }),
       sb.from("milestones").select("id,legacy_id,date,source,archived_at,title,note,importance").eq("legacy_table", "location").then(function(r){ return r.data || []; }, function(){ return []; })
     ]);
@@ -21779,14 +21779,14 @@
     moodLoading = new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = "supabase/functions/_shared/mood.js?v=" + MOOD_VER; el.onload = resolve; el.onerror = function(){ moodLoading = null; reject(new Error("mood.js")); }; document.head.appendChild(el); });
     return moodLoading;
   }
-  function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
+  function timeParseHash(h){ var m = /^time(?:\/(past|present|future|myweek|places)(?:\/(life|year|week))?)?$/.exec(String(h || "").replace(/^#\/?/, "").split(/[?&]/)[0]); return m ? timeWantOf(m[1], m[2]) : null; }
   // "past/year" → { tab:"past", zoom:"year" }; "myweek" opens the My week form on Past
   function timeWantOf(tab, zoom){ if(tab === "myweek") return { tab:"past", myweek:true }; return { tab:tab || null, zoom:zoom || null }; }
   function timeLoadScripts(){
-    if(window.PPTimePage && window.PPTime && window.PPMetro && window.PPMatrix && window.PPWeek) return Promise.resolve();
+    if(window.PPTimePage && window.PPTime && window.PPMetro && window.PPMatrix && window.PPWeek && window.PPPlacesView) return Promise.resolve();
     if(timeLoading) return timeLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    timeLoading = ppMoodReady().then(ppPlacesReady).then(function(){ return one("supabase/functions/_shared/time.js?v=" + TIME_VER); }).then(function(){ return Promise.all(["metro", "matrix", "week"].map(function(f){ return one("time/" + f + ".js?v=" + TIME_VER); })); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
+    timeLoading = ppMoodReady().then(ppPlacesReady).then(function(){ return one("supabase/functions/_shared/time.js?v=" + TIME_VER); }).then(function(){ return Promise.all(["metro", "matrix", "week", "places"].map(function(f){ return one("time/" + f + ".js?v=" + TIME_VER); })); }).then(function(){ return one("time/time.js?v=" + TIME_VER); });
     timeLoading.catch(function(){ timeLoading = null; });
     return timeLoading;
   }
@@ -21825,7 +21825,9 @@
     var hToday = got[10].filter(function(n){ return String(n.date).slice(0, 10) === today; })[0] || null, sleep60 = got[10].filter(function(n){ return String(n.date).slice(0, 10) >= since; });
     if(hToday && hToday.sleep_minutes_corrected != null) hToday = Object.assign({}, hToday, { sleep_minutes:hToday.sleep_minutes_corrected });
     var spend = got[11].filter(function(t){ return !t.internal && t.kind !== "internal" && t.kind !== "investment" && +t.amount < 0; });
-    var loc = await timeLocation(got[8]).catch(function(){ return null; });
+    // V2.4: the location part is read at most every 5 minutes (the Time page refreshes every 30 s)
+    var loc = timeLocCache && Date.now() - timeLocCache.at < 300000 ? timeLocCache.v : await timeLocation(got[8]).catch(function(){ return null; });
+    if(loc && (!timeLocCache || timeLocCache.v !== loc)) timeLocCache = { at:Date.now(), v:loc };
     timeFetchedAt = Date.now();
     return {
       today:today, nowMin:now.getHours() * 60 + now.getMinutes(), settings:got[9], actions:got[0], events:got[1], habits:got[2], ticks:got[3], workouts:got[4], goals:got[5], projects:got[6],
@@ -21890,7 +21892,7 @@
       }
       timeHandle = window.PPTimePage.mount(host, {
         onOpenPlanner:function(week){ planWant = week ? { week:week } : null; showSection("plan"); },
-        css:"time/time.css?v=" + TIME_VER, uiBase:"shared/ui/", ver:TIME_VER, theme:currentTheme(), tab:want.tab || "past", zoom:want.zoom || "life", year:want.year || null, layer:want.layer || null, myweek:!!want.myweek, load:timeFetch, mountToday:timeMountToday,
+        css:"time/time.css?v=" + TIME_VER, leafletCss:"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", onLikePlace:dayLikePlace, uiBase:"shared/ui/", ver:TIME_VER, theme:currentTheme(), tab:want.tab || "past", zoom:want.zoom || "life", year:want.year || null, layer:want.layer || null, myweek:!!want.myweek, load:timeFetch, mountToday:timeMountToday,
         onTab:setHash,
         onOpenDay:function(date, back){ openDay(date, back); },
         onOpenGoal:function(id){ openGoalDetailPage(id); },
@@ -21992,7 +21994,8 @@
     get_time_stat: async function(){
       await timeLoadScripts();
       var raw = await timeFetch(), T = window.PPTime;
-      return window.PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free));
+      var line = null; try { line = raw.location && window.PPPlaces ? window.PPPlaces.weekLine(raw.location, raw.today) : null; } catch(e){ line = null; }   // V2.4: one place line
+      return window.PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free), line);
     }
   };
   function pillarOfRow(row, parent){ return window.PPPillars.of({ pillar:row.pillar, category:row.category, categories:row.categories }, parent); }
@@ -22035,6 +22038,8 @@
     else if(act === "project") editProject(arg);
     else if(act === "item") homeOpenItem(arg);
     else if(act === "click"){ var el = document.getElementById(arg); if(el) el.click(); }
+    else if(act === "locpause"){ var paused = !(ownStatus && ownStatus.s && ownStatus.s.paused); sb.from("location_settings").upsert({ user_id:currentUser && currentUser.id, paused:paused, updated_at:new Date().toISOString() }, { onConflict:"user_id" }).then(function(r){ if(r.error){ dbErrorToast(r.error, "Couldn't change tracking"); return; } toast(paused ? "Location tracking paused." : "Location tracking on."); ownStatusAt = 0; loadOwnStatus(); }); }
+    else if(act === "loctrack"){ showSection("location"); renderAll(); setTimeout(function(){ var p = document.getElementById("locTrackingPanel"); if(p && p.hidden) locTrackingToggle(); }, 400); }
     else if(act === "healththeme"){ var nx = HEALTH_THEMES[(HEALTH_THEMES.indexOf(healthTheme()) + 1) % 3]; try { window.localStorage.setItem("pp_health_theme", nx); } catch(e){} renderSettings(); }
   }
   var fmtShort = function(d){ return d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" }) : ""; };
@@ -22086,12 +22091,37 @@
   var HEALTH_THEMES = ["auto", "light", "dark"];
   function healthTheme(){ var t = safeGet(window.localStorage, "pp_health_theme") || "auto"; return HEALTH_THEMES.indexOf(t) >= 0 ? t : "auto"; }
   function healthThemeLabel(){ return { auto:"Auto", light:"Light", dark:"Dark" }[healthTheme()]; }
+  /* V2.4: Settings › Location: the phone (OwnTracks) connection: the last point received (time only, never where),
+     today's point count and the pause switch. Read when Settings opens; the page redraws when it arrives. */
+  var ownStatus = null, ownStatusAt = 0;
+  function loadOwnStatus(){
+    if(Date.now() - ownStatusAt < 20000) return; ownStatusAt = Date.now();
+    var d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    Promise.all([
+      sb.from("location_settings").select("paused,owntracks_user,owntracks_token_hash,last_ping_at").maybeSingle(),
+      sb.from("gps_pings").select("id", { count:"exact", head:true }).eq("source", "owntracks").gte("recorded_at", d0.toISOString())
+    ]).then(function(r){ ownStatus = { s:(r[0] && r[0].data) || null, today:(r[1] && r[1].count) || 0 }; if(activeSection === "settings") renderSettings(); }, function(){});
+  }
+  function locationSettingsSection(){
+    loadOwnStatus();
+    var st = ownStatus && ownStatus.s, url = SUPABASE_URL + "/functions/v1/owntracks";
+    if(!ownStatus) return { title:"Location", items:[{ title:"Phone (OwnTracks)", sub:"Reading the connection…" }] };
+    var last = st && st.last_ping_at ? new Date(st.last_ping_at) : null;
+    var lastTxt = last ? (last.toDateString() === new Date().toDateString() ? "today " : last.toLocaleDateString("en-GB", { day:"numeric", month:"short" }) + " ") + last.toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" }) : null;
+    var items = [];
+    if(lastTxt) items.push({ title:"Phone (OwnTracks): connected", sub:"Last point received " + lastTxt + " · " + ownStatus.today + (ownStatus.today === 1 ? " point" : " points") + " today" });
+    else items.push({ title:"Phone (OwnTracks): no point has arrived yet", sub:"In OwnTracks › Preferences › Connection: Mode HTTP · URL " + url + " · Username " + ((st && st.owntracks_user) || "the one on Places and map") + " · Password: " + (st && st.owntracks_token_hash ? "the one you made on Places and map (make a new one there if it is lost)" : "make it on Places and map › ⚙ tracking") + ". On a Samsung phone set OwnTracks' battery use to Unrestricted." });
+    items.push({ title:(st && st.paused) ? "Location tracking is paused" : "Pause location tracking", sub:(st && st.paused) ? "New points from the phone are ignored · click to resume" : "On · click to pause (points sent while paused are ignored)", act:"locpause" });
+    items.push({ title:"Tracking settings", sub:"The phone's login, how long points are kept · on Places and map", act:"loctrack" });
+    return { title:"Location", items:items };
+  }
   function settingsModel(){
     var mail = (document.getElementById("userEmailLabel") || {}).textContent || "";
     return { eyebrow:"Settings", title:"Settings", intro:"How the planner looks and what it assumes about your days.",
       sections:[
         { title:"Appearance", items:[{ title:"Switch between light and dark", sub:"Now: " + currentTheme(), act:"click", arg:"themeToggleBtn" }, { title:"Health pages: Auto, Light or Dark", sub:"Now: " + healthThemeLabel() + " · click to change (Auto follows the planner)", act:"healththeme" }] },
         { title:"My week", note:"Work days, work start and end, and the sleep window: what work hours and free hours are computed from. Until you set them, work hours are not counted and free hours say \u201cassumed\u201d.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › My week", act:"go", arg:"time/myweek" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
+        locationSettingsSection(),
         { title:"My data", items:[{ title:"Export everything", sub:"A file with all your planner data", act:"click", arg:"exportDataBtn" }, { title:"Trash", sub:"Archived items; nothing is deleted", act:"click", arg:"openTrashBtn" }] },
         { title:"Account", items:[{ title:"Signed in", sub:mail.trim() || "—" }, { title:"Sign out", act:"click", arg:"signOutBtn" }] }
       ] };

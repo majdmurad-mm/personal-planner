@@ -136,7 +136,7 @@
         // a chapter link only picks the sub-lane, and only when the chapter runs on the same lane (never pulls a milestone onto Places)
         if (m.chapter_id && !dir) { var c = ch.filter(function (x) { return x.id === m.chapter_id; })[0]; if (c && M.chapterLane(c) === ln.key) { var it = ln.items.filter(function (x) { return x.id === c.id; })[0]; sub = it ? it.sub : 0; } }
         var size = IMP[m.importance] || (dir && m.strength ? m.strength : (m.size || M.SIZE[m.kind] || 1));   // importance (by voice) sets the size and the label
-        var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0) || m.burst, proposed: !!m.proposed,
+        var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0) || m.burst, proposed: !!m.proposed, trip: !!m.trip,
           pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0 };
         if (dir) S.wave.push({ kind: "pt", t: s.t, dir: dir, amp: s.amp, st: s });
         st.push(s); first(ln, s.t);
@@ -298,6 +298,17 @@
       if (xt >= 0 && xt <= W) { cx.save(); if (!c.solid) { cx.shadowColor = c.accent; cx.shadowBlur = 10; } cx.strokeStyle = c.accent; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(xt + 0.5, Lo.top - 6); cx.lineTo(xt + 0.5, Lo.axisY); cx.stroke(); cx.restore(); var tl = "TODAY", twd = tw(tl, 12, 600); var tx = Math.min(W - twd - 4, Math.max(4, xt - twd / 2)); cx.fillStyle = c.paper; cx.fillRect(tx - 3, Lo.axisY - 16, twd + 6, 15); text(tl, tx, Lo.axisY - 4, { size: 12, weight: 600, color: c.accent }); }
       // stations, bursts first
       var visible = S.stations.filter(function (s) { return vis(s.t); });
+      // V2.4: trips away that sit within 16 px of each other become one marker with their count; zooming in splits them
+      var tripsV = visible.filter(function (s) { return s.trip; }).sort(function (a, b) { return a.t - b.t; }), groups = [];
+      tripsV.forEach(function (s) { var x = X(s.t), gl = groups[groups.length - 1]; if (gl && x - gl.x1 < 16) { gl.m.push(s); gl.x1 = x; } else groups.push({ m: [s], x0: x, x1: x }); });
+      var bundles = groups.filter(function (gq) { return gq.m.length > 1; });
+      if (bundles.length) { var inB = {}; bundles.forEach(function (gq) { gq.m.forEach(function (s) { inB[s.id] = 1; }); }); visible = visible.filter(function (s) { return !inB[s.id]; }); }
+      bundles.forEach(function (gq) {
+        var bx = (gq.x0 + gq.x1) / 2, by = sy(gq.m[0]), br = 8 + Math.min(4, gq.m.length * 0.5), bc = scol(gq.m[0]);
+        cx.fillStyle = c.card; cx.beginPath(); cx.arc(bx, by, br, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = bc; cx.lineWidth = 2; cx.setLineDash([3, 2.5]); cx.stroke(); cx.setLineDash([]);
+        text(String(gq.m.length), bx, by + 4, { size: 12, weight: 700, color: c.ink, align: "center" });
+        S.hits.push({ type: "trips", g: gq, x: bx, y: by, r: br + 4 });
+      });
       visible.forEach(function (s) {
         var x = X(s.t), yy = sy(s), r = R[s.size], col = scol(s);
         if (s.burst) {
@@ -326,17 +337,21 @@
       });
       // labels: rows above (upper lanes) or below (lower lanes); big stations first, then medium ones where a row is
       // still free; a label that finds no free row is not drawn (hover or focus shows it)
-      var rowsA = [], rowsB = [], mid = (Lo.top + Lo.lanesBottom) / 2;
+      var rowsA = [], rowsB = [], linesA = [], linesB = [], mid = (Lo.top + Lo.lanesBottom) / 2;
       for (var i = 0; i < Lo.rowsAbove; i++) rowsA.push([]); for (i = 0; i < Lo.rowsBelow; i++) rowsB.push([]);
       var labelOf = function (s) {
         var x = X(s.t); if (x < g0 - 2 || x > W + 2) return false;
         var yy = sy(s), up = s.lane.key === "spirit" ? s.dir >= 0 && yy < mid : yy < mid, label = s.title + " · " + say(s.date, s.precision), w = tw(label, 12, 500) + 10;
         if (w > W - g0 - 8) { label = s.title; w = tw(label, 12, 500) + 10; } if (w > W - g0 - 8) return false;
-        var lx = Math.max(g0 + 4, Math.min(W - 4 - w, x - w / 2)), rows = up ? rowsA : rowsB;
+        var lx = Math.max(g0 + 4, Math.min(W - 4 - w, x - w / 2)), rows = up ? rowsA : rowsB, lines = up ? linesA : linesB;
         for (var k = 0; k < rows.length; k++) {
           var free = rows[k].every(function (q) { return lx + w + 8 < q[0] || lx > q[1] + 8; });
-          if (!free) continue;
-          rows[k].push([lx, lx + w]);
+          // V2.4: its leader line passes the rows nearer the lanes: no box there may sit on it; and no earlier line
+          // that passes this row may run through its box
+          var lineFree = rows.slice(0, k).every(function (r2) { return r2.every(function (q) { return x < q[0] - 3 || x > q[1] + 3; }); });
+          var boxFree = lines.every(function (l) { return l.row <= k || l.x < lx - 3 || l.x > lx + w + 3; });
+          if (!free || !lineFree || !boxFree) continue;
+          rows[k].push([lx, lx + w]); lines.push({ x: x, row: k });
           var ry = up ? Lo.top - 30 - k * 18 : Lo.belowTop + 14 + k * 18;
           cx.strokeStyle = c.strong; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x + 0.5, up ? yy - R[s.size] - 3 : yy + R[s.size] + 3); cx.lineTo(x + 0.5, up ? ry + 4 : ry - 12); cx.stroke();
           cx.save(); cx.shadowColor = c.dark ? "rgba(0,0,0,.6)" : "rgba(27,27,25,.22)"; cx.shadowBlur = 5; cx.shadowOffsetY = 2; cx.fillStyle = c.card; cx.fillRect(lx, ry - 12, w, 16); cx.restore(); cx.fillStyle = c.dark ? "rgba(255,255,255,.10)" : "rgba(255,255,255,.9)"; cx.fillRect(lx + 1, ry - 11, w - 2, 1); cx.strokeStyle = scol(s); cx.lineWidth = 1; if (s.proposed) cx.setLineDash([3, 2]); cx.strokeRect(lx + 0.5, ry - 11.5, w - 1, 15); cx.setLineDash([]);
@@ -419,7 +434,7 @@
         if (h.x0 != null && h.y0 != null) { if (px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1) dd = 0; else return; }
         else if (h.r != null) { dd = Math.hypot(px - h.x, py - h.y); if (dd > h.r) return; }
         else if (h.x0 != null) { if (px < h.x0 - 3 || px > h.x1 + 3 || Math.abs(py - h.y) > 7) return; dd = Math.abs(py - h.y) + 2; }
-        var pri = h.type === "station" ? 0 : h.type === "day" ? 0.5 : h.type === "tick" || h.type === "bundle" ? 3 : 1.5;
+        var pri = h.type === "station" || h.type === "trips" ? 0 : h.type === "day" ? 0.5 : h.type === "tick" || h.type === "bundle" ? 3 : 1.5;
         if (dd + pri < bd) { bd = dd + pri; best = h; }
       });
       return best;
@@ -430,6 +445,7 @@
       if (h.type === "chapter" || h.type === "band") { var c = h.it || h.ch; return "<b>" + esc(c.title) + "</b><span>" + (c.direction ? (c.direction === "high" ? "A high time · " : "A hard time · ") : "") + esc(say(c.start, c.start_precision) + " – " + (c.end ? say(c.end, c.end_precision) : "now")) + (c.place ? " · " + esc(c.place) : "") + (c.proposed ? " · proposed, not confirmed" : "") + "</span><em>Click to open the chapter</em>"; }
       if (h.type === "project") return "<b>" + esc(h.it.title) + "</b><span>Project · " + esc(say(iso(h.it.s), "month") + " – " + (h.it.end ? say(iso(h.it.e), "month") : "now")) + "</span>";
       if (h.type === "health") return "<b>" + esc(h.it.title || "Not well") + "</b><span>" + esc(say(iso(h.it.s), "day") + " – " + say(iso(h.it.e), "day")) + "</span>";
+      if (h.type === "trips") return "<b>" + h.g.m.length + " trips</b><span>" + esc(say(h.g.m[0].date, "day")) + " – " + esc(say(h.g.m[h.g.m.length - 1].date, "day")) + "</span><em>Click to zoom in and see each one</em>";
       if (h.type === "bundle") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.month + "-01", "month")) + "</span>";
       if (h.type === "tick") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.date, "day")) + "</span><em>Click to open the day</em>";
       if (h.type === "day") return "<b>" + esc(say(h.date, "day")) + "</b><em>Click to open the Day page</em>";
@@ -448,6 +464,7 @@
       if (h.type === "chapter" || h.type === "band") { var c = h.it || h.ch; if (o.onChapter) o.onChapter(c.id); return; }
       if (h.type === "day") { if (o.onDay) o.onDay(h.date); return; }
       if (h.type === "tick") { if (o.onDay) o.onDay(h.tk.date); return; }
+      if (h.type === "trips") { var ta = h.g.m[0].t, tb = h.g.m[h.g.m.length - 1].t; setView(u(ta - 20 * DAY), u(tb + 20 * DAY), true); return; }
       if (h.type === "bundle") { var a = ms(h.tk.month + "-01"); setView(u(a - 20 * DAY), u(a + 50 * DAY), true); return; }
       if (h.type === "project" && o.onProject) o.onProject(h.it.id);
     }
