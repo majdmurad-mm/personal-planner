@@ -20,6 +20,7 @@ const PP = (globalThis as any).PPPlaces;
 const BUILD = "__BUILD_COMMIT__";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const ORIGINS = (Deno.env.get("PLACE_ORIGINS") ?? "https://majdmurad-mm.github.io,http://localhost:8977,http://127.0.0.1:8977").split(",").map((s) => s.trim()).filter(Boolean);
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
 const MAX_SPOTS = 25, MAX_BODY = 16 * 1024, CALLS_PER_MIN = 6, GAP_MS = 1100;
 const UA = "personal-planner-place-names/1.0 (private, single-user)";
 const calls = new Map<string, number[]>();
@@ -75,17 +76,23 @@ Deno.serve(async (req: Request) => {
   const out: any[] = (have.data || []).filter((r) => r.name || r.area || r.city);
   const done = new Set(out.map((r) => r.key));
   let looked = 0, failed = 0; const why: Record<string, number> = {}; const note = (k: string) => { why[k] = (why[k] || 0) + 1; };
+  // V2.9.1: a service that refused this server once (403) is skipped for the rest of the call, and the call stops after
+  // 90 seconds (the function's limit is near); what is left is reported as pending for the next call
+  const t0 = Date.now(), skip = new Set<string>(); let timedOut = 0;
+  const overpass = async (q: string) => { let r: Response | null = null; for (const u of OVERPASS) { try { r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) }); } catch { r = null; } if (r && r.ok) return r; note("overpass " + (r ? r.status : "unreachable") + (u === OVERPASS[0] ? "" : " (mirror)")); } return r || new Response("", { status: 502 }); };
   for (const [k, s] of cells) {
     if (done.has(k)) continue;
+    if (Date.now() - t0 > 90000) { timedOut++; continue; }
     // refused three times in a row by every service (403): blocked; stop early and let the page take over
     if (looked >= 3 && failed === looked && Object.keys(why).every((k) => / 403$/.test(k))) break;
     if (looked) await sleep(GAP_MS);
     looked++;
     try {
       // Nominatim first; when it refuses this server (403) or is busy, Photon (also OpenStreetMap data, no key)
-      let res = await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }), via = "nominatim";
-      if (!res.ok) { note("nominatim " + res.status); res = await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }); via = "photon"; }
-      if (!res.ok) { note("photon " + res.status); res = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(PP.overpassQuery(s.lat, s.lng)) }); via = "overpass"; }
+      const refused = new Response("", { status: 403 });
+      let res = skip.has("nominatim") ? refused : await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }), via = "nominatim";
+      if (!res.ok) { if (res.status === 403) skip.add("nominatim"); note("nominatim " + res.status); res = skip.has("photon") ? refused : await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }); via = "photon"; }
+      if (!res.ok) { if (res.status === 403) skip.add("photon"); note("photon " + res.status); res = await overpass(PP.overpassQuery(s.lat, s.lng)); via = "overpass"; }
       if (!res.ok && GEOAPIFY) { note("overpass " + res.status); res = await fetch("https://api.geoapify.com/v1/geocode/reverse?format=json&lat=" + (+s.lat).toFixed(4) + "&lon=" + (+s.lng).toFixed(4) + "&apiKey=" + encodeURIComponent(GEOAPIFY), { headers: { Accept: "application/json" } }); via = "geoapify"; }
       if (!res.ok) { note(via + " " + res.status); failed++; if (res.status === 429) break; continue; }
       const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : via === "overpass" ? PP.fromOverpass(s.lat, s.lng, j) : via === "geoapify" ? fromGeoapify(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
@@ -98,5 +105,5 @@ Deno.serve(async (req: Request) => {
   console.log("place-names: spots " + spots.length + ", cached " + (cells.size - looked) + ", looked up " + looked + ", failed " + failed + (failed ? " (" + Object.keys(why).map((k) => k + " ×" + why[k]).join(", ") + ")" : ""));
   const blocked = looked > 0 && failed === looked && Object.keys(why).every((k) => / 403$/.test(k));
   // which services answered or refused, as words and counts only (no places): e.g. { "nominatim 403": 3, "named by overpass": 3 }
-  return reply(req, 200, { names: out, looked, cached: cells.size - looked, failed, blocked, services: why, pending });
+  return reply(req, 200, { names: out, looked, cached: cells.size - looked, failed, blocked, services: why, pending: pending + timedOut });
 });
