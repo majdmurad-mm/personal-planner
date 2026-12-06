@@ -1,3 +1,7 @@
+# Rolling back V2.9.4: Gathered by pillar, People drop-down (written 7 Dec 2026, not run)
+
+Website only, no database change. `git revert <the V2.9.4 commit>` and push, or move master back to the tag `live-before-v2.9.4` (= `v2.9.3-live`). The connector picks up `_shared/home.js` on the same push; the new `gathered.lanes` field is only added, nothing reads it but Home.
+
 # Rolling back V2.9.3: one score per pillar, overrides and review fixes (written 6 Dec 2026, not run)
 
 `live-before-v2.9.3` (`8a4987c`) is the live state before this round. `v2.9.3-live` is what went live.

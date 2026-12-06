@@ -341,6 +341,9 @@
                       music: [{ min, track, artist }] } } */
   var dur = function (m) { m = Math.round(m); var h = Math.floor(m / 60), r = m % 60; return h ? h + " h" + (r ? " " + pad(r) : "") : r + " min"; };
   B.dur = dur;
+  B.GATHER_LANES = [{ key: "time", label: "Places", short: "Places", always: true }, { key: "work", label: "Work", short: "Work" }, { key: "people", label: "People", short: "People" },
+    { key: "health", label: "Health", short: "Health", always: true }, { key: "spirit", label: "Spirit", short: "Spirit", always: true }, { key: "money", label: "Money", short: "Money" },
+    { key: "admin", label: "Admin", short: "Admin" }, { key: "none", label: "No pillar", short: "Other" }];
   B.LANE_PX = 56;   // px per hour on the page: a 15-minute item still reads
   B.dayLanes = function (o) {
     o = o || {};
@@ -391,6 +394,18 @@
     // columns inside a lane for bars that overlap (points sit on top of the bars)
     var cols = function (list) { var ends = []; list.filter(function (x) { return !x.point; }).forEach(function (x) { var i = 0; while (ends[i] != null && ends[i] > x.startMin) i++; ends[i] = x.endMin; x.col = i; }); return Math.max(1, ends.length); };
     var pc = cols(P), gc = cols(Gi);
+    /* V2.9.4: the gathered lane in pillar lanes, side by side, in the Life timeline's order (Places, Work, People, Health,
+       Spirit, Money, Admin, then anything without a pillar). Places, Health and Spirit always show, so the lane keeps its
+       shape from day to day; another pillar shows when the day has something in it. Each item gets x.lane (its pillar
+       lane's index) and x.lcol (its column inside that lane, for bars that overlap); each lane its own cols. */
+    var LKEY = function (k) { k = k === "planner" ? "admin" : k === "skills" ? "work" : k; return B.GATHER_LANES.some(function (l) { return l.key === k; }) ? k : "none"; };
+    var byLane = {}; Gi.forEach(function (x) { var k = LKEY(x.pillar); (byLane[k] = byLane[k] || []).push(x); });
+    var gl = B.GATHER_LANES.filter(function (l) { return l.always || byLane[l.key]; }).map(function (l, i) {
+      var list = byLane[l.key] || [], ends = [];
+      list.filter(function (x) { return !x.point; }).forEach(function (x) { var c = 0; while (ends[c] != null && ends[c] > x.startMin) c++; ends[c] = x.endMin; x.lcol = c; });
+      list.forEach(function (x) { x.lane = i; if (x.point) x.lcol = 0; });
+      return { key: l.key, label: l.label, short: l.short, token: l.key === "none" ? "none" : l.key === "time" ? "time" : pillarToken(l.key), cols: Math.max(1, ends.length), n: list.length };
+    });
     // the axis: 07:00–21:00 at least, wide enough for every item and the now line, whole hours
     var lo = 7 * 60, hi = 21 * 60;
     P.concat(Gi).forEach(function (x) { lo = Math.min(lo, Math.max(0, x.startMin)); hi = Math.max(hi, x.point ? x.startMin + 30 : x.endMin); });
@@ -412,7 +427,7 @@
     return {
       date: o.date || null, mode: mode, now: now == null ? null : hhmm(now), nowMin: now, from: from, to: to, first: first == null ? null : first,
       planned: { items: P, untimed: Pun, work: work, gaps: gaps, cols: pc },
-      gathered: { items: Gi, untimed: Gun, cols: gc },
+      gathered: { items: Gi, untimed: Gun, cols: gc, lanes: gl },
       empty: !P.length && !Pun.length && !Gi.length && !Gun.length
     };
   };

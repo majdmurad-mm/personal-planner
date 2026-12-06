@@ -271,7 +271,7 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 .ltabs{display:none;gap:4px;margin:0 0 6px}
 .ltabs button{flex:1;padding:6px 10px;border:1px solid var(--frame-line,var(--line));border-radius:var(--ui-radius,8px);font:500 12px/1.2 var(--ui-mono,var(--sans));text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .ltabs button[aria-selected=true]{color:var(--text);background:var(--surface-2,var(--inset));box-shadow:var(--inset,none)}
-.dlhead,.dlun,.dlg{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);column-gap:10px}
+.dlhead,.dlun,.dlg{display:grid;grid-template-columns:var(--dlcols,44px minmax(0,1fr) minmax(0,1fr));column-gap:10px}
 .lh{margin:0 0 2px;font:600 11.5px/1.3 var(--ui-mono,var(--sans));letter-spacing:.08em;text-transform:uppercase;color:var(--text)}.lh small{font-weight:400;color:var(--muted);margin-left:4px}
 .dlun{margin-bottom:6px;align-items:start}
 .un{list-style:none;margin:0;padding:0;display:grid;gap:1px}
@@ -309,6 +309,28 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 .lp .mt{display:none}
 .lp .it:hover,.un .it:hover{text-decoration:underline;text-underline-offset:3px}
 .lp.done .it{text-decoration:line-through}
+/* V2.9.4: Gathered in pillar lanes, the Life timeline turned upright: a line per pillar, stretches as bars, moments as stations */
+.gph{display:grid;column-gap:0;margin-top:3px;text-transform:none;letter-spacing:0}
+.gph span{font:500 10.5px/1.2 var(--ui-mono,var(--sans));color:var(--ct,var(--muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:3px;border-left:2px solid var(--c,var(--line))}
+.gls{position:absolute;inset:0;display:grid}
+.gl{position:relative;min-width:0}
+.gl .rail{position:absolute;top:0;bottom:0;left:6px;width:2px;border-radius:1px;background:var(--c,var(--line));opacity:.55;pointer-events:none}
+.gl.empty .rail{opacity:.18}
+.gb{position:absolute;display:flex;flex-direction:column;align-items:flex-start;overflow:hidden;padding:1px 4px 1px 5px;border:1px solid var(--c);border-left-width:3px;background:var(--cs);border-radius:5px;font-size:11.5px;line-height:1.2;color:var(--text);text-align:left;z-index:1}
+.gb b{font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gb time{font:400 10px/1.2 var(--ui-mono,var(--sans));color:var(--muted)}
+.gb .mk{margin-top:1px}
+.gb.thin{flex-direction:row;align-items:center;gap:3px;padding-top:0;padding-bottom:0}
+.gb:hover,.gb:focus-visible{box-shadow:var(--glow-soft,0 0 0 1px var(--c));z-index:4;overflow:visible;width:auto!important;min-width:calc(100% - 5px);white-space:nowrap}
+.gb.past,.gp.past{opacity:.8}
+.gb.k-stay{background:repeating-linear-gradient(135deg,var(--cs) 0 6px,transparent 6px 10px);border-style:solid dashed solid solid}
+.gb.k-stay.home{opacity:.7}
+.gb.k-sleep{background:color-mix(in srgb,var(--c) 10%,transparent);border-left-width:2px;border-style:dotted}
+.gp{position:absolute;left:1px;right:0;display:flex;align-items:center;gap:3px;transform:translateY(-50%);z-index:3;pointer-events:none;min-width:0}
+.gp>*{pointer-events:auto}
+.gp .dot{flex:none;width:11px;height:11px;border-radius:50%;background:var(--c);border:2px solid var(--surface-1,var(--card));box-shadow:0 0 0 1px var(--c)}
+.gp .it{font-size:11.5px;background:var(--surface-1,var(--card));padding:0 4px 0 2px;border-radius:5px;min-width:0;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
+.gp .it:hover,.gp .it:focus-visible{text-decoration:underline;text-underline-offset:3px;overflow:visible;position:relative;z-index:5}
 .gap{position:absolute;left:14px;right:6px;border:1px dashed var(--frame-line,var(--line));border-radius:6px;display:grid;place-items:center;pointer-events:none}
 .gap span{font:500 11px/1 var(--ui-mono,var(--sans));color:var(--muted);background:var(--surface-1,var(--card));padding:2px 6px;border-radius:4px}
 .dlg .now{left:44px}
@@ -320,6 +342,7 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
   .dlhead{display:none}
   .dlun,.dlg{grid-template-columns:40px minmax(0,1fr)}
   .dl[data-tab=planned] .lg-l,.dl[data-tab=planned] .ung,.dl[data-tab=gathered] .lp-l,.dl[data-tab=gathered] .unp{display:none}
+  .dl[data-tab=gathered] .dlhead{display:grid;grid-template-columns:40px minmax(0,1fr)}.dl[data-tab=gathered] .dlhead .lp-h{display:none}
   .dl .tlwrap{max-height:62vh}
   .dsw h1{font-size:19px}
 }

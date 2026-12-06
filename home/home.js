@@ -147,7 +147,8 @@
           return '<div class="ln' + (miss ? " miss" : "") + '"><dt>' + esc(l.label) + "</dt><dd><b>" + esc(v) + "</b>" + (l.note ? " <small>" + esc(l.note) + "</small>" : "") + "</dd></div>";
         }).join("") + "</dl></div></section>";
     }
-    /* block 2: the day in two lanes (V2.9.3). Planned (Things) and Gathered (data) side by side on one time axis
+    /* block 2: the day in two lanes (V2.9.3). Planned (Things) and Gathered (data) side by side on one time axis; V2.9.4:
+       Gathered is split into one upright lane per pillar (PPHomeBrief.GATHER_LANES)
        (PPHomeBrief.dayLanes, supabase/functions/_shared/home.js), scrolling inside its card: it opens at "now" on today,
        at the first item on another day. On a phone the two lanes are tabs. Today also keeps the main thing, overdue and
        "Waiting on you". */
@@ -183,7 +184,25 @@
       };
       var Pl = Ln.planned, Ga = Ln.gathered;
       var pBars = Pl.items.filter(function (x) { return !x.point; }).map(function (x) { return place(x, Pl.cols); }).join(""), pPts = Pl.items.filter(function (x) { return x.point; }).map(function (x) { return place(x, Pl.cols); }).join("");
-      var gBars = Ga.items.filter(function (x) { return !x.point; }).map(function (x) { return place(x, Ga.cols); }).join(""), gPts = Ga.items.filter(function (x) { return x.point; }).map(function (x) { return place(x, Ga.cols); }).join("");
+      /* V2.9.4: Gathered in pillar lanes side by side, like the Life timeline turned upright: each pillar a thin line in its
+         colour, its stretches as bars on the line, its moments as stations (dots) on it. The full text is in the tooltip. */
+      var GL = Ga.lanes && Ga.lanes.length ? Ga.lanes : [{ key: "none", label: "Gathered", short: "", token: "none", cols: Ga.cols }];
+      var gfr = function (l) { return Math.min(2, 1 + (l.cols - 1) * 0.5); };
+      var gcols = GL.map(function (l) { return "minmax(0," + gfr(l) + "fr)"; }).join(" ");
+      var gplace = function (x) {
+        var l = GL[x.lane || 0] || GL[0], w = 100 / l.cols, st = ptok(x.pillar, x.token || "none"), cls = " k-" + x.kind + (x.past ? " past" : "") + (x.home ? " home" : "");
+        var full = (x.start ? x.start + (x.end ? "–" + x.end : "") + "  " : "") + x.title + (x.mark ? " · " + x.markLabel + " " + x.mark : "");
+        if (x.point) return '<div class="gp' + cls + '" style="' + st + ";top:" + y(x.startMin) + 'px"><i class="dot"></i><button type="button" class="it"' + openAttr(x) + ' title="' + esc(full) + '" aria-label="' + esc(full) + '">' + esc(x.title) + "</button></div>";
+        var top = +y(x.startMin), hgt = Math.max(16, +y(x.endMin) - top);
+        return '<button type="button" class="gb' + cls + (hgt < 30 ? " thin" : "") + '"' + openAttr(x) + ' title="' + esc(full) + '" aria-label="' + esc(full) + '" style="' + st + ";top:" + top + "px;height:" + hgt + "px;left:calc(" + ((x.lcol || 0) * w) + "% + 3px);width:calc(" + w + '% - 5px)"><b>' + esc(x.title) + "</b>" + (x.mark ? ' <em class="mk">' + esc(x.mark) + "</em>" : "") + (hgt >= 40 ? "<time>" + esc(x.start + (x.end ? "–" + x.end : "")) + "</time>" : "") + "</button>";
+      };
+      var gLanes = '<div class="gls" style="grid-template-columns:' + gcols + '">' + GL.map(function (l, i) {
+        var mine = Ga.items.filter(function (x) { return (x.lane || 0) === i; });
+        return '<div class="gl' + (l.n ? "" : " empty") + '" style="' + ptok(l.key === "none" ? null : l.key, l.token) + '" aria-label="' + esc(l.label) + '"><i class="rail" aria-hidden="true"></i>' +
+          mine.filter(function (x) { return !x.point; }).map(gplace).join("") + mine.filter(function (x) { return x.point; }).map(gplace).join("") + "</div>";
+      }).join("") + "</div>";
+      var gHead = Ga.lanes && Ga.lanes.length ? '<span class="gph" style="grid-template-columns:' + gcols + '">' + GL.map(function (l) { return '<span style="' + ptok(l.key === "none" ? null : l.key, l.token) + '" title="' + esc(l.label) + '">' + esc(l.short) + "</span>"; }).join("") + "</span>" : "";
+      var gw = Math.min(1.7, 0.9 + 0.15 * GL.length).toFixed(2);
       var work = Pl.work ? '<div class="wk' + (Pl.work.past ? " past" : "") + '" style="' + ptok("work") + ";top:" + y(Pl.work.startMin) + "px;height:" + Math.max(14, +y(Pl.work.endMin) - +y(Pl.work.startMin)) + 'px" title="Work ' + esc(Pl.work.start + "–" + Pl.work.end) + '"><span>Work ' + esc(Pl.work.start + "–" + Pl.work.end) + "</span></div>" : "";
       var gaps = Pl.gaps.map(function (g) { return '<div class="gap" style="top:' + y(g.startMin) + "px;height:" + (+y(g.endMin) - +y(g.startMin)) + 'px"><span>' + esc(g.label) + "</span></div>"; }).join("");
       var now = Ln.nowMin != null && Ln.nowMin >= from && Ln.nowMin <= to ? '<div class="now" style="top:' + y(Ln.nowMin) + 'px" aria-label="Now, ' + esc(Ln.now) + '"><span>now ' + esc(Ln.now) + "</span></div>" : "";
@@ -209,12 +228,12 @@
       }).join("; ") + "." : esc(n.waiting.line)) + "</p>";
       var main = md === "today" && n.main ? '<p class="mainline"><span aria-hidden="true">★</span> Main thing: <button type="button" data-item="' + esc(n.main.id || "") + '">' + esc(n.main.title) + "</button></p>" : "";
       var lbl = (md === "today" ? "Today" : dateLine()) + ": planned and gathered, on one time axis";
-      var body = '<div class="dl" data-tab="' + tab + '">' + tabs +
-        '<div class="dlhead"><span></span><p class="lh lp-h">Planned <small>Things</small></p><p class="lh lg-h">Gathered <small>' + (hp ? "data" : md === "future" ? "data" : "reading…") + "</small></p></div>" +
+      var body = '<div class="dl" data-tab="' + tab + '" style="--dlcols:44px minmax(0,1fr) minmax(0,' + gw + 'fr)">' + tabs +
+        '<div class="dlhead"><span></span><p class="lh lp-h">Planned <small>Things</small></p><p class="lh lg-h">Gathered <small>' + (hp ? "data" : md === "future" ? "data" : "reading…") + "</small>" + gHead + "</p></div>" +
         '<div class="dlun"><span></span><div class="unp">' + unP + '</div><div class="ung">' + unG + "</div></div>" +
         '<div class="tlwrap' + (Ln.empty ? " emptyday" : "") + '" tabindex="0" aria-label="' + esc(lbl) + '"><div class="dlg" data-from="' + from + '" style="height:' + H.toFixed(0) + 'px"><div class="hours" aria-hidden="true">' + axis + "</div>" +
         '<div class="lane lp-l" aria-label="Planned">' + lines + shade + work + gaps + '<div class="bars">' + pBars + "</div>" + pPts + "</div>" +
-        '<div class="lane lg-l" aria-label="Gathered">' + lines + shade + '<div class="bars">' + gBars + "</div>" + gPts + "</div>" + emptyLine + now + firstMark + "</div></div></div>";
+        '<div class="lane lg-l" aria-label="Gathered, by pillar">' + lines + shade + gLanes + "</div>" + emptyLine + now + firstMark + "</div></div></div>";
       return '<section class="card needs" aria-labelledby="hbNeeds"><h2 id="hbNeeds" class="eyebrow">' + title + "</h2>" + main + body + od + wt + "</section>";
     }
     var pad2 = function (v) { return (v < 10 ? "0" : "") + v; };

@@ -3870,3 +3870,12 @@ a 3-week trip, a 3-day festival and a concert without an end date.
 - **Old day-summary cards:** the migration ran and changed nothing, because every card already had a pillar. No times were added.
 - **Not tested on live data, on purpose:** card resize and score set/clear write to the owner's data. Both were tested on made-up data only (v293_D, scores.test, v293_scores).
 - `time/places.js`: a `//` comment inside a one-line function cut off the rest of it, so the Places page would not load. It is now a block comment.
+
+## V2.9.4 — Home Gathered by pillar, People row a drop-down (7 Dec 2026)
+
+- **Gathered in pillar lanes.** The right half of "What needs me / What happened" is one upright lane per pillar, side by side on the same time axis: the Life timeline turned on its side. Each lane has a thin line in its pillar's colour; stretches (sleep, stays, workouts, music sessions, cards with an end) are bars on the line, moments (notes, check-ins, cards without an end) are stations (dots). Order follows the Life timeline: Places, Work, People, Health, Spirit, Money, Admin, then "Other" for anything without a pillar.
+- **Which lanes show.** Places, Health and Spirit always show, so the lane keeps its shape from day to day (they are where the data comes from: location, Garmin, mood and music). Work, People, Money, Admin and Other show only on a day that has something timed in them. A card without a time stays in the "Talked about, no time saved" list above.
+- **Width.** Gathered gets more room as it gets more lanes (1.35× Planned with three lanes, up to 1.7×). A narrow bar shows its title only; the full text (times, sleep score) is in the tooltip, and a bar widens on hover or focus. Overlapping bars in one pillar get columns inside that pillar's lane.
+- **Phone.** Still two tabs; the Gathered tab shows the pillar names above its lanes.
+- **Built in** `PPHomeBrief.dayLanes` (`gathered.lanes`, each item `lane` and `lcol`; `B.GATHER_LANES`), so the connector shares the layout. Tests added to `_Memory/tests/v293_home_lanes.cjs` (38 pass).
+- **People on the Life timeline** opens and closes like every other row (▸ / ▾). Open, it shows all three lines (Family, Friends, Relationships), even an empty one, as V2.9.2 decided. Which rows are open is still remembered in this browser.
