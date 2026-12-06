@@ -1,3 +1,33 @@
+# Rolling back V2.9.3: one score per pillar, overrides and review fixes (written 6 Dec 2026, not run)
+
+`live-before-v2.9.3` (`8a4987c`) is the live state before this round. `v2.9.3-live` is what went live.
+
+## 1. The website and the connector
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.9.3 -- .
+git commit -m "Roll back to live-before-v2.9.3"
+git push origin master
+```
+
+- The push redeploys Pages and the functions: the connector goes back to 2.15.0.
+- The V2.9.2 code reads none of the new tables or columns, so the database can stay as it is.
+
+## 2. The database (only if needed)
+
+Run the down files in reverse order in the SQL editor (each copies what it removes into `backup_20261225` first):
+
+1. `rollback/20261225030600_v293_day_card_pillars.down.sql`: removes guessed pillars only (none were guessed).
+2. `rollback/20261225030500_v293_card_width.down.sql`: saves any card widths, then drops `goals.card_width` and `projects.card_width`.
+3. `rollback/20261225030320_v293_merge_old_flat.down.sql`: takes the merge entry tagged `migration 20261225030320` off the saved place, so those stays count as their own place again.
+4. `rollback/20261225030310_v293_place_merge.down.sql`: drops the merge columns.
+5. `rollback/20261225030300_v293_spirit_shape.down.sql`: saves and drops `shape`, `peak` and `peak_precision`.
+6. `rollback/20261225030100_v293_scores.down.sql`: saves and drops `pillar_scores`, `score_overrides`, `score_weights`, `actions.status_changed_at` and its trigger.
+7. `rollback/20261225030000_v293_backup.down.sql`: keeps the backup schema (it only reports). Drop `backup_20261225` by hand once nothing in it is needed.
+
 # Rolling back V2.9.2: page edits from the review (written 6 Dec 2026, not run)
 
 `live-before-v2.9.2` (`c5d5088`) is the live state before this round. `v2.9.2-live` is what went live.

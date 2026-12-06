@@ -157,6 +157,14 @@
        a point     a short raised-cosine bump around its day, 12 days wide per strength, then back on the baseline
        a stretch   (milestone with until, or a chapter) eases in over 5 days, holds its full depth for its whole length,
                    then eases back gradually over 30 days per strength
+       V2.9.3 SHAPE of a stretch (milestones.shape / life_chapters.shape, with an optional peak day between start and end):
+         flat      (null, the default) as above
+         fading    deepest (or highest) at its peak, then easing back to the baseline by its end ("it got better each
+                   year"); without a peak it is deepest at its start. With a peak it goes down from its start to the peak.
+         building  rising from its start to its peak (default: its end), holding to the end, then the usual tail.
+         Every join is a raised cosine (the ease-in starts at least 5 days before the peak), so the line has no steps.
+         An ongoing stretch: fading with a peak goes down to the peak, then lifts slowly from there; building rises to its
+         peak and holds (no slow lift); flat (and fading without a peak) lift slowly from the start, as before.
        ongoing     (milestone ongoing, or a chapter without an end) holds up to today and lifts only slowly: its depth
                    is strength/3 × 1 / (1 + years since it began / 4)
        Lows and highs combine as (the highest high) + (the lowest low), so overlapping lows never deepen each other and a
@@ -180,16 +188,20 @@
      The Spirit page, get_spirit_stat and the Life map all call this. */
   S.CURVE = { pointDays: 12, easeIn: 5, tailDays: 30, liftYears: 4, pull: 0.25, pullHalfLifeDays: 182, guard: 0.3, guardDays: 21, guardCount: 7 };
   var dateOf = function (r) { if (r.date) return day(r.date); if (r.start_date) return day(r.start_date); if (r.year) return r.year + "-" + (r.month ? (r.month < 10 ? "0" : "") + r.month : "01") + "-01"; return null; };
+  /* V2.9.3: a stretch's shape: flat (also for null or anything unknown), fading or building */
+  S.SHAPES = ["flat", "fading", "building"];
+  S.shape = function (x) { return x === "fading" || x === "building" ? x : "flat"; };
+  var ease = function (x) { return 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, x)))); };   // 0 → 1, no corners
   /* the moments in milestones and chapters (rows as stored, or as metro/the page shape them) */
   S.moments = function (milestones, chapters) {
     var out = [];
     (milestones || []).forEach(function (m) {
       if (m.archived_at || (m.direction !== "high" && m.direction !== "low")) return; var d = dateOf(m); if (!d) return;
-      out.push({ id: m.id, title: m.title, start: d, end: m.ongoing ? null : day(m.until) || null, ongoing: !!m.ongoing, stretch: !!(m.ongoing || m.until), dir: m.direction === "high" ? 1 : -1, amp: +m.strength || 2 });
+      out.push({ id: m.id, title: m.title, start: d, end: m.ongoing ? null : day(m.until) || null, ongoing: !!m.ongoing, stretch: !!(m.ongoing || m.until), dir: m.direction === "high" ? 1 : -1, amp: +m.strength || 2, shape: S.shape(m.shape), peak: day(m.peak) });
     });
     (chapters || []).forEach(function (c) {
       if (c.archived_at || (c.direction !== "high" && c.direction !== "low")) return; var d = day(c.start_date || c.start); if (!d) return;
-      var e = day(c.end_date || c.end); out.push({ id: c.id, title: c.title, start: d, end: e || null, ongoing: !e, stretch: true, dir: c.direction === "high" ? 1 : -1, amp: +c.strength || 2 });
+      var e = day(c.end_date || c.end); out.push({ id: c.id, title: c.title, start: d, end: e || null, ongoing: !e, stretch: true, dir: c.direction === "high" ? 1 : -1, amp: +c.strength || 2, shape: S.shape(c.shape), peak: day(c.peak) });
     });
     return out;
   };
@@ -197,10 +209,17 @@
   S.momentAt = function (m, d, today) {
     var C = S.CURVE, A = m.dir * m.amp / 3, rel = days(m.start, d);
     if (!m.stretch) { var hw = C.pointDays * m.amp, dd = Math.abs(rel); return dd < hw ? A * 0.5 * (1 + Math.cos(Math.PI * dd / hw)) : 0; }
-    if (rel < 0) return rel > -C.easeIn ? A * 0.5 * (1 - Math.cos(Math.PI * (rel + C.easeIn) / C.easeIn)) : 0;
-    if (m.ongoing) return d > today ? 0 : A / (1 + rel / 365.25 / C.liftYears);
-    var len = days(m.start, m.end); if (rel <= len) return A;
-    var tail = C.tailDays * m.amp, after = rel - len; return after < tail ? A * 0.5 * (1 + Math.cos(Math.PI * after / tail)) : 0;
+    // V2.9.3: rise from r0 to the peak P, hold to H, then ease back over F days (flat: P = 0, H = the end, F = the tail)
+    var shape = S.shape(m.shape), len = m.ongoing ? null : days(m.start, m.end), pk = shape !== "flat" && m.peak ? days(m.start, m.peak) : null;
+    if (pk != null) { if (pk < 0) pk = 0; if (len != null && pk > len) pk = len; }
+    var P = shape === "building" ? (pk != null ? pk : len != null ? len : 0) : shape === "fading" ? (pk || 0) : 0, r0 = Math.min(0, P - C.easeIn);
+    if (rel >= 0 && m.ongoing && d > today) return 0;
+    if (rel <= r0) return 0;
+    if (rel < P) return A * ease((rel - r0) / (P - r0));
+    if (m.ongoing) return shape === "building" ? A : A / (1 + (rel - P) / 365.25 / C.liftYears);
+    var H = shape === "fading" ? P : len, F = shape === "fading" ? Math.max(len - P, C.easeIn) : C.tailDays * m.amp;
+    if (rel <= H) return A;
+    var after = rel - H; return after < F ? A * (1 - ease(after / F)) : 0;
   };
   /* the moments alone on day d: { hi, lo, v } */
   S.momentsAt = function (moments, d, today) {

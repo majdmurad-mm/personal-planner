@@ -33,6 +33,18 @@
     { key: "spirit", label: "Spirit", pillar: "spirit", main: "spirit.main", lines: [["spirit.experiences", "Experiences", "Exper."]] },   // V2.7: mood is the Spirit main curve, not a sub-line
     { key: "money", label: "Money", pillar: "money", main: "money.main", lines: [["money.loans", "Loans & payments", "Loans"], ["money.networth", "Net worth", "Worth"]] }
   ];
+  /* V2.9.3: share a height over lanes in proportion to what each wants, never below what each needs (water-filling) */
+  M.share = function (need, want, avail) {
+    var n = need.length, out = need.slice(), fixed = [], i, changed = true;
+    for (i = 0; i < n; i++) fixed.push(false);
+    while (changed) {
+      changed = false; var rem = avail, ws = 0;
+      for (i = 0; i < n; i++) { if (fixed[i]) rem -= need[i]; else ws += want[i]; }
+      for (i = 0; i < n; i++) { if (fixed[i]) continue; var v = ws > 0 ? rem * want[i] / ws : need[i]; if (v < need[i]) { fixed[i] = true; changed = true; } out[i] = v; }
+    }
+    for (i = 0; i < n; i++) if (fixed[i]) out[i] = need[i];
+    return out;
+  };
   M.GROUPS = [];   // every lane: a row's main line, then its sub-lines
   M.ROWS.forEach(function (r) { M.GROUPS.push({ key: r.key, label: r.label, pillar: r.pillar, row: r.key, sub: false }); r.lines.forEach(function (l) { M.GROUPS.push({ key: l[0], label: l[1], short: l[2], pillar: r.pillar, row: r.key, sub: true, always: !!r.always }); }); });
   M.lineLane = function (line) { var m = { "places.residence": "places", "work.main": "study", "health.main": "health", "spirit.main": "spirit", "money.main": "money" }; return m[line] || line || null; };
@@ -228,22 +240,23 @@
     function layout(H) {
       var all = S.lanes, lanes = all.filter(function (l) { return !l.sub || l.f > 0.01; });
       all.forEach(function (l) { l.shown = !l.sub || l.f > 0.01; });
-      // V2.5: an open row adds its sub-lines' height; the main rows keep the slots they had closed, so the rows below slide down
       var natural = !H, rA = natural || H >= 470 ? 3 : 2, rB = natural || H >= 470 ? 2 : 1;
       var top = 18 + rA * 18 + 14, dayH = 24, axisPad = 30;
-      var need = function (ln) { return ln.sub ? 16 * ln.f : ln.key === "spirit" ? (hasWave() ? 40 : 20) : (ln.n - 1) * 11 + 18; };   // the least a lane needs
+      var need = function (ln) { return ln.sub ? 13 * ln.f : ln.key === "spirit" ? (hasWave() ? 40 : 20) : (ln.n - 1) * 11 + 18; };   // the least a lane needs
       var want = function (ln) { return ln.sub ? (ln.n - 1) * 14 * ln.f + 24 * ln.f : ln.key === "spirit" ? (hasWave() ? 76 : 34) : (ln.n - 1) * 20 + 30; };
       var below = dayH + 4 + rB * 18 + 20 + axisPad;   // 14 px of it keep the TODAY tag clear of the lowest label row
-      var mains = lanes.filter(function (l) { return !l.sub; });
-      var avail = natural ? mains.reduce(function (a, l) { return a + want(l); }, 0) : H - top - below - 6;
-      var minSum = mains.reduce(function (a, l) { return a + need(l); }, 0);
+      // V2.9.3: every shown lane (main rows and open sub-lines) shares the height the map is given, so opening a row makes
+      // the others (and the sub-lines) thinner instead of pushing rows off the screen; closing it gives the height back
+      var avail = natural ? lanes.reduce(function (a, l) { return a + want(l); }, 0) : H - top - below - 6;
+      var needs = lanes.map(need), minSum = needs.reduce(function (a, v) { return a + v; }, 0);
+      if (avail < minSum && !natural) { needs = needs.map(function (v) { return v * 0.72; }); minSum = needs.reduce(function (a, v) { return a + v; }, 0); }   // many rows open: tighter still, before the page has to scroll
       if (avail < minSum) avail = minSum;   // too short: the map keeps its least height and the page scrolls (phones)
-      var wSum = mains.reduce(function (a, l) { return a + want(l); }, 0), y = top;
-      lanes.forEach(function (ln) {
-        var slot = ln.sub ? want(ln) : Math.max(need(ln), avail * want(ln) / wSum);
+      var slots = M.share(needs, lanes.map(want), avail), y = top;
+      lanes.forEach(function (ln, li) {
+        var slot = slots[li];
         ln.slotTop = y; ln.slot = slot;
         if (ln.key === "spirit") { ln.A = hasWave() ? Math.max(10, Math.min(34, slot / 2 - 9)) : 0; ln.lh = 0; ln.y = y + slot / 2; }
-        else { ln.lh = ln.n > 1 ? Math.max(11, Math.min(30, (slot - 16) / (ln.n - 1))) : 0; ln.y = y + (slot - (ln.n - 1) * ln.lh) / 2; }
+        else { ln.lh = ln.n > 1 ? Math.max(8, Math.min(30, (slot - 16) / (ln.n - 1))) : 0; ln.y = y + (slot - (ln.n - 1) * ln.lh) / 2; }
         y += slot;
       });
       var lanesBottom = y + 4, dayRow = lanesBottom + 4, belowTop = dayRow + dayH, axisY = belowTop + rB * 18 + 20;

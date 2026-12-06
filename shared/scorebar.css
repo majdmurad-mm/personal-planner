@@ -1,0 +1,103 @@
+/* PPScoreBar (shared/scorebar.js): the score status bar on every pillar page. Loaded into the page or the page's
+   shadow root by the component itself. Built on the shared tokens (shared/ui/tokens.css) with fallbacks, so it also
+   reads well where only some of them are present.
+   Part cards: the one shared part-card style for all pages. On hover they fill exactly like the Money cards do
+   (filled surface + --lit, the lit edge, --elev-3, a glow, lifted 1 px), always in green. */
+pp-scorebar{display:block;min-width:0}
+pp-scorebar:not(.is-live):empty{display:none}
+.ppsb{
+  --sb-fill:#00793D;--sb-fill-ink:#F1EEE7;--g:#00793D;
+  position:relative;display:grid;grid-template-columns:minmax(150px,max-content) minmax(0,1fr);gap:10px 14px;align-items:start;
+  padding:16px 12px 10px;min-width:0;color:var(--ui-ink,inherit);
+}
+[data-theme=dark] .ppsb{--sb-fill:#1C7043;--sb-fill-ink:#EEEAE1;--g:#5CCB89}
+.ppsb *{box-sizing:border-box}
+.ppsb button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.ppsb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* the big score */
+.ppsb-main{display:grid;align-content:start;gap:4px;min-width:0}
+.ppsb-name{display:none}
+.ppsb-big{display:inline-flex;align-items:baseline;gap:6px;width:max-content;max-width:100%;padding:2px 6px 2px 2px;margin-left:-2px;border-radius:var(--ui-radius,6px)}
+.ppsb-big b{font:600 56px/1 var(--ui-mono,ui-monospace,monospace);color:var(--ui-accent,currentColor);text-shadow:0 0 18px color-mix(in srgb,var(--ui-accent,#00793D) 28%,transparent)}
+.ppsb-big small{font:400 15px/1 var(--ui-mono,monospace);color:var(--ui-muted,#58564F)}
+.ppsb-big.nil b{font-size:24px;color:var(--ui-muted,#58564F);text-shadow:none}
+.ppsb-big:hover b{text-decoration:underline dotted 2px;text-underline-offset:6px}
+.ppsb-word{margin:0;font:500 13px/1.3 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:var(--ui-track,.06em)}
+.ppsb-big:focus-visible{outline:none;box-shadow:var(--ui-focus,0 0 0 2px currentColor)}
+.ppsb-mark,.ppsb-wmark{margin:0;font:400 12.5px/1.35 var(--ui-mono,monospace);color:var(--ui-muted,#58564F);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.ppsb-you{display:inline-block;padding:1px 6px;border:1px solid var(--ui-line-strong,rgba(27,27,25,.42));border-radius:999px;font:500 11px/1.4 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:var(--ui-track,.06em);color:var(--ui-ink,inherit)}
+.ppsb-wmark{grid-column:1/-1}
+.ppsb-link{font:500 13px/1.35 var(--ui-sans,inherit)!important;color:var(--ui-accent,inherit)!important;text-decoration:underline;text-underline-offset:3px;width:max-content}
+.ppsb-calm{margin:4px 0 0;font:400 20px/1.3 var(--ui-display,var(--ui-sans,inherit));color:var(--ui-muted,#58564F)}
+/* the parts */
+.ppsb-parts{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:8px;min-width:0}
+.ppsb-part{position:relative;display:grid;align-content:start;gap:2px;min-width:0;padding:7px 10px 8px;
+  background:var(--surface-1,var(--ui-card,#F4F1EB)) var(--sheen,none);border:1px solid var(--frame-line,var(--ui-line,rgba(27,27,25,.18)));border-radius:var(--ui-radius,6px);
+  box-shadow:var(--elev-1,0 1px 2px rgba(0,0,0,.1));color:var(--ui-ink,inherit);
+  transition:box-shadow var(--depth-ms,.16s) ease,transform var(--depth-ms,.16s) ease,background-color var(--depth-ms,.16s) ease,border-color var(--depth-ms,.16s) ease,color var(--depth-ms,.16s) ease}
+.ppsb-part[role=button]{cursor:pointer}
+.ppsb-part:hover,.ppsb-part[role=button]:focus-visible{background:var(--sb-fill) var(--lit,none);border-color:var(--sb-fill);color:var(--sb-fill-ink);
+  box-shadow:var(--lit-edge,none),var(--elev-3,0 6px 12px rgba(0,0,0,.16)),var(--glow,0 0 14px rgba(0,121,61,.3));transform:translateY(-1px);outline:none}
+.ppsb-part:hover *,.ppsb-part[role=button]:focus-visible *{color:var(--sb-fill-ink)!important;text-shadow:none!important}
+.ppsb-part:hover .ppsb-w,.ppsb-part:hover .ppsb-you{border-color:color-mix(in srgb,var(--sb-fill-ink) 55%,transparent)!important}
+.ppsb-part:active{box-shadow:var(--inset,none);transform:none}
+@media (prefers-reduced-motion:reduce){.ppsb-part{transition:none}.ppsb-part:hover{transform:none}}
+.ppsb-ph{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.ppsb-pl{font:500 var(--ui-fs-label,12px)/1.3 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:var(--ui-track,.06em);color:var(--ui-muted,#58564F);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ppsb-w{flex:none;font:500 12px/1.3 var(--ui-mono,monospace)!important;padding:1px 6px!important;border:1px dashed var(--ui-line-strong,rgba(27,27,25,.42))!important;border-radius:999px;color:var(--ui-muted,#58564F)}
+.ppsb-w.you{border-style:solid!important;color:var(--ui-ink,inherit)}
+.ppsb-w i{font-style:normal;margin-left:3px}
+.ppsb-w:focus-visible{outline:none;box-shadow:var(--ui-focus,0 0 0 2px currentColor)}
+.ppsb-pv{display:flex;align-items:baseline;gap:4px}
+.ppsb-pv b{font:600 24px/1.1 var(--ui-mono,monospace)}
+.ppsb-pv b.nil{font-size:15px;color:var(--ui-muted,#58564F);font-weight:500}
+.ppsb-pv small{font:400 12px/1 var(--ui-mono,monospace);color:var(--ui-muted,#58564F)}
+.ppsb-pd{font:400 13px/1.35 var(--ui-sans,inherit);color:var(--ui-muted,#58564F);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ppsb-part.off .ppsb-pv b{color:var(--ui-muted,#58564F)}
+.ppsb-part.is-calm{min-height:0}
+.ppsb-amt{filter:blur(.45em);user-select:none}
+/* forms */
+.ppsb-form{display:grid;gap:8px;margin-top:6px;padding:10px;border:1px solid var(--ui-line,rgba(27,27,25,.18));border-radius:var(--ui-radius,6px);background:var(--ui-card,#F4F1EB);min-width:220px;max-width:340px}
+.ppsb-fl{display:grid;gap:4px;font:500 12px/1.3 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:var(--ui-track,.06em);color:var(--ui-muted,#58564F)}
+.ppsb-fl input{width:7em;font:600 20px/1.2 var(--ui-mono,monospace)}
+.ppsb-fs{border:0;margin:0;padding:0;display:grid;gap:4px;font-size:14px}
+.ppsb-fs legend{font:500 12px/1.3 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:var(--ui-track,.06em);color:var(--ui-muted,#58564F);margin-bottom:2px;padding:0}
+.ppsb-fs label{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ppsb-fs input[type=date]{max-width:11em}
+.ppsb-fb{display:flex;gap:8px;flex-wrap:wrap}
+.ppsb-wf{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ppsb-wf input{width:4.2em;padding:2px 4px;font:500 14px/1.2 var(--ui-mono,monospace)}
+.ppsb-wf .pp-btn{min-height:26px;padding:2px 8px}
+.ppsb-part:has(.ppsb-wf):hover{background:var(--surface-1,var(--ui-card,#F4F1EB));color:var(--ui-ink,inherit);transform:none;box-shadow:var(--elev-2,none)}
+.ppsb-part:has(.ppsb-wf):hover *{color:inherit!important}
+.ppsb-part:has(.ppsb-wf) .ppsb-ph{flex-wrap:wrap}
+.ppsb .pp-input{border:1px solid var(--ui-line-strong,rgba(27,27,25,.42));border-radius:4px;background:var(--ui-sunk,#E8E4DC);color:var(--ui-ink,inherit);padding:4px 6px}
+.ppsb-said{grid-column:1/-1;margin:0;font:400 13.5px/1.4 var(--ui-sans,inherit);border-left:2px solid var(--g);padding:2px 0 2px 10px}
+.ppsb-said.bad{border-left-color:var(--glow-alert-c,#C62F1E)}
+/* how this is worked out */
+.ppsb-how{grid-column:1/-1;font:400 14px/1.45 var(--ui-sans,inherit);min-width:0}
+.ppsb-how summary{cursor:pointer;width:max-content;max-width:100%;font:500 12.5px/1.4 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:var(--ui-track,.06em);color:var(--ui-muted,#58564F)}
+.ppsb-how summary:focus-visible{outline:none;box-shadow:var(--ui-focus,0 0 0 2px currentColor)}
+.ppsb-how[open]{padding-bottom:4px}
+.ppsb-how p,.ppsb-hl{margin:6px 0 0;max-width:72ch}
+.ppsb-hl{padding-left:18px}
+.ppsb-hl li{margin:2px 0}
+.ppsb-tip{color:var(--ui-muted,#58564F);font-size:13px}
+/* column layout (Health): the number on top, the parts in two columns under it */
+.ppsb-col{grid-template-columns:minmax(0,1fr);gap:8px;height:100%;align-content:start}
+.ppsb-col .ppsb-parts{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.ppsb-col .ppsb-big b{font-size:46px}
+.ppsb-col .ppsb-pv b{font-size:19px}
+.ppsb-col .ppsb-pd{font-size:12px}
+.ppsb-col .ppsb-part{padding:5px 8px 6px}
+.ppsb-col .ppsb-pl{font-size:11px;letter-spacing:.03em}
+/* grief: no number anywhere, the parts only as names */
+.ppsb.is-grief .ppsb-part:hover{transform:none}
+/* narrower: the parts in two columns; phones: the number above the parts */
+@media (max-width:1000px){ .ppsb-bar .ppsb-parts{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (max-width:640px){
+  .ppsb-bar{grid-template-columns:minmax(0,1fr)}
+  .ppsb-big b{font-size:46px}
+  .ppsb-pv b{font-size:20px}
+  .ppsb-form{max-width:none}
+}

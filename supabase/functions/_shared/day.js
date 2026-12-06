@@ -45,6 +45,53 @@
     if (c && c.kind === "personal") return "spirit";
     return (topics || []).map(D.pillarKey).filter(Boolean)[0] || null;
   };
+  /* V2.9.3: a summary card's colour pillar. The six above plus Time and Place ("time"). A card saved without one gets a
+     guess from its kind and words (D.guessPillar), marked guessed; the one-time migration 20261225030600 stored the same
+     guess on the old cards (pillar_guessed: true). */
+  D.CARD_PILLARS = ["health", "money", "work", "people", "spirit", "admin", "time"];
+  D.cardColourKey = function (v) { var s = String(v == null ? "" : v).trim().toLowerCase(); if (s === "time" || s === "place" || s === "places") return "time"; return D.pillarKey(s); };
+  /* The guess: one word list per pillar. Each entry is a regex alternation used as \b(…)\b here and as \m(…)\M in the
+     migration (the SQL is generated from this table by _Memory/tests/mcptest/mk_v293_day.cjs, so both guess the same).
+     Plain ASCII words only. Personal cards: People when only people words appear, else Spirit. Practical cards: the
+     first pillar in GUESS order (Work first, so a talk about building a page is Work, not that page's pillar) whose words appear, else the pillar named in the day's topics, else Work. */
+  D.GUESS = [
+    ["work", "work|job|career|projects?|clients?|meetings?|deadlines?|colleagues?|boss|office|code|coding|programming|prompts?|prompting|claude|planner|connector|pages?|redesign\\w*|website|deploy\\w*|release|feature|bugs?|study|studying|course|exam|thesis|university|lecture|interview"],
+    ["health", "health|healthy|sleep\\w*|slept|nap|gym|workouts?|training|trained|exercis\\w*|run|ran|running|jog\\w*|walks?|steps|stretch\\w*|physio\\w*|doctor|dentist|clinic|hospital|injur\\w*|pain|knee|shoulder|back pain|sick|ill|illness|cold|flu|fever|medic\\w*|diet|meals?|food|protein|calories|weight|garmin|hevy|muscles?|recovery|body"],
+    ["money", "money|euros?|eur|bank|banking|budget\\w*|spend|spending|spent|loan|loans|debt|debts|invest\\w*|savings?|saved money|salary|income|rent|tax|taxes|invoices?|payment|paid|pay|price|costs?|finance\\w*|insurance|bills?|subscription"],
+    ["people", "friends?|family|mother|mum|mom|father|dad|parents?|brother|sister|siblings?|partner|girlfriend|boyfriend|wife|husband|cousin|uncle|aunt|grandma|grandpa|grandmother|grandfather|kids?|son|daughter|dinner with|lunch with|coffee with|birthday|wedding|relationship|people|visited"],
+    ["admin", "admin|appointment|errands?|laundry|cleaning|cleaned|tidy|apartment|flat|landlord|repair\\w*|paperwork|forms?|documents?|visa|passport|post office|mail|emails?|shopping|groceries|car|moving|move house|cancel\\w*|household|chores?|registration|contract"],
+    ["time", "travel\\w*|trips?|flights?|flew|train|holiday|vacation|journey|commute|abroad|airport|hotel|city trip|weekend away|places?|route"],
+    ["spirit", "feel|feels|feeling|felt|mood|grateful|gratitude|journal\\w*|meditat\\w*|pray\\w*|faith|spirit\\w*|calm|anxious|anxiety|sad|happy|lonely|grief|loss|reflect\\w*|emotion\\w*|music|concert|inspir\\w*|peace"]
+  ];
+  /* a topic word that names a pillar (fixed here, the same list as the migration) */
+  D.GUESS_TOPIC = { health: "health", money: "money", finance: "money", work: "work", career: "work", skills: "work", learning: "work", people: "people", spirit: "spirit", growth: "spirit", admin: "admin", planner: "admin", maintenance: "admin", time: "time", place: "time", places: "time", travel: "time" };
+  var GUESS_RE = null;
+  D.guessPillar = function (c, topics) {
+    if (!GUESS_RE) GUESS_RE = D.GUESS.map(function (g) { return [g[0], new RegExp("\\b(" + g[1] + ")\\b", "i")]; });
+    var t = (String((c && c.title) || "") + " " + String((c && (c.summary || c.text)) || "")).toLowerCase(), hit = {};
+    GUESS_RE.forEach(function (g) { hit[g[0]] = g[1].test(t); });
+    if (c && c.kind === "personal") return hit.people && !hit.spirit ? "people" : "spirit";
+    for (var i = 0; i < D.GUESS.length; i++) if (hit[D.GUESS[i][0]]) return D.GUESS[i][0];
+    return (topics || []).map(function (x) { return D.GUESS_TOPIC[String(x || "").trim().toLowerCase()] || null; }).filter(Boolean)[0] || "work";
+  };
+  /* a card's colour pillar and whether it was guessed: { pillar, guessed } */
+  D.cardColour = function (c, topics) {
+    var k = D.cardColourKey(c && c.pillar);
+    if (k) return { pillar: k, guessed: !!(c && c.pillar_guessed) };
+    return { pillar: D.guessPillar(c, topics), guessed: true };
+  };
+  /* "14:30", "9:05" → "09:05"; "18:45–19:20" (or "-", "to") → ["18:45", "19:20"]; anything else → null. Never made up. */
+  D.cardClock = function (v) { var m = /^\s*(\d{1,2})[:.h](\d{2})\s*$/.exec(String(v == null ? "" : v)); if (!m || +m[1] > 23 || +m[2] > 59) return null; return ("0" + +m[1]).slice(-2) + ":" + m[2]; };
+  D.cardTimes = function (time, timeEnd) {
+    var s = String(time == null ? "" : time), parts = s.split(/\s*(?:–|—|-|to)\s*/);
+    var a = D.cardClock(parts[0]), b = D.cardClock(timeEnd) || (parts.length === 2 ? D.cardClock(parts[1]) : null);
+    if (!a) return { time: null, time_end: null };
+    return { time: a, time_end: b && b !== a ? b : null };
+  };
+  /* sorted by time; cards without a time keep their saved order, after the timed ones */
+  D.sortCards = function (cards) {
+    return cards.map(function (c, i) { return { c: c, i: i }; }).sort(function (x, y) { var a = x.c.time, b = y.c.time; if (a && b) return a < b ? -1 : a > b ? 1 : x.i - y.i; if (a) return -1; if (b) return 1; return x.i - y.i; }).map(function (x) { return x.c; });
+  };
   /* who a name on a card means: full name or alias, else a unique first name (as the connector's resolver). Never guessed. */
   D.findPerson = function (name, people) {
     var low = String(name || "").trim().toLowerCase(); if (!low) return null;
@@ -138,7 +185,7 @@
     raw = raw || {};
     var on = function (list, key) { return (list || []).filter(function (r) { return String(r[key || "date"] || "").slice(0, 10) === date; }); };
     var h = on(raw.health)[0] || null;
-    var health = h ? { sleepScore: num(h.sleep_score), sleepMinutes: num(h.sleep_minutes), bed: hhmm(h.bed_time), wake: hhmm(h.wake_time), restingHr: num(h.resting_hr), stressAvg: num(h.stress_avg), bodyBattery: num(h.body_battery_high), steps: num(h.steps) } : null;
+    var health = h ? { sleepScore: num(h.sleep_score), sleepMinutes: num(h.sleep_minutes), bed: hhmm(h.bed_time), wake: hhmm(h.wake_time), restingHr: num(h.resting_hr), stressAvg: num(h.stress_avg), bodyBattery: num(h.body_battery_high), steps: num(h.steps), readiness: num(h.training_readiness) } : null;
     if (health && Object.keys(health).every(function (k) { return health[k] == null; })) health = null;
     var workouts = on(raw.workouts).map(function (w) { return { id: w.id, title: w.title || w.routine || "Workout", minutes: num(w.duration_minutes), volumeKg: num(w.volume_kg), start: w.started_at ? clock(w.started_at) : null, exercises: D.exercises((raw.sets || []).filter(function (s) { return s.workout_id === w.id; })) }; });
     var activities = on(raw.activities).map(function (a) { return { name: a.name || a.type, type: a.type, minutes: num(a.duration_minutes), km: num(a.distance_m) != null ? Math.round(a.distance_m / 100) / 10 : null, avgHr: num(a.avg_hr) }; });
@@ -180,15 +227,19 @@
       var time = clock(c.created_at), source = c.source === "voice" ? "voice" : "chat";
       (Array.isArray(c.cards) ? c.cards : []).forEach(function (k, i) {
         if (!k || (!k.title && !k.summary)) return;
-        var p = D.cardPillar(k, c.topics), tone = num(k.tone);
+        var p = D.cardPillar(k, c.topics), tone = num(k.tone), col = D.cardColour(k, c.topics), tt = D.cardTimes(k.time, k.time_end);
+        // V2.9.3: colour = the card's pillar (Time and Place too; guessed when it was saved without one); time / timeEnd =
+        // when it happened, as Claude saved it (null when not given, never made up); savedAt = when the summary was saved
+        if (!p && col.pillar !== "time") p = col.pillar;
         var card = { id: D.cardId(k), summaryId: c.id, title: String(k.title || "").trim() || "From our conversation", text: String(k.summary || "").trim(), kind: k.kind === "personal" ? "personal" : "practical",
-          pillar: p, savedPillar: k.pillar || null, tone: tone == null ? null : Math.max(-2, Math.min(2, Math.round(tone))), emotion: k.emotion || null, emotion2: k.emotion2 || null, source: source, time: time,
+          pillar: p, colour: col.pillar, pillarGuessed: col.guessed, savedPillar: k.pillar || null, tone: tone == null ? null : Math.max(-2, Math.min(2, Math.round(tone))), emotion: k.emotion || null, emotion2: k.emotion2 || null, source: source, savedAt: time, time: tt.time, timeEnd: tt.time_end, index: i,
           people: (k.people || []).map(function (x) { var who = D.findPerson(x.name || x.person, raw.people); return { name: String(x.name || x.person || "").trim(), id: who ? who.id : null, tone: D.PEOPLE_TONE.indexOf(x.tone) >= 0 ? x.tone : "neutral", contact: !!x.contact }; }).filter(function (x) { return x.name; }) };
         card.toneWord = card.tone == null ? null : D.TONE[String(card.tone)];
         cards.push(card); if (!p) unsorted.push(card);
       });
       return { id: c.id, bullets: bl, topics: c.topics || [], source: source, time: time, cards: (c.cards || []).length };
     });
+    cards = D.sortCards(cards); unsorted = D.sortCards(unsorted);
     var personal = cards.filter(function (k) { return k.kind === "personal"; });
     var own = on(raw.moods).filter(function (m) { return !m.archived_at; })[0] || null;
     var mood = D.mood({ own: own, checkins: cks, cards: personal, sentiments: [].concat.apply([], notes.map(function (n) { return n.sentiment; })), sleepScore: health && health.sleepScore, stressAvg: health && health.stressAvg });
@@ -219,7 +270,7 @@
     var evOf = function (k) { var e = by(events, k); return e.length ? e : null; };
     var clean = function (o) { var any = false; Object.keys(o).forEach(function (x) { if (o[x] == null || (Array.isArray(o[x]) && !o[x].length)) delete o[x]; else any = true; }); return any ? o : null; };
     P.health.data = clean({ sleep: health && (health.sleepScore != null || health.sleepMinutes != null || health.bed || health.wake) ? { score: health.sleepScore, minutes: health.sleepMinutes, bed: health.bed, wake: health.wake } : null,
-      restingHr: health ? health.restingHr : null, stressAvg: health ? health.stressAvg : null, steps: health ? health.steps : null, bodyBattery: health ? health.bodyBattery : null,
+      restingHr: health ? health.restingHr : null, stressAvg: health ? health.stressAvg : null, steps: health ? health.steps : null, bodyBattery: health ? health.bodyBattery : null, readiness: health ? health.readiness : null,
       workouts: workouts, activities: activities, meals: meals, privateNote: ill || bodyNotes ? (ill ? "A health period is logged for this day" : bodyNotes + (bodyNotes === 1 ? " health note" : " health notes") + " added") + " (details stay on Health)" : null,
       tasks: tasksOf("health"), events: evOf("health") });
     P.money.data = money || tasksOf("money") || evOf("money") ? clean({ spent: money ? money.spent : null, received: money ? money.received : null, transactions: money ? money.transactions : null, tasks: tasksOf("money"), events: evOf("money") }) : null;
@@ -252,7 +303,9 @@
       health: health, sport: workouts.length || activities.length ? { workouts: workouts, activities: activities, volumeKg: vol.length ? vol.reduce(function (s, v) { return s + v; }, 0) : null } : null,
       tasks: done.length || dueNot.length ? { done: done, dueNotDone: dueNot } : null,
       events: events.length ? events : null, notes: notes.length ? notes : null, checkin: checkin, money: money, people: contacts.length ? contacts.map(function (c) { return { name: c.name, kind: c.kind }; }) : null,
-      conversations: conv.length ? conv : null, cards: cards
+      conversations: conv.length ? conv : null, cards: cards,
+      // V2.9.3: the day's check-ins, oldest first (energy 1-5, mood, the emotion said, the note), for the Day page
+      checkins: cks.length ? cks.slice().sort(function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")); }).map(function (c) { return { time: clock(c.created_at), energy: num(c.energy), mood: num(c.mood), emotion: c.emotion || null, emotion2: c.emotion2 || null, note: c.note || null, by: c.source === "claude" ? "claude" : "you" }; }) : null
     };
   };
   /* finance ledger rows (fin_transactions) to the Day's money list. Moves between my own accounts and money put
@@ -276,7 +329,9 @@
     if (c.savedPillar && D.pillarKey(c.savedPillar) !== c.savedPillar) o.saved_as = c.savedPillar;
     if (c.kind === "personal") { o.tone = c.tone; o.tone_word = c.toneWord; o.emotion = c.emotion; o.emotion2 = c.emotion2; o.read_from_conversation = true; }
     if (c.people.length) o.people = c.people.map(function (p) { return { name: p.name, tone: p.tone, matched: !!p.id }; });
-    o.time = c.time; o.source = c.source;
+    // V2.9.3: the card's pillar (its colour; guessed when saved without one), when it happened (null when not saved) and when it was saved
+    o.pillar = c.colour || c.pillar || null; if (c.pillarGuessed) o.pillar_guessed = true;
+    o.time = c.time || null; if (c.timeEnd) o.time_end = c.timeEnd; o.saved_at = c.savedAt || null; o.source = c.source;
     return o;
   };
   var taskOut = function (t) { return t ? { done: t.done.map(function (x) { return x.title; }), due_not_done: t.due.map(function (x) { return x.title + (x.doneLater ? " (done " + x.doneLater + ")" : ""); }) } : undefined; };
@@ -306,7 +361,7 @@
     o.pillars = {};
     (day.pillars || []).forEach(function (p) {
       var d = p.data || {}, x = { key_number: p.key_number ? p.key_number.value + " " + p.key_number.label : null, conversation: p.conversation.map(cardOut) }, data = {};
-      if (p.key === "health") { if (d.sleep) data.sleep = d.sleep; ["restingHr", "stressAvg", "steps", "bodyBattery"].forEach(function (k) { if (d[k] != null) data[k] = d[k]; });
+      if (p.key === "health") { if (d.sleep) data.sleep = d.sleep; ["restingHr", "stressAvg", "steps", "bodyBattery", "readiness"].forEach(function (k) { if (d[k] != null) data[k] = d[k]; });
         if (d.workouts) data.workouts = d.workouts.map(function (w) { return { title: w.title, start: w.start, minutes: w.minutes, volumeKg: w.volumeKg, top_sets: w.exercises.slice(0, 8).map(function (e) { return e.name + (e.topSet ? " " + e.topSet : ""); }) }; });
         if (d.activities) data.activities = d.activities; if (d.meals) data.meals = d.meals; if (d.privateNote) data.private = d.privateNote; }
       if (p.key === "money") { if (d.spent != null) data.spent = d.spent; if (d.received != null) data.received = d.received; if (d.transactions) data.transactions = d.transactions.map(function (t) { return { counterparty: t.counterparty || t.description, amount: t.amount, category: t.category || null }; }); }

@@ -14,8 +14,26 @@
 .ptr button:focus-visible,.ptr input:focus-visible{outline:2px solid var(--ui-focus,#2b6cb0);outline-offset:2px}
 
 /* flow: goals as columns */
-.ptr-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:22px;align-items:start}
-.ptr-gcol{min-width:0}
+.ptr-cols{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.ptr-gcol{min-width:0;max-width:100%}
+.ptr-cols>.ptr-gcol{flex:0 1 340px}
+/* V2.9.3: a card's width: drag the right edge (a thin grip shows on hover and focus) */
+.ptr-p.ptr-w-set{max-width:none}
+.ptr-rs{position:absolute;top:10px;bottom:10px;right:-6px;width:12px;cursor:ew-resize;z-index:2;touch-action:none;border-radius:6px;outline:none}
+.ptr-rs::after{content:"";position:absolute;left:5px;top:20%;bottom:20%;width:2px;border-radius:1px;background:var(--tr-ink);opacity:0;transition:opacity .15s}
+.ptr-g:hover>.ptr-rs::after,.ptr-p:hover>.ptr-rs::after{opacity:.28}
+.ptr-rs:hover::after,.ptr-rs:focus-visible::after,.ptr.sizing .ptr-rs::after{opacity:.75}
+.ptr-rs:focus-visible{outline:2px solid var(--ui-focus,#2b6cb0);outline-offset:0}
+.ptr.sizing,.ptr.sizing *{cursor:ew-resize!important;user-select:none}
+/* V2.9.3: the No pillar branch on the canvas: quiet, and faint with "none" when empty */
+.ptr-nonep .ptr-pil{background:transparent!important;color:var(--tr-ink)!important;border:2px dashed var(--c)!important;box-shadow:none}
+.ptr-nonep.ptr-empty{opacity:.45}
+/* V2.9.3: icons back on the cards, sized to the level (goal bigger, project smaller) */
+.ptr-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;align-self:center;color:currentColor}
+.ptr-ico-g{width:34px;height:34px}.ptr-ico-p{width:22px;height:22px}
+.ptr-ico .wi{width:100%;height:100%;display:block}.ptr-ico img.wi{object-fit:contain;border-radius:6px}
+.ptr-ico .wmono text{font-size:17px;font-weight:700;font-family:var(--ui-sans,system-ui,sans-serif)}
+.ptr-gcol.ptr-sub .ptr-ico-g{width:30px;height:30px}
 /* goal: a very big card */
 .ptr-g{display:flex;background:var(--c);color:var(--ct);border-radius:14px;box-shadow:var(--elev-2,0 2px 8px rgba(0,0,0,.15));position:relative}
 .ptr-g.virtual{background:transparent;color:var(--tr-ink);border:2px dashed var(--c);box-shadow:none}
@@ -94,7 +112,7 @@
 .ptr-goals>.ptr-gcol{position:relative;margin:0 0 14px}
 .ptr-goals>.ptr-gcol::before{content:"";position:absolute;left:-11px;top:28px;width:11px;height:2px;background:var(--c);opacity:.7}
 .ptr-gcol.ptr-sub .ptr-gt{font-size:18px}
-@media (max-width:700px){.ptr-cols{grid-template-columns:1fr}.ptr-gs{grid-template-columns:repeat(2,minmax(0,1fr))}.ptr-gt{font-size:19px}.ptr-pcol{width:300px}}
+@media (max-width:700px){.ptr-cols>.ptr-gcol{flex-basis:100%;max-width:100%!important;min-width:0!important}.ptr-p.ptr-w-set{max-width:100%}.ptr-gs{grid-template-columns:repeat(2,minmax(0,1fr))}.ptr-gt{font-size:19px}.ptr-pcol{width:300px}}
 @media (prefers-reduced-motion:reduce){.ptr *{transition:none!important}}
 .ptr-pn.loose.bare>.ptr-tasks{margin-top:0}.ptr-pn.loose.bare>.ptr-tasks::before{display:none}.ptr-pn.loose.bare::before{opacity:.35}
 .ptr-g.ptr-late .ptr-gb,.ptr-p.ptr-late .ptr-pb{padding-left:22px}

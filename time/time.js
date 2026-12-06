@@ -40,7 +40,7 @@
 
     /* ---------- derived ---------- */
     function model() {
-      var raw = S.raw, today = raw.today, s = T.settings(raw.settings), ix = T.index(raw), M = { today: today, s: s, win: T.sleepWindow(raw), ix: ix };
+      var raw = S.raw, today = raw.today, s = T.settings(raw.settings), ix = T.index(raw), M = { today: today, s: s, win: T.sleepWindow(raw), garmin: T.garminWindow ? T.garminWindow(raw) : null, ix: ix };   // V2.9.3: Garmin's own times, for comparison
       var firsts = (raw.chapters || []).map(function (c) { return day10(c.start_date); }).concat((raw.milestones || []).map(function (m) { return T.milestoneDate(m); })).filter(Boolean).sort();
       M.birth = s.birthDate || firsts[0] || T.add(today, -365 * 30);
       var G = T.goals(raw); M.goals = G;
@@ -145,10 +145,11 @@
     }
 
     /* ---------- header ---------- */
+    /* V2.9.3: the Time score bar (shared/scorebar.js) sits right under this header, outside #head so a refresh keeps it */
     function header(M) {
       var st = M.stat, date = dt(M.today).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
       var note = !M.s.workSet ? '<p class="tm-assume"><span><b>Free hours are assumed</b><span class="tm-more">: your work hours are not set, so work is not counted yet.</span></span> <button type="button" class="pp-btn br sm" data-act="myweek">Set <span class="tm-more">your </span>work hours</button></p>'
-        : '<p class="tm-sub2">Work ' + esc(daysText(M.s.workDays) + " " + T.hhmm(M.s.workStart) + "–" + T.hhmm(M.s.workEnd)) + " · sleep " + esc(T.hhmm(M.win.start) + "–" + T.hhmm(M.win.end)) + (M.win.source === "garmin" ? " (from Garmin)" : M.win.source === "default" ? " (assumed)" : "") + ' <button type="button" class="pp-btn quiet sm" data-act="myweek">My week</button></p>';
+        : '<p class="tm-sub2">Work ' + esc(daysText(M.s.workDays) + " " + T.hhmm(M.s.workStart) + "–" + T.hhmm(M.s.workEnd)) + " · sleep " + esc(T.hhmm(M.win.start) + "–" + T.hhmm(M.win.end)) + (M.win.source === "garmin" ? " (from Garmin)" : M.win.source === "default" ? " (assumed)" : " (set by you" + (M.garmin ? "; Garmin " + T.hhmm(M.garmin.start) + "–" + T.hhmm(M.garmin.end) : "") + ")") + ' <button type="button" class="pp-btn quiet sm" data-act="myweek">My week</button></p>';
       return '<header class="tm-top"><div><h1 class="tm-t" tabindex="-1">Time and Place <span class="tm-date">' + esc(date) + '</span></h1><p class="tm-stat"><b>' + hNum(st.free_hours_left) + " h</b> free left this week" + (M.s.workSet ? "" : " <em>assumed</em>") + " · " + hNum(st.planned_hours_left) + " h of it planned</p></div>" + note + "</header>" +
         (S.myweek ? myWeekForm(M) : "");
     }
@@ -333,7 +334,7 @@
       var focusTab = root.activeElement && root.activeElement.dataset ? (root.activeElement.dataset.tab || root.activeElement.dataset.zoom || null) : null;
       teardown();
       var body = S.tab === "past" ? past(M) : S.tab === "future" ? future(M) : S.tab === "places" ? '<div id="placesView" class="tm-places"></div>' : present(M);
-      tm.innerHTML = '<div class="tm-wrap"><div id="head">' + header(M) + "</div>" + rail(M) + '<main id="view" class="tm-page" role="tabpanel" aria-labelledby="tab-' + S.tab + '">' + body + "</main></div>";
+      tm.innerHTML = '<div class="tm-wrap"><div id="head">' + header(M) + "</div>" + '<pp-scorebar pillar="time" class="tm-score"></pp-scorebar>' + rail(M) + '<main id="view" class="tm-page" role="tabpanel" aria-labelledby="tab-' + S.tab + '">' + body + "</main></div>";
       mountParts(M);
       if (focusTab) { var f = root.querySelector('[data-tab="' + focusTab + '"],[data-zoom="' + focusTab + '"]'); if (f) f.focus(); }
     }

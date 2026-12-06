@@ -32,7 +32,8 @@
     root.innerHTML = '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.treeCss || "shared/tree.css") + '"><link rel="stylesheet" href="' + esc(o.css || "planner/planner.css") + '">' +
       '<div class="pl ppui" data-theme="' + (o.theme || "light") + '"><p class="none" style="padding:40px 24px">Reading your week…</p></div>';
     var el = root.querySelector(".pl"), $ = function (s) { return el.querySelector(s); };
-    var S = { raw: null, today: o.today, mon: o.week ? monday(o.week) : monday(o.today), filter: null, more: {}, day: null, adding: null, menu: null, picker: null, older: false, newProj: false, urls: {}, narrow: false, focusKey: null, view: "week", tree: null };
+    var S = { raw: null, today: o.today, mon: o.week ? monday(o.week) : monday(o.today), filter: null, more: {}, day: null, adding: null, menu: null, picker: null, older: false, newProj: false, urls: {}, narrow: false, focusKey: null, view: "week", tree: null, wlay: "timeline" };
+    try { var wl = localStorage.getItem("pp_admin_wlay"); if (wl === "cards" || wl === "timeline") S.wlay = wl; } catch (e) { /* no storage */ }
     try { var sv = localStorage.getItem("pp_admin_view"); if (/^(week|projects|everything)$/.test(sv || "")) S.view = sv; } catch (e) { /* no storage */ }
     if (o.view && /^(week|projects|everything)$/.test(o.view)) S.view = o.view;
     var say = function (m) { if (o.toast) o.toast(m); };
@@ -86,6 +87,58 @@
         : '<button type="button" class="addb" data-add="' + d + '" aria-label="Add an Admin task on ' + esc(dname(d, true)) + '">+</button>';
       return h + "</section>";
     }
+    /* ---------- V2.9.3: the week as a timeline ----------
+       Seven day columns (one on a phone) on a vertical time axis, morning to evening: dated Admin tasks (and tasks with no
+       pillar), deadlines and appointments (events) at their time; items with no time in a strip at the top of each day.
+       Work hours (from settings: the week model's work blocks) are a light band behind; a red line marks now on today;
+       done items are faded, overdue ones marked. Drag an item to another day or time (15-minute steps) to reschedule it
+       (date and time_of_day on the row, through o.onMove(card, date, "HH:MM" | null)); the strip takes the time away. */
+    var TL_ITEM = function (c) { return c.kind === "event" || (c.kind === "task" && (c.pillar === "admin" || c.pillar === "planner" || !c.pillar)); };
+    var hhmm = function (m) { return PAD(Math.floor(m / 60)) + ":" + PAD(m % 60); };
+    function tlRange(W, dates) {
+      var t0 = 7 * 60, t1 = 21 * 60;
+      dates.forEach(function (d) { (W.byDay[d] || []).forEach(function (c) { if (c.time == null || !(TL_ITEM(c) || c.kind === "work")) return; t0 = Math.min(t0, Math.floor(c.time / 60) * 60); t1 = Math.max(t1, Math.min(1440, Math.ceil((c.time + Math.max(c.min || 0, 30)) / 60) * 60)); }); });
+      return { t0: t0, t1: t1 };
+    }
+    function tlItem(c, R, lane) {
+      var span = R.t1 - R.t0, top = (c.time - R.t0) / span * 100, h = Math.max(c.min || 30, 15) / span * 100, miss = S.filter && c.pillar !== S.filter;
+      var label = [KIND[c.kind], c.deadline ? "deadline" : null, hm(c.time), c.title, NAME[c.pillar] || "No pillar", c.parent, c.status, c.overdue ? "overdue" : null].filter(Boolean).join(", ");
+      return '<article class="cd tli k-' + c.kind + " p-" + (c.pillar || "none") + " st-" + c.status + (c.overdue ? " od" : "") + (miss ? " miss" : "") + (c.deadline ? " dl" : "") + '" data-key="' + esc(c.key) + '"' + (c.movable ? ' draggable="true"' : "") + ' aria-label="' + esc(label) + '" style="top:' + top.toFixed(3) + "%;height:" + Math.min(h, 100 - top).toFixed(3) + "%;left:calc(" + (lane.i / lane.n * 100).toFixed(2) + "% + 2px);width:calc(" + (100 / lane.n).toFixed(2) + '% - 4px)">' +
+        (c.overdue ? '<span class="odm" title="Overdue"><span class="pp-sr">overdue</span></span>' : "") +
+        '<time>' + hm(c.time) + (c.deadline ? " · due" : "") + "</time>" + ((c.kind === "task" || c.kind === "event") && c.id ? '<button type="button" class="tt" data-open="' + esc(c.id) + '">' + esc(c.title) + "</button>" : '<b class="tt">' + esc(c.title) + "</b>") + "</article>";
+    }
+    function tlLanes(list) {   // overlapping items share the column side by side
+      var out = [], cl = [], end = -1;
+      var flush = function () { var cols = []; cl.forEach(function (c) { var i = 0; while (cols[i] != null && cols[i] > c.time) i++; cols[i] = c.time + Math.max(c.min || 30, 15); c._i = i; }); cl.forEach(function (c) { out.push({ c: c, i: c._i, n: cols.length }); }); cl = []; };
+      list.slice().sort(function (a, b) { return a.time - b.time || (b.min || 0) - (a.min || 0); }).forEach(function (c) { if (cl.length && c.time >= end) { flush(); end = -1; } cl.push(c); end = Math.max(end, c.time + Math.max(c.min || 30, 15)); });
+      if (cl.length) flush(); return out;
+    }
+    function timeline(W, dates) {
+      var R = tlRange(W, dates), span = R.t1 - R.t0, now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), hrs = "", lines = "";
+      for (var hh = R.t0 / 60; hh <= R.t1 / 60; hh++) { var y = ((hh * 60 - R.t0) / span * 100).toFixed(3); if (hh < R.t1 / 60) hrs += '<span class="tlhr" style="top:' + y + '%">' + PAD(hh) + ":00</span>"; lines += '<i class="tlln" style="top:' + y + '%"></i>'; }
+      var head = '<div class="tlhead" style="--n:' + dates.length + '"><span></span>' + dates.map(function (d) {
+        var i = W.dates.indexOf(d), isT = d === S.today, all = (W.byDay[d] || []).filter(function (c) { return TL_ITEM(c) && c.time == null; });
+        return '<div class="tlday' + (isT ? " today" : "") + (d < S.today ? " past" : "") + '"><header><span class="dw">' + DOW[i] + '</span><span class="dn">' + (+d.slice(8)) + "</span>" + (isT ? '<span class="tdy">today</span>' : "") +
+          '<button type="button" class="addb" data-add="' + d + '" aria-label="Add an Admin task on ' + esc(dname(d, true)) + '">+</button></header>' +
+          '<div class="tlall" data-day="' + d + '" data-strip="1" aria-label="' + esc(dname(d, true) + ": no set time, " + all.length) + '">' + all.map(function (c) { var miss = S.filter && c.pillar !== S.filter; return '<span class="cd tlc p-' + (c.pillar || "none") + " st-" + c.status + (c.overdue ? " od" : "") + (miss ? " miss" : "") + '" data-key="' + esc(c.key) + '"' + (c.movable ? ' draggable="true"' : "") + ">" + (c.deadline ? '<i class="dlt">due</i>' : "") + ((c.kind === "task" || c.kind === "event") && c.id ? '<button type="button" class="tt" data-open="' + esc(c.id) + '">' + esc(c.title) + "</button>" : "<b>" + esc(c.title) + "</b>") + (c.kind === "task" ? '<button type="button" class="stb sm" data-st="' + esc(c.key) + '" aria-label="' + esc((c.status === "done" ? "Mark open: " : "Mark done: ") + c.title) + '">' + sicon(c.status) + "</button>" : "") + "</span>"; }).join("") +
+          (S.adding === d ? '<form class="addf" data-addf="' + d + '"><input name="t" maxlength="200" required aria-label="New Admin task on ' + esc(dname(d, true)) + '" placeholder="call the landlord 10:00"><div class="row"><button class="pp-btn br sm primary">Add</button><button type="button" class="pp-btn br sm" data-act="cancel-add">Cancel</button></div></form>' : "") + "</div></div>";
+      }).join("") + "</div>";
+      var body = '<div class="tlbody" style="--n:' + dates.length + '"><div class="tlhrs" aria-hidden="true">' + hrs + "</div>" + dates.map(function (d) {
+        var isT = d === S.today, list = (W.byDay[d] || []).filter(function (c) { return TL_ITEM(c) && c.time != null; }), work = (W.byDay[d] || []).filter(function (c) { return c.kind === "work" && c.time != null; });
+        return '<div class="tlcol' + (isT ? " today" : "") + (d < S.today ? " past" : "") + '" data-day="' + d + '" data-tl="1" data-t0="' + R.t0 + '" data-t1="' + R.t1 + '" aria-label="' + esc(dname(d, true) + (isT ? ", today" : "") + ", " + list.length + " at a set time") + '">' + lines +
+          work.map(function (c) { return '<span class="tlwork" style="top:' + ((c.time - R.t0) / span * 100).toFixed(3) + "%;height:" + ((c.min || 0) / span * 100).toFixed(3) + '%" title="' + esc(c.title) + '"></span>'; }).join("") +
+          tlLanes(list).map(function (x) { return tlItem(x.c, R, x); }).join("") +
+          (isT && nowM >= R.t0 && nowM <= R.t1 ? '<span class="tlnow" style="top:' + ((nowM - R.t0) / span * 100).toFixed(3) + '%"><span>' + hm(nowM) + "</span></span>" : "") + "</div>";
+      }).join("") + "</div>";
+      return '<div class="tl' + (dates.length === 1 ? " one" : "") + '" role="region" aria-label="The week as a timeline. Drag an item to another day or time.">' + head + body + "</div>";
+    }
+    function fitTimeline() {
+      var b = el.querySelector(".tlbody"); if (!b) return;
+      var top = b.getBoundingClientRect().top;
+      var min = S.narrow ? 520 : 300, hgt = Math.max(min, Math.floor((window.innerHeight || 800) - Math.max(0, top) - 20)); b.style.height = hgt + "px";
+      /* V2.9.3 (lead): the side column (carried over + unscheduled) is as tall as the timeline and scrolls inside itself */
+      var side = el.querySelector(".wkside"), tl = b.closest(".tl"); if (side && tl && !S.narrow) side.style.maxHeight = Math.max(300, Math.round(tl.getBoundingClientRect().height)) + "px";
+    }
     function tray(W) {
       return '<aside class="tray" data-day="" aria-label="No date: Admin tasks without a day. Drag one onto a day, or use its menu.">' +
         '<header><span class="dw">No date</span><span class="cnt">' + W.tray.length + "</span></header><div class=\"cards\">" + (W.tray.length ? W.tray.map(function (c) { return card(c, W); }).join("") : '<p class="empty">Every Planner task has a day.</p>') + "</div></aside>";
@@ -123,11 +176,14 @@
       var ev = S.view === "everything";
       if (ev) { var top = box.getBoundingClientRect().top; box.style.height = Math.max(440, (window.innerHeight || 800) - Math.max(0, top) - 24) + "px"; }
       var reload = function () { return load().then(render); };
-      S.tree = window.PPTree.mount(box, { mode: ev ? "canvas" : "flow", theme: el.dataset.theme || "light", storeKey: ev ? "pp_tree_all" : "pp_tree_admin", nextTask: !ev, empty: "No Admin goals or projects yet. Add one, or tell Claude.",
+      S.tree = window.PPTree.mount(box, { mode: ev ? "canvas" : "flow", theme: el.dataset.theme || "light", storeKey: ev ? "pp_tree_all" : "pp_tree_admin", nextTask: !ev, iconUrls: function () { return S.urls; }, empty: "No Admin goals or projects yet. Add one, or tell Claude.",
         onOpenProject: function (id) { if (o.onOpenProject) o.onOpenProject(id); }, onOpenGoal: o.onOpenGoal ? function (id) { o.onOpenGoal(id); } : null, onOpenTask: function (id) { if (o.onOpenItem) o.onOpenItem(id); },
         onTick: function (id, done) { return Promise.resolve(o.onTick ? o.onTick(id, done) : null).then(reload, function (e) { say((e && e.message) || "That could not be saved."); throw e; }); },
-        onAddTask: function (to, title) { return Promise.resolve(o.onAddUnder ? o.onAddUnder(to, title) : null).then(function () { say("Added " + title + "."); return reload(); }, function (e) { say((e && e.message) || "That could not be added."); }); } });
-      S.tree.set(W2.tree(S.raw, S.today, ev ? { sort: "priority" } : { pillars: ["admin"], sort: "priority" }), el.dataset.theme || "light");
+        onAddTask: function (to, title) { return Promise.resolve(o.onAddUnder ? o.onAddUnder(to, title) : null).then(function () { say("Added " + title + "."); return reload(); }, function (e) { say((e && e.message) || "That could not be added."); }); },
+        // V2.9.3: a card's width (drag its edge), kept on the row so every device shows the same
+        onCardWidth: o.onCardWidth ? function (kind, id, w) { (S.raw[kind === "goal" ? "goals" : "projects"] || []).forEach(function (r) { if (r.id === id) r.card_width = w; }); return o.onCardWidth(kind, id, w); } : null });
+      // V2.9.3: Everything shows second pillars too (marked also) and an eighth branch, No pillar, so nothing is hidden
+      S.tree.set(W2.tree(S.raw, S.today, ev ? { sort: "priority", second: true, noPillar: true } : { pillars: ["admin"], sort: "priority" }), el.dataset.theme || "light");
     }
     function olderBox(W) {
       if (!W.older.length) return "";
@@ -173,16 +229,21 @@
       var h = (S.raw.sample ? '<div class="sample"><b>SAMPLE</b> · made-up week.</div>' : "") +
         '<header class="top"><div class="ttl"><div class="pp-label">Admin</div>' + (S.view === "week" ? '<h1 class="range"><span class="big">' + a.slice(8) + ' <i aria-hidden="true">→</i><span class="pp-sr"> to </span> ' + b.slice(8) + '</span><span class="mo">' + mo + " " + b.slice(0, 4) + "</span></h1>" : '<h1 class="range"><span class="big vt">' + (S.view === "projects" ? "Projects" : "Everything") + "</span></h1>") + "</div>" +
         '<div class="pp-tabs vsw" role="group" aria-label="Admin view">' + [["week", "Week"], ["projects", "Projects"], ["everything", "Everything"]].map(function (v) { return '<button type="button" class="pp-tab" data-view="' + v[0] + '" aria-pressed="' + (S.view === v[0]) + '">' + v[1] + "</button>"; }).join("") + "</div>" +
-        (S.view !== "week" ? "" : '<div class="wnav" role="group" aria-label="Week"><button type="button" class="pp-btn icon" data-wk="-7" aria-label="Previous week">‹</button><button type="button" class="pp-btn br" data-wk="0"' + (W.dates.indexOf(S.today) >= 0 ? ' aria-pressed="true"' : "") + '>today</button><button type="button" class="pp-btn icon" data-wk="7" aria-label="Next week">›</button></div>') + "</header>";
+        (S.view !== "week" ? "" : '<div class="wnav" role="group" aria-label="Week"><button type="button" class="pp-btn icon" data-wk="-7" aria-label="Previous week">‹</button><button type="button" class="pp-btn br" data-wk="0"' + (W.dates.indexOf(S.today) >= 0 ? ' aria-pressed="true"' : "") + '>today</button><button type="button" class="pp-btn icon" data-wk="7" aria-label="Next week">›</button></div>') + "</header>" + '<pp-scorebar pillar="admin" class="pl-score"></pp-scorebar>';   // V2.9.3: the Admin score bar (shared/scorebar.js)
       if (S.view !== "week") { h += S.view === "projects" ? projectsView() : '<div class="evwrap"><div id="evtree" class="evtree"></div></div>'; el.innerHTML = h; mountTree(); var fv = S.focusKey ? el.querySelector(S.focusKey) : null; S.focusKey = null; if (fv) fv.focus(); return; }
       if (S.tree) { S.tree.destroy(); S.tree = null; }
       h += counters(W) + (W.workSet ? "" : '<p class="note">Work blocks show once your work hours are set in Time › My week (or tell Claude).</p>');
+      var tlOn = S.wlay === "timeline";
+      h += '<div class="pp-tabs wlay" role="group" aria-label="Week layout">' + [["timeline", "Timeline"], ["cards", "Cards"]].map(function (v) { return '<button type="button" class="pp-tab" data-wlay="' + v[0] + '" aria-pressed="' + (S.wlay === v[0]) + '">' + v[1] + "</button>"; }).join("") + "</div>";
       if (S.narrow) {
         var i = W.dates.indexOf(S.day);
         h += '<div class="dnav"><button type="button" class="pp-btn icon" data-dd="-1" aria-label="Previous day"' + (i <= 0 ? " disabled" : "") + '>‹</button><b>' + esc(dname(S.day, true)) + '</b><button type="button" class="pp-btn icon" data-dd="1" aria-label="Next day"' + (i >= 6 ? " disabled" : "") + ">›</button></div>" +
-          carried(W) + '<div class="week one">' + dayCol(S.day, i, W) + "</div>" + unscheduled(W);
-      } else h += '<div class="wkgrid"><div class="wkleft">' + carried(W) + '<div class="week">' + W.dates.map(function (d, i) { return dayCol(d, i, W); }).join("") + "</div></div>" + unscheduled(W) + "</div>";
+          carried(W) + (tlOn ? '<div class="week one tlw">' + timeline(W, [S.day]) + "</div>" : '<div class="week one">' + dayCol(S.day, i, W) + "</div>") + unscheduled(W);
+      } else h += '<div class="wkgrid"><div class="wkleft">' + (tlOn ? timeline(W, W.dates) : '<div class="week">' + W.dates.map(function (d, i) { return dayCol(d, i, W); }).join("") + "</div>") + "</div>" +
+        /* V2.9.3 (lead): the carried-over strip and the unscheduled list sit beside the week, so the timeline gets the height and the page fits one screen */
+        '<div class="wkside">' + carried(W) + unscheduled(W) + "</div></div>";
       el.innerHTML = h;
+      if (tlOn) fitTimeline();
       var f = S.focusKey ? el.querySelector(S.focusKey) : fsel ? el.querySelector(fsel) : null; S.focusKey = null;
       if (f) f.focus();
       if (S.menu && S.menuFocus) { var m = el.querySelector(".menu button"); if (m) m.focus(); } S.menuFocus = false;
@@ -205,6 +266,14 @@
       var was = row.date, wasS = row.someday; row.date = date || null; if (date) row.someday = false; S.menu = null; render();
       Promise.resolve(o.onMove ? o.onMove(c, date || null) : null).then(function () { say("Moved " + c.title + (date ? " to " + dname(date) : " to No date") + ". Undo is in the bar."); }, function (e) { row.date = was; row.someday = wasS; render(); say((e && e.message) || "That could not be moved."); });
     }
+    function moveTime(c, date, time) {   // V2.9.3: the timeline: a day and a start time (minutes), or null for the all-day strip
+      var row = c.kind === "event" ? (S.raw.events || []).filter(function (e) { return e.id === c.id; })[0] : act(c.id); if (!row || !date) return;
+      var t = time == null ? null : hhmm(time), cur = row.time_of_day ? String(row.time_of_day).slice(0, 5) : null;
+      if (c.date === date && cur === t && !(t && row.all_day)) return;
+      var was = { date: row.date, time_of_day: row.time_of_day, someday: row.someday, all_day: row.all_day };
+      row.date = date; row.time_of_day = t ? t + ":00" : null; if (t) row.all_day = false; row.someday = false; S.menu = null; render();
+      Promise.resolve(o.onMove ? o.onMove(c, date, t) : null).then(function () { say("Moved " + c.title + " to " + dname(date) + (t ? " " + t.replace(/^0/, "") : ", no set time") + ". Undo is in the bar."); }, function (e) { Object.assign(row, was); render(); say((e && e.message) || "That could not be moved."); });
+    }
     function someday(c) {
       var row = act(c.id); if (!row) return; var was = row.date, wasS = row.someday; row.date = null; row.someday = true; render();
       Promise.resolve(o.onSomeday ? o.onSomeday(c) : null).then(function () { say("Moved " + c.title + " to someday. Undo is in the bar."); }, function (e) { row.date = was; row.someday = wasS; render(); say((e && e.message) || "That could not be moved."); });
@@ -224,6 +293,7 @@
       if (d("qt")) { var cq = findCard(d("k")); if (!cq) return; if (d("qt") === "someday") someday(cq); else move(cq, d("qt") === "today" ? S.today : add(S.today, 1)); return; }
       if (d("wk") != null) { S.mon = d("wk") === "0" ? monday(S.today) : add(S.mon, +d("wk")); S.more = {}; S.menu = null; render(); return; }
       if (d("filter")) { S.filter = S.filter === d("filter") ? null : d("filter"); render(); return; }
+      if (d("wlay")) { S.wlay = d("wlay"); try { localStorage.setItem("pp_admin_wlay", S.wlay); } catch (x) { /* fine */ } S.focusKey = '[data-wlay="' + S.wlay + '"]'; render(); return; }
       if (d("dd")) { var W = P().week(S.raw, S.mon), i = W.dates.indexOf(S.day) + +d("dd"); if (i >= 0 && i < 7) { S.day = W.dates[i]; render(); } return; }
       if (d("more")) { S.more[d("more")] = !S.more[d("more")]; render(); return; }
       if (d("add")) { S.adding = d("add"); render(); return; }
@@ -277,6 +347,8 @@
       var key = dragKey || (e.dataTransfer && e.dataTransfer.getData("text/plain")), c = key && findCard(key); dragKey = null;
       col.classList.remove("over"); if (!c || !c.movable) return;
       var to = col.getAttribute("data-day") || "";
+      if (col.hasAttribute("data-tl")) { var rb = col.getBoundingClientRect(), t0 = +col.getAttribute("data-t0"), t1 = +col.getAttribute("data-t1"), m = t0 + (e.clientY - rb.top) / (rb.height || 1) * (t1 - t0); m = Math.max(t0, Math.min(t1 - 15, Math.round(m / 15) * 15)); moveTime(c, to, m); return; }
+      if (col.hasAttribute("data-strip")) { moveTime(c, to, null); return; }
       if (!to && !(c.kind === "task" && c.pillar === "admin")) { say("Only Admin tasks can go to No date."); return; }
       move(c, to);
     });
@@ -284,7 +356,8 @@
     var sx = null;
     el.addEventListener("pointerdown", function (e) { if (S.narrow && e.target.closest(".week.one")) sx = e.clientX; });
     el.addEventListener("pointerup", function (e) { if (S.narrow && sx != null && Math.abs(e.clientX - sx) > 60) { var W = P().week(S.raw, S.mon), i = W.dates.indexOf(S.day) + (e.clientX < sx ? 1 : -1); if (i >= 0 && i < 7) { S.day = W.dates[i]; render(); } } sx = null; });
-    var ro = window.ResizeObserver ? new ResizeObserver(function () { if (S.raw && ((host.getBoundingClientRect().width || 1200) < 760) !== S.narrow) render(); }) : null; if (ro) ro.observe(host);
+    var ro = window.ResizeObserver ? new ResizeObserver(function () { if (S.raw && ((host.getBoundingClientRect().width || 1200) < 760) !== S.narrow) render(); else fitTimeline(); }) : null; if (ro) ro.observe(host);
+    window.addEventListener("resize", fitTimeline);
 
     load().then(render, function (e) { console.warn(e); el.innerHTML = '<p class="none" style="padding:40px 24px">Admin could not be read. Check your connection and open it again.</p>'; });
     return {

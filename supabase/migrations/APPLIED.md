@@ -228,3 +228,10 @@ Planner V2.4. Dry run with the rollback in a rolled-back transaction first (0181
 | 20261224023050_v292_body_surface | 2026-12-06 | Supabase SQL editor ("Run without RLS": the backup tables turn RLS on themselves, the other is temporary). 29 muscle-surface regions; 2 skin notes moved (to muscle.thigh_inner.r and muscle.groin.r); outer regions retired; backup in backup_20261224 |
 | 20261224023100_v292_colours | 2026-12-06 | same session (life_chapters.subtype, colour check not valid, milestones.colour, planner_settings.life_row_tints) |
 | 20261224023200_v292_work_admin | 2026-12-06 | same session (projects.colour) |
+| 20261225030000_v293_backup | 2026-12-06 | Supabase SQL editor (backup_20261225: life_chapters, milestones, milestone_people, goals, projects, actions, people, person_links, person_moments, location_names, location_visits, location_settings, points_of_interest, day_summaries, planner_settings, pillars, spirit_settings, experiences; plus backup_20261225.schema_snapshot with the whole public schema as text) |
+- 20261225030100_v293_scores — applied 2026-12-06 (pillar_scores, score_overrides/score_weights, actions.status_changed_at + trigger)
+- 20261225030300_v293_spirit_shape — applied 2026-12-06
+- 20261225030310_v293_place_merge — applied 2026-12-06
+- 20261225030500_v293_card_width — applied 2026-12-06
+- 20261225030320_v293_merge_old_flat — applied 2026-12-06 after a dry run (CTE renamed from e to edges: it clashed with a PL/pgSQL record). Merged 33 stays / 113.7 h; 0 cells archived (no cached cells of its own); east 3 visits, 201 m (within 220 m), not merged
+- 20261225030600_v293_day_card_pillars — applied 2026-12-06; no change: all 60 cards already had a pillar

@@ -64,8 +64,8 @@
         rows(sb.from("health_daily").select("date,sleep_score,stress_avg").is("archived_at", null).gte("date", from)),
         rows(sb.from("people").select("id,name,photo_path,band,band_pin").is("archived_at", null)),
         // V2.7: the Spirit curve (the same as the Life timeline's Spirit row and get_spirit_stat) needs the high and low moments
-        rows(sb.from("milestones").select("id,title,date,year,month,until,ongoing,direction,strength,archived_at").is("archived_at", null).not("direction", "is", null)),
-        rows(sb.from("life_chapters").select("id,title,start_date,end_date,direction,strength,archived_at").is("archived_at", null).not("direction", "is", null))
+        rows(sb.from("milestones").select("id,title,date,year,month,until,ongoing,direction,strength,shape,peak,archived_at").is("archived_at", null).not("direction", "is", null)),
+        rows(sb.from("life_chapters").select("id,title,start_date,end_date,direction,strength,shape,peak,archived_at").is("archived_at", null).not("direction", "is", null))
       ]).then(function (r) { S.raw = { moods: r[0], checkins: r[1], summaries: r[2], journal: r[3], suggestions: r[4], experiences: r[5], settings: r[6][0] || null, health: r[7], people: r[8], milestones: r[9], chapters: r[10] }; photos(); });
     }
     function photos() {
@@ -380,6 +380,7 @@
       el.innerHTML = (S.sample ? '<div class="sample"><b>SAMPLE</b> · these days are made up.</div>' : "") +
         (S.view === "home" ?
           '<header class="top"><div><div class="pp-label">Spirit</div><h1 class="pp-title">' + esc(fmt(today, { weekday: "long", day: "numeric", month: "long" })) + "</h1></div>" + hideBtn() + "</header>" +
+          '<pp-scorebar pillar="spirit" class="sp-score"></pp-scorebar>' +   // V2.9.3: the Spirit score on top (shared/scorebar.js); Mood and Life force keep their cards
           '<div class="dash"><div class="heroes">' + heroMood(M) + heroLife(M) + "</div>" + areaCards(M) + "</div>" :
           '<header class="top sub"><button type="button" class="pp-btn br sm" data-act="home">\u2190 Spirit</button><div><div class="pp-label">Spirit</div><h1 class="pp-title">' + esc((VIEWS.filter(function (v) { return v[0] === S.view; })[0] || ["", ""])[1]) + "</h1></div>" + hideBtn() + "</header>" +
           '<main class="view">' + (S.view === "year" ? viewYear(M) : S.view === "days" ? viewDays(M) : S.view === "exp" ? viewExp(M) : S.view === "music" ? '<div class="music-host"><p class="none">Reading your music…</p></div>' : viewLifts(M)) + "</main>") + sheet();

@@ -423,7 +423,9 @@
     var P = window.PPHStrip; if (!P || !P.dash) return "";
     S.sc = P.score(S.ctx, scoreInputs());
     var w = P.series(S.ctx, "weight"), wt = w && w.now != null ? (Math.round(w.now * 10) / 10) + " kg" : "—";
-    return '<div class="hx-statcol">' + P.dash(S.ctx, S.sc) + "</div>" + P.scoreCol(S.ctx, S.sc, wt);
+    /* V2.9.3: the Health score through the shared score bar (shared/scorebar.js, PPScores); the old column stays inside
+       as the fallback until the engine answers. Parts in the order Rest, Training, Food, Medical; a part opens its page. */
+    return '<div class="hx-statcol">' + P.dash(S.ctx, S.sc) + "</div>" + '<pp-scorebar pillar="health" layout="column" part-attr="data-tab">' + P.scoreCol(S.ctx, S.sc, wt) + "</pp-scorebar>";
   }
   function refreshDash() {
     var h = S.host, d = h && h.querySelector(".hx-dash"); if (!d) return;
@@ -468,7 +470,7 @@
   function repaintActions() { var ac = S.host && S.host.querySelector(".hx-actsframe"); if (ac) ac.outerHTML = actionsHTML(); var st = S.host && S.host.querySelector(".hx-status"); var d = S.host && S.host.querySelector(".hx-dash"); if (d) { d.innerHTML = dashHTML(); reopenChart(); } if (st) st.outerHTML = statusHTML(); }
 
   /* ---------- page ---------- */
-  /* ---------- the four door cards: Training, Rest, Food, Medical ---------- */
+  /* ---------- the four door cards: Rest, Training, Food, Medical ---------- */
   function doorsHTML() {
     var c = S.ctx, M = c.M, U = window.PPUI, now = c.now || new Date(), sums = S.sums || {};
     var train = M.paused ? "Paused while " + (M.current && M.current.status === "break" ? "on a break" : "you're " + (M.current ? M.current.status : "away")) : (M.weekDone || 0) + " of " + (M.cfg ? M.cfg.perWeek : 3) + " sessions this week";
@@ -478,7 +480,7 @@
     var trainFig = M.paused ? "Paused" : (M.weekDone || 0) + " of " + (M.cfg ? M.cfg.perWeek : 3), trainSub = M.paused ? train.replace(/^Paused /, "") : "sessions this week";
     var restFig = sl ? "Sleep " + Math.round(sl.v) : "No sleep data", restSub = sl ? (H.dayDiff(now, sl.d) === 0 ? "last night" : "night of " + sl.d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : "it arrives with the next watch sync";
     var wait = window.PPHealthSub ? "…" : "";
-    var d = [["training", "01", "Training", "training", trainFig, trainSub], ["rest", "02", "Rest", "rest", restFig, restSub], ["food", "03", "Food", "food", sums.foodFig || wait, sums.foodSub || ""], ["medical", "04", "Medical", "medical", sums.medFig || wait, sums.medSub || ""]];
+    var d = [["rest", "01", "Rest", "rest", restFig, restSub], ["training", "02", "Training", "training", trainFig, trainSub],   /* V2.9.3: Rest, Training, Food, Medical everywhere */ ["food", "03", "Food", "food", sums.foodFig || wait, sums.foodSub || ""], ["medical", "04", "Medical", "medical", sums.medFig || wait, sums.medSub || ""]];
     return '<nav class="pp-frame hx-doorsframe" aria-label="Health pages"><span class="pp-frame-l" aria-hidden="true">Areas</span><div class="pp-doors hx-doors">' + d.map(function (x) { return U.door({ num: x[1], name: x[2], icon: x[3], figure: x[4], summary: x[5], attrs: ' data-tab="' + x[0] + '" data-door="' + x[0] + '" aria-label="' + x[2] + ": " + esc(x[4] + (x[5] ? ", " + x[5] : "")) + '"' }); }).join("") + "</div></nav>";
   }
   function fillDoors() {

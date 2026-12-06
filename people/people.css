@@ -158,6 +158,8 @@ textarea{width:100%;min-height:96px;margin-top:8px;border:1px solid var(--ui-lin
 .nd:focus-visible .hit,.nd.on .hit{fill:var(--ui-glow);opacity:.5}
 .me .disc{fill:var(--ui-fill);stroke:var(--ui-paper);stroke-width:1.5px;vector-effect:non-scaling-stroke}.me text{fill:var(--ui-fill-ink);font-family:var(--ui-mono);font-weight:600;text-anchor:middle;dominant-baseline:central;letter-spacing:.08em}
 .tie{fill:none;stroke:var(--ui-ink);stroke-opacity:.32;stroke-width:1px;vector-effect:non-scaling-stroke;pointer-events:none}
+.spoke{fill:none;stroke:var(--ui-ink);stroke-opacity:.28;stroke-width:1px;vector-effect:non-scaling-stroke;pointer-events:none}
+.spoke.partner{stroke-opacity:.5;stroke-width:1.6px}.spoke.lit{stroke:var(--ui-accent);stroke-opacity:.9;stroke-width:1.8px}
 .tie.lit{stroke:var(--ui-accent);stroke-opacity:.9;stroke-width:1.6px}.tie.tense{stroke-dasharray:4 4}
 svg.focus .nd:not(.on):not(.kin){opacity:.22}
 svg.dimq .nd.miss{opacity:.14}
@@ -298,3 +300,7 @@ svg.dimq .nd:not(.miss) .nm.hov{display:block}
 .pp[data-narrow][data-full] .stage{padding:0 12px 24px}
 .pp[data-narrow][data-full] .rail .panel{padding:16px}
 .pp[data-full]{overflow:visible}
+
+/* V2.9.3: the People score bar under the header (shared/scorebar.css draws it) */
+.pe-score{flex:none;margin:4px 20px 14px;max-width:calc(100% - var(--rail-w, 0px) - 40px)}
+.pp[data-narrow] .pe-score{margin:4px 16px 12px;max-width:none}

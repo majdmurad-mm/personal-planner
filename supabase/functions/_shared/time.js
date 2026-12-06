@@ -150,12 +150,17 @@
   /* The usual sleep window. From settings; else the middle of the synced nights; else 23:30–07:30, marked "default". */
   T.sleepWindow = function (raw) {
     var s = T.settings(raw.settings);
-    if (s.sleepStart != null && s.sleepEnd != null) return { start: s.sleepStart, end: s.sleepEnd, source: s.sleepSource || "set" };
+    /* V2.9.3: a stored window is the owner's ("set by you"), whatever older label it carries; only "default" stays an assumption */
+    if (s.sleepStart != null && s.sleepEnd != null) return { start: s.sleepStart, end: s.sleepEnd, source: s.sleepSource === "default" ? "default" : "set" };
+    return T.garminWindow(raw) || { start: 1410, end: 450, source: "default" };
+  };
+  /* V2.9.3: Garmin's own usual times (the middle of the synced nights, at least 5), kept for comparison with the set window */
+  T.garminWindow = function (raw) {
     var beds = [], wakes = [];
     (raw.sleep || []).forEach(function (n) { var b = T.mins(n.bed_time_corrected || n.bed_time), w = T.mins(n.wake_time_corrected || n.wake_time); if (b != null && w != null) { beds.push(b < 720 ? b + 1440 : b); wakes.push(w); } });
     var mid = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.floor(a.length / 2)]; };
     if (beds.length >= 5) return { start: Math.round(mid(beds) / 15) * 15 % 1440, end: Math.round(mid(wakes) / 15) * 15 % 1440, source: "garmin" };
-    return { start: 1410, end: 450, source: "default" };
+    return null;
   };
   /* Intervals of a daily window inside one day [0, 1440): a window that crosses midnight gives two. */
   function windowParts(a, b) { return a == null || b == null ? [] : b > a ? [[a, b]] : [[0, b], [a, 1440]]; }

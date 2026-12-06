@@ -5,7 +5,7 @@
    Axis: 00:00 to 24:00, starting at the previous evening's bedtime when the night began before midnight, so the sleep
    block is whole. Times are Europe/Berlin (raw times are ISO instants or local HH:MM).
    Lanes, top to bottom: Sleep, Stress, Heart rate (V2.8, a thin line), Body battery, Places, Music (V2.8), Training,
-   Notes and words, Things, Money.
+   Day summary (V2.9.3: the summary cards saved with a time, in their pillar colours), Notes and words, Things, Money.
    Privacy: a journal entry (a reflection note) is only "journal entry", never its title or text; health notes are not
    on the timeline at all. Money amounts follow Hide €. */
 (function () {
@@ -118,6 +118,19 @@
       if (s == null || s < from || s > 1440) return;
       nw.push({ kind: "station", s: s, title: "Conversation with Claude", short: "Claude", detail: clk(s) + " · saved from " + (c.source === "voice" ? "voice" : "chat") + (n ? " · " + n + (n === 1 ? " card" : " cards") : "") + ((c.summary || []).length ? " · " + c.summary.length + " points" : ""), pillar: "spirit", chat: true, open: { overview: true } });
     });
+    // V2.9.3: the day-summary cards Claude saved with a time, at that time, in their pillar's colour (a span when it has an
+    // end). Cards without a time are not placed: no time is ever made up. Click one to open it in the Day summary.
+    var DY = window.PPDay, sc = [];
+    if (DY && DY.cardTimes) (raw.summaries || []).filter(function (c) { return String(c.date).slice(0, 10) === date && !c.archived_at; }).forEach(function (c) {
+      (Array.isArray(c.cards) ? c.cards : []).forEach(function (k) {
+        if (!k || (!k.title && !k.summary)) return; var tt = DY.cardTimes(k.time, k.time_end); if (!tt.time) return;
+        var s = hhmm(tt.time), e = tt.time_end ? hhmm(tt.time_end) : null, col = DY.cardColour(k, c.topics).pillar, nm = col === "time" ? "Time and Place" : DY.pillarName(col);
+        if (e != null && e <= s) e += 1440;
+        var it = { kind: e != null ? "block" : "station", s: s, title: String(k.title || "From our conversation"), short: String(k.title || ""), detail: tt.time + (tt.time_end ? "–" + tt.time_end : "") + " · " + nm + " · from the day summary", c: "var(--pc-" + col + ")", done: true, open: { card: DY.cardId(k) } };
+        if (e != null) it.e = e; sc.push(it);
+      });
+    });
+    if (sc.length) lanes.push({ key: "summary", label: "Day summary", pillar: "spirit", c: "var(--pc-spirit)", note: sc.length + (sc.length === 1 ? " card" : " cards"), items: sc.sort(function (a, b) { return a.s - b.s; }) });
     if (nw.length || nu.length) lanes.push({ key: "notes", label: "Notes and words", pillar: "spirit", items: nw, untimed: nu });
     // Things: tasks done (at their done time), events (start → end), in their pillar colours
     var th = [], tu = [], P = window.PPPillars;
@@ -157,11 +170,11 @@
     var nowL = M.now != null ? '<span class="tl-now" style="left:' + X(M.now).toFixed(3) + '%"><i>now</i></span>' : "";
     var id = 0, body = "";
     M.lanes.forEach(function (ln) {
-      var col = "var(--area-" + (ln.pillar === "admin" ? "admin" : ln.pillar) + ")";
+      var col = ln.c || "var(--area-" + (ln.pillar === "admin" ? "admin" : ln.pillar) + ")";
       var lab = '<div class="tl-lab" style="--c:' + col + '"><b>' + esc(ln.label) + "</b>" + (ln.note ? "<small>" + esc(ln.note) + "</small>" : "") + "</div>";
       var row = "";
       ln.items.forEach(function (it) {
-        var c = it.pillar ? "var(--area-" + it.pillar + ")" : col, aria = esc(ln.label + ": " + it.title + (it.detail ? ", " + it.detail : "")), data = openAttr(it.open), k = "tl" + (id++);
+        var c = it.c || (it.pillar ? "var(--area-" + it.pillar + ")" : col), aria = esc(ln.label + ": " + it.title + (it.detail ? ", " + it.detail : "")), data = openAttr(it.open), k = "tl" + (id++);
         if (it.kind === "series") {
           var pts = it.pts.filter(function (p) { return p.m >= M.from && p.m <= M.to; });
           if (pts.length < 2) return;
@@ -208,6 +221,7 @@
     if (op.workout) return ' data-tlworkout="' + esc(op.workout) + '"';
     if (op.task) return ' data-tltask="' + esc(op.task) + '"';
     if (op.event) return ' data-tlevent="' + esc(op.event) + '"';
+    if (op.card) return ' data-tlcard="' + esc(op.card) + '"';
     if (op.overview) return ' data-tlov="1"';
     if (op.pillar) return ' data-pillar="' + esc(op.pillar) + '"';
     return "";

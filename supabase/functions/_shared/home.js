@@ -34,9 +34,19 @@
   /* ---------------- 1. How am I today ---------------- */
   /* o: { health: today's health_daily row (last night) or null, mood: PPSpirit.mood(...) for today or null,
           curveWord: PPSpirit's curve word or null, score: PPHealthScore.compute(...) or null } */
+  /* V2.9.3: o.when "past" | "future" | "today" (default): Home can show another day. A past day's Body Battery is
+     that day's high (a "now" reading belongs to today only); a future day has no readings: every line "not yet". */
   B.howAmI = function (o) {
     o = o || {};
+    var when = o.when === "past" || o.when === "future" ? o.when : "today";
+    if (when === "future") {
+      var ahead = function (k, l) { return { key: k, label: l, value: "not yet", note: null, missing: true }; };
+      return { when: when, sleep: { score: null, minutes: null, hours: null, missing: true, value: "not yet", note: null }, mood: { word: null, by: null, missing: true, value: "not yet", note: null },
+        body_battery: { value: "not yet", number: null, missing: true, note: null }, spirit: { word: null, missing: true, value: "not yet", note: null }, health_score: null,
+        lines: [ahead("sleep", "Sleep"), ahead("mood", "Mood"), ahead("body_battery", "Body Battery"), ahead("spirit", "Spirit")] };
+    }
     var h = o.health || null, m = o.mood || null;
+    if (h && when === "past" && h.body_battery_high != null) { h = Object.assign({}, h, { body_battery_now: null }); }
     var sMin = h ? num(h.sleep_minutes_corrected != null ? h.sleep_minutes_corrected : h.sleep_minutes) : null, sScore = h ? num(h.sleep_score) : null;
     var hours = sMin != null ? Math.floor(sMin / 60) + " h " + pad(Math.round(sMin % 60)) : null;
     var sleep = { score: sScore, minutes: sMin, hours: hours, missing: sScore == null && sMin == null,
@@ -50,12 +60,12 @@
       mood = { word: w || null, by: mine ? "you" : "reading", missing: !w, value: w || NOT_IN, note: !w ? null : mine ? "your word" : "a reading, not logged" };
     }
     var bbv = h ? num(h.body_battery_now != null ? h.body_battery_now : h.body_battery_high) : null;
-    var bb = { value: bbv == null ? NOT_IN : String(Math.round(bbv)), number: bbv, missing: bbv == null, note: bbv == null ? null : h.body_battery_now != null ? "now" : "highest today" };
+    var bb = { value: bbv == null ? NOT_IN : String(Math.round(bbv)), number: bbv, missing: bbv == null, note: bbv == null ? null : h.body_battery_now != null ? (when === "past" ? "last reading that day" : "now") : when === "past" ? "highest that day" : "highest today" };
     var cw = o.curveWord || null;
     var spirit = { word: cw, missing: !cw, value: cw || NOT_IN, note: null };
     var sc = o.score && num(o.score.score) != null ? { score: num(o.score.score), word: o.score.word || null, parts: o.score.parts || null, missing: o.score.missing || [] } : null;
     return {
-      sleep: sleep, mood: mood, body_battery: bb, spirit: spirit, health_score: sc,
+      when: when, sleep: sleep, mood: mood, body_battery: bb, spirit: spirit, health_score: sc,
       lines: [{ key: "sleep", label: "Sleep", value: sleep.value, note: sleep.note, missing: sleep.missing },
         { key: "mood", label: "Mood", value: mood.value, note: mood.note, missing: mood.missing },
         { key: "body_battery", label: "Body Battery", value: bb.value, note: bb.note, missing: bb.missing },
@@ -67,11 +77,17 @@
   /* o: { today, nowMin,
           occs: today's items [{ id, title, kind: event|task|deadline|block|habit, time "HH:MM"|null, minutes, allDay, pillar, done, repeats, table }],
           overdue: [{ id, title, date, priority, pillar }], work: { start: "09:00", end: "17:00" } | null (today's work block, only when set),
-          waiting: ["2 suggestions to approve", …], main: { id, title } | null (today's main thing) } */
-  B.BAR_KINDS = { event: 1, block: 1, work: 1, habit: 1 };
+          waiting: ["2 suggestions to approve", …], main: { id, title } | null (today's main thing),
+          V2.9.3 (Home shows any day; all optional, the connector's calls are unchanged):
+          mode: "today" (default) | "past" | "future"
+          happened: { workouts: [{ id, title, start "HH:MM", minutes }], stays: PPPlaces.day(...).stays, done: [{ id, title, pillar, repeats }] }
+            what happened that day (today so far, or a past day): workouts as bars, place stays as their own band,
+            tasks done that day that the timeline does not already show } */
+  B.BAR_KINDS = { event: 1, block: 1, work: 1, habit: 1, workout: 1 };
   B.needsMe = function (o) {
     o = o || {};
-    var now = num(o.nowMin), tl = [], allDay = [], untimed = [];
+    var mode = o.mode === "past" || o.mode === "future" ? o.mode : "today", hp = o.happened || {};
+    var now = mode === "today" ? num(o.nowMin) : null, tl = [], allDay = [], untimed = [];
     (o.occs || []).forEach(function (x) {
       if (!x || !x.title) return;
       var start = x.allDay ? null : mins(x.time), k = x.kind || "task", pk = x.pillar || null;
@@ -80,6 +96,16 @@
       var bar = !!B.BAR_KINDS[k], len = num(x.minutes) || (bar ? 60 : 0), end = bar ? Math.min(1440, start + len) : null;
       tl.push(Object.assign(base, { start: hhmm(start), end: end != null ? hhmm(Math.min(1439, end)) : null, startMin: start, endMin: end, point: !bar, past: now != null && (bar ? end <= now : start < now) }));
     });
+    (hp.workouts || []).forEach(function (w) {
+      var st = mins(w && w.start); if (!w || st == null) return;
+      var len = num(w.minutes) || 45, en = Math.min(1440, st + len);
+      tl.push({ id: null, workout_id: w.id || null, title: w.title || "Workout", kind: "workout", pillar: "health", token: pillarToken("health"), done: false, repeats: false, table: "workouts",
+        start: hhmm(st), end: hhmm(Math.min(1439, en)), startMin: st, endMin: en, point: false, past: now != null && en <= now });
+    });
+    var stays = (hp.stays || []).filter(function (x) { return x && num(x.startMin) != null && num(x.endMin) != null && x.endMin > x.startMin; }).map(function (x) {
+      var a = Math.max(0, x.startMin), b = Math.min(1440, x.endMin);
+      return { name: x.name || "a place", home: !!x.home, work: !!x.work, start: hhmm(a), end: hhmm(Math.min(1439, b)), startMin: a, endMin: b, minutes: b - a, past: now != null && b <= now };
+    }).filter(function (x) { return x.endMin > x.startMin; });
     if (o.work && mins(o.work.start) != null && mins(o.work.end) != null) {
       var ws = mins(o.work.start), we = mins(o.work.end);
       tl.push({ id: null, title: "Work", kind: "work", pillar: "work", token: pillarToken("work"), done: false, start: hhmm(ws), end: hhmm(we), startMin: ws, endMin: we, point: false, past: now != null && we <= now });
@@ -90,14 +116,20 @@
     // V2.9.2: an item may be { text, go, label }: go is where it is fixed (a page key), label the link's words
     var wt = (o.waiting || []).filter(Boolean).map(function (x) { return typeof x === "string" ? { text: x, go: null, label: null } : x && x.text ? { text: x.text, go: x.go || null, label: x.label || null } : null; }).filter(Boolean);
     var real = tl.filter(function (x) { return x.kind !== "work"; });
-    var empty = !real.length && !open.length && !allDay.length;
+    // tasks done that day that the timeline and the untimed list do not show already (a past day, or today so far)
+    var seen = {}; tl.concat(untimed).forEach(function (x) { if (x.id) seen[x.id] = 1; });
+    var doneList = (hp.done || []).filter(function (x) { return x && x.title && !(x.id && seen[x.id]); }).map(function (x) { seen[x.id] = 1; return { id: x.id || null, title: x.title, kind: "task", pillar: x.pillar || null, token: pillarToken(x.pillar || null), done: true, repeats: !!x.repeats }; });
+    var doneDay = untimed.filter(function (t) { return t.done; }).concat(doneList);
+    var empty = !real.length && !open.length && !allDay.length && (mode === "today" || (!doneDay.length && !stays.length));
+    var emptyLine = !empty ? null : mode === "past" ? "Nothing was logged on this day." : mode === "future" ? (o.work && tl.length ? "Nothing planned around work yet." : "Nothing planned yet.") : (o.work && tl.length ? "Nothing planned around work today." : "Nothing planned today. A quiet day.");
     return {
+      mode: mode, stays: stays, done_list: mode === "future" ? [] : doneDay,
       now: now == null ? null : hhmm(now), nowMin: now,
       timeline: tl, all_day: allDay, untimed: open, untimed_done: untimed.length - open.length,
       overdue: { count: od.length, top: od.slice(0, 3).map(function (x) { return { id: x.id || null, title: x.title, date: x.date || null, pillar: x.pillar || null }; }) },
       waiting: wt.length ? { count: wt.length, line: cap(wt.map(function (x) { return x.text; }).join("; ")) + ".", items: wt } : null,
       main: o.main && o.main.title ? { id: o.main.id || null, title: o.main.title } : null,
-      empty: empty, empty_line: empty ? (o.work && tl.length ? "Nothing planned around work today." : "Nothing planned today. A quiet day.") : null
+      empty: empty, empty_line: emptyLine
     };
   };
 
@@ -155,7 +187,7 @@
       row.second = row.status === "coming" ? null : second;
       // line stays the week sentence (older callers); main_line is the stat; say_line both (money without its amount)
       var lab = row.main_label && String(row.main).toLowerCase().indexOf(row.main_label.split(" ")[0].toLowerCase()) < 0 ? " " + row.main_label : "";   // "0 open", not "0 open open work tasks"
-      row.main_line = ok ? row.name + ": " + row.main + lab : null;
+      row.main_line = ok ? row.name + ": " + (row.main_label === "score" ? "score " + row.main : row.main + lab) : null;   // V2.9.3: "Health: score 81"
       row.say_line = !ok ? row.line : row.pillar === "money" ? row.name + ": " + (row.second || "net worth counted") : row.main_line + (row.second ? "; " + row.second : "");
       rows.push(row);
     };
@@ -287,6 +319,102 @@
     o = o || {}; if (num(o.nowMin) == null || o.nowMin < 21 * 60) return null;
     var cards = 0; (o.summaries || []).forEach(function (s) { if (!s.archived_at) cards += (s.cards || []).length; });
     return cards ? null : B.NUDGE;
+  };
+
+  /* ---------------- V2.9.3: one day in two lanes (Home's "What needs me") ----------------
+     dayLanes(o) puts one day on one time axis in two lanes, side by side:
+       planned   (Things) events and appointments with length, place and people; dated tasks and deadlines at their
+                 time with project, pillar and a tick; tasks of the day without a time as a short list on top; the work
+                 hours as a band; free gaps of an hour or more labelled ("1 h 30 free", today after now and future days)
+       gathered  (data) conversation cards at the time Claude saved for them (a card without a time goes in a small
+                 untimed list, never placed at a made-up time), notes and check-ins, workouts done, sleep (the block
+                 from bedtime to waking, its score as a small mark), places with arrive and leave times, music sessions
+     Pure: rows in, lanes out. Minutes are minutes of the Berlin day (a bedtime the evening before is negative, clipped
+     to 00:00 on the axis). The page draws it (home/home.js); tested with made-up data (_Memory/tests/v293_home_lanes.cjs).
+     o: { date, mode: today|past|future, nowMin,
+          occs:  [{ id, title, kind: event|block|task|deadline|habit|workout, time "HH:MM"|null, minutes, allDay, pillar, done,
+                   repeats, place, people: ["name"], project }],
+          work:  { start, end } | null,
+          gathered: { cards: [{ id, title, time, timeEnd, colour }], notes: [{ id, title, time }],
+                      checkins: [{ time, energy, emotion, by }], workouts: [{ id, title, start, minutes }],
+                      sleep: { bed, wake, score, minutes } | null, stays: [{ name, startMin, endMin, home, work, lat, lng }],
+                      music: [{ min, track, artist }] } } */
+  var dur = function (m) { m = Math.round(m); var h = Math.floor(m / 60), r = m % 60; return h ? h + " h" + (r ? " " + pad(r) : "") : r + " min"; };
+  B.dur = dur;
+  B.LANE_PX = 56;   // px per hour on the page: a 15-minute item still reads
+  B.dayLanes = function (o) {
+    o = o || {};
+    var mode = o.mode === "past" || o.mode === "future" ? o.mode : "today", now = mode === "today" ? num(o.nowMin) : null, G = o.gathered || {};
+    var P = [], Pun = [], Gi = [], Gun = [];
+    var past = function (end) { return now != null && end <= now; };
+    (o.occs || []).forEach(function (x) {
+      if (!x || !x.title) return;
+      var k = x.kind || "task", st = x.allDay ? null : mins(x.time), pk = x.pillar || null;
+      var base = { id: x.id || null, title: x.title, kind: k, pillar: pk, token: pillarToken(pk), done: !!x.done, repeats: !!x.repeats, place: x.place || null, people: (x.people || []).filter(Boolean), project: x.project || null,
+        tick: !!x.id && (k === "task" || k === "deadline") };
+      if (st == null) { if (k === "event" || k === "block") Pun.push(Object.assign(base, { allDay: true })); else Pun.push(base); return; }
+      var bar = !!B.BAR_KINDS[k], len = num(x.minutes) || (bar ? 60 : 0), en = bar ? Math.min(1440, st + len) : st;
+      P.push(Object.assign(base, { startMin: st, endMin: en, start: hhmm(st), end: bar ? hhmm(Math.min(1439, en)) : null, point: !bar, minutes: bar ? len : null, past: past(bar ? en : st + 1) }));
+    });
+    var work = o.work && mins(o.work.start) != null && mins(o.work.end) != null ? { startMin: mins(o.work.start), endMin: mins(o.work.end), start: hhmm(mins(o.work.start)), end: hhmm(mins(o.work.end)) } : null;
+    if (work) work.past = past(work.endMin);
+    // gathered
+    (G.cards || []).forEach(function (c) {
+      if (!c || !(c.title || c.text)) return; var a = mins(c.time), b = mins(c.timeEnd), pk = c.colour || c.pillar || null;
+      var it = { id: c.id || null, kind: "card", title: c.title || "From our conversation", pillar: pk, token: pk === "time" ? "time" : pillarToken(pk) };
+      if (a == null) { Gun.push(it); return; }
+      Gi.push(Object.assign(it, { startMin: a, endMin: b != null && b > a ? b : a, start: hhmm(a), end: b != null && b > a ? hhmm(b) : null, point: !(b != null && b > a) }));
+    });
+    (G.notes || []).forEach(function (n) { var a = mins(n && n.time); if (!n || a == null) return; Gi.push({ id: n.id || null, kind: "note", title: n.title || "A note", pillar: "spirit", token: pillarToken("spirit"), startMin: a, endMin: a, start: hhmm(a), point: true }); });
+    (G.checkins || []).forEach(function (c) { var a = mins(c && c.time); if (!c || a == null) return; var bits = [c.emotion || null, num(c.energy) != null ? "energy " + num(c.energy) : null].filter(Boolean);
+      Gi.push({ id: null, kind: "checkin", title: "Check-in" + (bits.length ? ": " + bits.join(", ") : ""), pillar: "spirit", token: pillarToken("spirit"), startMin: a, endMin: a, start: hhmm(a), point: true }); });
+    (G.workouts || []).forEach(function (w) { var a = mins(w && w.start); if (!w || a == null) return; var len = num(w.minutes) || 45, b = Math.min(1440, a + len);
+      Gi.push({ id: w.id || null, kind: "workout", title: w.title || "Workout", pillar: "health", token: pillarToken("health"), startMin: a, endMin: b, start: hhmm(a), end: hhmm(Math.min(1439, b)), minutes: len, point: false }); });
+    var sl = G.sleep || null;
+    if (sl && (sl.bed || sl.wake)) {
+      var bd = mins(sl.bed), wk = mins(sl.wake);
+      if (bd != null && bd >= 12 * 60) bd -= 1440;   // a bedtime after noon is the evening before
+      if (bd != null && wk != null && wk > bd) Gi.push({ id: null, kind: "sleep", title: "Sleep" + (num(sl.minutes) != null ? " " + dur(num(sl.minutes)) : ""), pillar: "health", token: pillarToken("health"), startMin: bd, endMin: wk,
+        start: hhmm(bd < 0 ? bd + 1440 : bd), end: hhmm(wk), point: false, mark: num(sl.score) != null ? String(Math.round(num(sl.score))) : null, markLabel: num(sl.score) != null ? "sleep score" : null });
+      else if (wk != null) Gi.push({ id: null, kind: "sleep", title: "Woke up", pillar: "health", token: pillarToken("health"), startMin: wk, endMin: wk, start: hhmm(wk), point: true, mark: num(sl.score) != null ? String(Math.round(num(sl.score))) : null, markLabel: "sleep score" });
+    }
+    (G.stays || []).forEach(function (s) { if (!s || num(s.startMin) == null || num(s.endMin) == null || s.endMin <= s.startMin) return; var a = Math.max(0, s.startMin), b = Math.min(1440, s.endMin);
+      Gi.push({ id: null, kind: "stay", title: s.name || "A place", home: !!s.home, pillar: "time", token: "time", startMin: a, endMin: b, start: hhmm(a), end: hhmm(Math.min(1439, b)), minutes: b - a, point: false, lat: s.lat == null ? null : s.lat, lng: s.lng == null ? null : s.lng }); });
+    // music: plays within 20 minutes of each other make one session
+    var mu = (G.music || []).filter(function (m) { return m && num(m.min) != null; }).sort(function (a, b) { return a.min - b.min; }), ses = null, sess = [];
+    mu.forEach(function (m) { if (ses && m.min - ses.last <= 20) { ses.last = m.min; ses.n++; ses.artists[m.artist || ""] = (ses.artists[m.artist || ""] || 0) + 1; } else { ses = { first: m.min, last: m.min, n: 1, artists: {} }; ses.artists[m.artist || ""] = 1; sess.push(ses); } });
+    sess.forEach(function (s) { var top = Object.keys(s.artists).filter(Boolean).sort(function (a, b) { return s.artists[b] - s.artists[a]; })[0] || null, b = Math.max(s.last + 4, s.first + 10);
+      Gi.push({ id: null, kind: "music", title: "Music · " + s.n + (s.n === 1 ? " track" : " tracks") + (top ? " · " + top : ""), pillar: "spirit", token: pillarToken("spirit"), startMin: s.first, endMin: b, start: hhmm(s.first), end: hhmm(Math.min(1439, b)), point: false }); });
+    Gi.forEach(function (x) { x.past = past(x.point ? x.startMin + 1 : x.endMin); });
+    var order = function (a, b) { return a.startMin - b.startMin || (a.point ? 1 : 0) - (b.point ? 1 : 0) || (b.endMin - a.endMin) || String(a.title).localeCompare(String(b.title)); };
+    P.sort(order); Gi.sort(order);
+    // columns inside a lane for bars that overlap (points sit on top of the bars)
+    var cols = function (list) { var ends = []; list.filter(function (x) { return !x.point; }).forEach(function (x) { var i = 0; while (ends[i] != null && ends[i] > x.startMin) i++; ends[i] = x.endMin; x.col = i; }); return Math.max(1, ends.length); };
+    var pc = cols(P), gc = cols(Gi);
+    // the axis: 07:00–21:00 at least, wide enough for every item and the now line, whole hours
+    var lo = 7 * 60, hi = 21 * 60;
+    P.concat(Gi).forEach(function (x) { lo = Math.min(lo, Math.max(0, x.startMin)); hi = Math.max(hi, x.point ? x.startMin + 30 : x.endMin); });
+    if (work) { lo = Math.min(lo, work.startMin); hi = Math.max(hi, work.endMin); }
+    if (now != null) { lo = Math.min(lo, now); hi = Math.max(hi, now + 30); }
+    var from = Math.max(0, Math.floor(lo / 60) * 60), to = Math.min(1440, Math.ceil(hi / 60) * 60);
+    // free gaps in the planned lane (60 minutes or more), between waking (or 08:00) and 22:00; today only after now
+    var gaps = [];
+    if (mode !== "past") {
+      var busy = P.filter(function (x) { return !x.point; }).map(function (x) { return [x.startMin, x.endMin]; }).concat(work ? [[work.startMin, work.endMin]] : []).sort(function (a, b) { return a[0] - b[0]; });
+      var g0 = Math.max(8 * 60, sl && mins(sl.wake) != null && mode === "today" ? mins(sl.wake) : 8 * 60, now != null ? Math.ceil(now / 15) * 15 : 0), g1 = 22 * 60, at = g0;
+      busy.forEach(function (b) { if (b[0] > at && b[0] - at >= 60 && at < g1) gaps.push({ startMin: at, endMin: Math.min(b[0], g1) }); at = Math.max(at, b[1]); });
+      if (g1 - at >= 60) gaps.push({ startMin: at, endMin: g1 });
+      gaps = gaps.filter(function (g) { return g.endMin - g.startMin >= 60; }).map(function (g) { return { startMin: g.startMin, endMin: g.endMin, start: hhmm(g.startMin), end: hhmm(g.endMin), label: dur(g.endMin - g.startMin) + " free" }; });
+    }
+    // where another day opens: the first thing that day (a stay or the night's sleep reaching in from midnight does not count; waking does)
+    var first = P.concat(Gi).filter(function (x) { return x.startMin >= 0 && x.kind !== "stay" && x.kind !== "sleep"; }).map(function (x) { return x.startMin; })
+      .concat(Gi.filter(function (x) { return x.kind === "sleep"; }).map(function (x) { return x.endMin; })).sort(function (a, b) { return a - b; })[0];
+    return {
+      date: o.date || null, mode: mode, now: now == null ? null : hhmm(now), nowMin: now, from: from, to: to, first: first == null ? null : first,
+      planned: { items: P, untimed: Pun, work: work, gaps: gaps, cols: pc },
+      gathered: { items: Gi, untimed: Gun, cols: gc },
+      empty: !P.length && !Pun.length && !Gi.length && !Gun.length
+    };
   };
 
   /* ---------------- the spoken paragraph ---------------- */

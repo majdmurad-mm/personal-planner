@@ -232,3 +232,94 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 .calm.on{position:absolute;left:12px;right:8px;transform:translateY(-50%);margin:0;padding:4px 10px;font-size:13.5px;color:var(--muted);font-style:italic;background:var(--surface-1,var(--card));border:1px dashed var(--frame-line,var(--line));border-radius:var(--ui-radius,8px);width:max-content;max-width:calc(100% - 20px);z-index:1}
 /* "Waiting on you": where each thing is fixed */
 .golink{font-size:12.5px;font-weight:600;color:var(--text);text-decoration:underline;text-underline-offset:3px;margin-left:2px}
+
+/* V2.9.3: a score set by hand on Home's week rows: a small "set by you" mark */
+.pv small.you{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--ui-line-strong,currentColor);border-radius:999px;font:500 10.5px/1.5 var(--ui-mono,monospace);text-transform:uppercase;letter-spacing:.05em}
+
+/* ===== V2.9.3: Home on one screen, any day, the day in two lanes =====
+   Desktop (wide and tall enough): Home is exactly one screen high (like Spirit); only the day timeline scrolls, inside
+   its card. A phone scrolls the page as before (never sideways). */
+@media (min-width:1100px) and (min-height:620px){
+  .hm.hb{height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .hm.hb>.bw{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;padding-top:12px;padding-bottom:10px;gap:10px;overflow-y:auto;overflow-x:hidden}
+  .hm.hb>.bw>.hb-grid{flex:1 1 auto;min-height:0}
+  .hm.hb>.bw>.tail{flex:none;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline}.hm.hb>.bw>.tail .charlink{margin:0}
+  .hm.hb>.bw>.top-sync:empty{display:none}
+}
+@container hm (min-width:900px){
+  .hb-grid{min-height:0;grid-template-rows:minmax(0,1fr) auto;gap:12px}
+  .hb-grid>.b1{grid-row:1;grid-column:1;min-height:0}.hb-grid>.b3{grid-row:2;grid-column:1}.hb-grid>.b2{grid-row:1 / span 2;grid-column:2;min-height:0}
+  .hb-grid>div>.card{padding:12px 16px}
+  .hb .howin{grid-template-columns:minmax(150px,42%) minmax(0,1fr);min-height:0}
+  .hb .model{min-height:150px}
+  .hb-grid>.b3 .rows{align-content:start}
+  .hb .pr{min-height:38px;padding:5px 6px}
+  .hb-grid>.b2>.card{min-height:0;overflow:hidden}
+  .hb-grid>.b2>.card .tlwrap{flex:1 1 auto;min-height:0;max-height:none}
+  .hb-grid>.b2>.card .tlwrap.emptyday{min-height:0}
+}
+@container hm (min-width:1300px){.hb .model{min-height:200px}}
+/* the day switcher */
+.dsw{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.dsw h1{min-width:0}
+.dnav{width:34px;height:34px;display:inline-grid;place-items:center;border:1px solid var(--frame-line,var(--line));border-radius:var(--ui-radius,10px);background:var(--surface-1,var(--card)) var(--sheen,none);box-shadow:var(--elev-1,none);font:500 20px/1 var(--ui-mono,var(--sans));color:var(--text)}
+.dnav:hover{box-shadow:var(--elev-2,none),var(--glow-soft,none)}
+.dtoday{min-height:32px;padding:6px 12px;margin-left:4px}
+.dro{font-size:12px;color:var(--muted);margin-left:4px}
+/* the day in two lanes */
+.dl{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.ltabs{display:none;gap:4px;margin:0 0 6px}
+.ltabs button{flex:1;padding:6px 10px;border:1px solid var(--frame-line,var(--line));border-radius:var(--ui-radius,8px);font:500 12px/1.2 var(--ui-mono,var(--sans));text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.ltabs button[aria-selected=true]{color:var(--text);background:var(--surface-2,var(--inset));box-shadow:var(--inset,none)}
+.dlhead,.dlun,.dlg{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);column-gap:10px}
+.lh{margin:0 0 2px;font:600 11.5px/1.3 var(--ui-mono,var(--sans));letter-spacing:.08em;text-transform:uppercase;color:var(--text)}.lh small{font-weight:400;color:var(--muted);margin-left:4px}
+.dlun{margin-bottom:6px;align-items:start}
+.un{list-style:none;margin:0;padding:0;display:grid;gap:1px}
+.un li{display:flex;align-items:center;gap:6px;min-height:28px;font-size:13px;min-width:0}
+.un li .it{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}.un li .it small{color:var(--muted);font-size:11px}
+.un li.done .it{text-decoration:line-through;color:var(--muted)}
+.un li.more{color:var(--muted);font-size:12px;min-height:20px}
+.un.none,.unl{margin:0;font-size:12px;color:var(--muted)}
+.mt{display:block;font-size:11px;line-height:1.25;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.un li .mt{display:inline;margin-left:2px}
+.dl .tlwrap{position:relative}
+.dlg{position:relative}
+.dlg .hours{position:relative}
+.lane{position:relative;border-left:2px solid var(--line);min-width:0}
+.lane .hl{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--track)}
+.lane .hh{position:absolute;left:0;width:10px;height:0;border-top:1px solid var(--line);opacity:.6}
+.lane .bars{position:absolute;inset:0}
+.lp-l .bars{left:10px}
+.lane .pastshade{position:absolute;left:0;right:0;top:0;background:color-mix(in srgb,var(--muted) 8%,transparent);pointer-events:none}
+.lb{position:absolute;display:block;overflow:hidden;padding:2px 6px;border:1px solid var(--c);border-left-width:4px;background:var(--cs);border-radius:6px;font-size:12.5px;line-height:1.25;color:var(--text);text-align:left;z-index:1}
+.lb time{font:400 10.5px/1.2 var(--ui-mono,var(--sans));color:var(--muted)}.lb b{font-weight:600}
+.lb.thin{padding-top:0;padding-bottom:0;font-size:11.5px;white-space:nowrap;text-overflow:ellipsis}
+.lb:hover{box-shadow:var(--glow-soft,0 0 0 1px var(--c));z-index:2}
+.lb .mt{margin-top:1px}
+.lb.k-stay{--c:var(--area-time,var(--muted));--cs:var(--area-time-soft,transparent);background:repeating-linear-gradient(135deg,var(--cs) 0 6px,transparent 6px 10px);border-style:solid dashed solid solid}
+.lb.k-stay.home{opacity:.75}
+.lb.k-sleep{--c:var(--area-health,var(--muted));background:color-mix(in srgb,var(--c) 10%,transparent);border-left-width:2px;border-style:dotted}
+.lb.k-music{border-left-width:2px;font-size:11.5px}
+.mk{font:600 10.5px/1 var(--ui-mono,var(--sans));font-style:normal;padding:1px 5px;border-radius:999px;border:1px solid var(--c,var(--line));color:var(--ct,var(--text));background:var(--surface-1,var(--card));vertical-align:1px}
+.lp{position:absolute;left:-7px;right:0;display:flex;align-items:center;gap:4px;transform:translateY(-50%);z-index:3;pointer-events:none;min-width:0}
+.lp>*{pointer-events:auto}
+.lp .it{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;background:var(--surface-1,var(--card));padding:1px 6px 1px 2px;border-radius:6px;min-width:0;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lp .it time{font:400 10.5px/1 var(--ui-mono,var(--sans));color:var(--muted)}
+.lp .dot{width:11px;height:11px;border:2px solid var(--surface-1,var(--card));box-shadow:0 0 0 1px var(--c)}
+.lp .mt{display:none}
+.lp .it:hover,.un .it:hover{text-decoration:underline;text-underline-offset:3px}
+.lp.done .it{text-decoration:line-through}
+.gap{position:absolute;left:14px;right:6px;border:1px dashed var(--frame-line,var(--line));border-radius:6px;display:grid;place-items:center;pointer-events:none}
+.gap span{font:500 11px/1 var(--ui-mono,var(--sans));color:var(--muted);background:var(--surface-1,var(--card));padding:2px 6px;border-radius:4px}
+.dlg .now{left:44px}
+.dlg .calm.on{left:60px}
+.firstmark{position:absolute;left:0;height:0;width:0}
+.dl .wk{left:-2px}
+@container hm (max-width:560px){
+  .ltabs{display:flex}
+  .dlhead{display:none}
+  .dlun,.dlg{grid-template-columns:40px minmax(0,1fr)}
+  .dl[data-tab=planned] .lg-l,.dl[data-tab=planned] .ung,.dl[data-tab=gathered] .lp-l,.dl[data-tab=gathered] .unp{display:none}
+  .dl .tlwrap{max-height:62vh}
+  .dsw h1{font-size:19px}
+}

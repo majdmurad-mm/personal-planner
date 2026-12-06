@@ -440,7 +440,7 @@
       var fk = focusKey();
       mx.dataset.theme = S.theme; tip.dataset.theme = S.theme; tip.hidden = true; mx.classList.toggle("hide", S.hide); mx.dataset.page = S.page;
       var D = model(), body = S.page === "accounts" ? accounts(D) : S.page === "spending" ? spending(D) : S.page === "loans" ? loans(D) : S.page === "savings" ? savings(D) : main(D);
-      mx.innerHTML = '<div class="mx-wrap">' + header(D) + '<div class="mx-page">' + body + "</div></div>";
+      mx.innerHTML = '<div class="mx-wrap">' + header(D) + (S.page === "main" ? '<pp-scorebar pillar="money" class="mx-score"' + (S.hide ? " hide-amounts" : "") + "></pp-scorebar>" : "") + '<div class="mx-page">' + body + "</div></div>";   // V2.9.3: the Money score bar (shared/scorebar.js), amounts blurred with the page
       fit(); charts(D);
       if (S.focusTop) { S.focusTop = false; var t = root.querySelector(".mx-t"); if (t) t.focus(); }
       else if (fk) { var el = root.querySelector(fk); if (el) el.focus(); }
@@ -489,6 +489,7 @@
         draw();
       });
     }
+    mx.addEventListener("ppscorebar-paint", function () { fit(); });   // the score bar filled in after the page was sized
     mx.addEventListener("pointerover", function (e) { var t = e.target.closest && e.target.closest("[data-tip]"); if (t) showTip(t); });
     mx.addEventListener("pointerout", function (e) { if (e.target.closest && e.target.closest("[data-tip]")) hideTip(); });
     mx.addEventListener("focusin", function (e) { if (e.target.getAttribute && e.target.getAttribute("data-tip")) showTip(e.target); });

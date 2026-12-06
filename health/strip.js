@@ -113,7 +113,7 @@
      PPHStrip.chart(ctx, key) the chart behind one card */
   var mean = function (a) { a = a.filter(function (v) { return v != null; }); return a.length ? a.reduce(function (p, q) { return p + q; }, 0) / a.length : null; };
   function score(ctx, x) {
-    x = x || {}; var M = ctx.M, td = H.iso(ctx.now || new Date()), lib = window.PPHealthScore || null, d10 = function (v) { return String(v || "").slice(0, 10); };
+    x = x || {}; var lib = window.PPHealthScore || null, M = ctx.M, td = lib && lib.berlinDay ? lib.berlinDay(ctx.now || new Date()) : H.iso(ctx.now || new Date()),   /* V2.9.3: the Berlin day, as the connector */ d10 = function (v) { return String(v || "").slice(0, 10); };
     var notes = (x.notes || []).filter(function (n) { return n.state !== "cleared"; });
     var appts = (x.appts || []).filter(function (a) { return (a.status || "planned") === "planned"; });
     var acts = (x.actions || []).filter(function (a) { return !a.done; });
@@ -197,11 +197,25 @@
       (o.noSpark ? "" : spark(pts, sr.avg, sr.dec, label + (sr.weekly ? " per week" : " over the last 30 days"))) +
       '<span class="pp-stat-a">' + (o.big == null && !o.tab && !o.act && !nil && !noAvg ? "30-day avg · " : "") + esc(small) + "</span></button>";
   }
+  /* V2.9.3: "Days since workout" is whole Berlin days from the last session, the same number as the connector's
+     training inputs.days_since_last (PPHealthScore.daysSince); never a 30-day average ("1.5 days" was one). The chart
+     behind it still shows the gap day by day. 0 → "Today", 1 → "1 day" (yesterday), else "4 days". */
+  function sinceCard(ctx, sc) {
+    var lib = window.PPHealthScore, tr = sc && sc.r && sc.r.parts ? sc.r.parts.training : null, td = (sc && sc.today) || H.iso(ctx.now || new Date());
+    var ses = (ctx.M.sessions || []).map(function (s) { return { date: H.iso(s.d) }; });
+    var g = tr && tr.inputs && tr.inputs.days_since_last != null ? { days: tr.inputs.days_since_last, last: tr.inputs.last } : lib && lib.daysSince ? lib.daysSince(ses, td) : null;
+    if (!g) return card(ctx, "since", "Days since workout", { big: "No data", unit: "", small: "no workout logged", say: "No workout logged" });
+    var n = g.days, lastD = g.last ? H.pd(g.last) : null;
+    var big = n <= 0 ? "Today" : String(n), unit = n <= 0 ? "" : n === 1 ? "day" : "days";
+    var small = n <= 0 ? "trained today" : n === 1 ? "last workout yesterday" : "last workout " + (lastD ? short(lastD) : n + " days ago");
+    var say = n <= 0 ? "Trained today" : (n === 1 ? "1 day" : n + " days") + " since the last workout" + (lastD ? ", " + short(lastD) : "");
+    return card(ctx, "since", "Days since workout", { big: big, unit: unit, small: small, say: say });
+  }
   function row(name, cls, cards) { return '<section class="pp-frame hx-row ' + cls + '" aria-label="' + esc(name) + '"><span class="pp-frame-l">' + esc(name) + '</span><div class="hx-rowc">' + cards.join("") + "</div></section>"; }
   function dash(ctx, sc) {
     sc = sc || {}; var lib = window.PPHealthScore, food = sc.r ? sc.r.parts.food : null;
     var rest = row("Rest", "r-rest", [card(ctx, "readiness", "Readiness"), card(ctx, "battery", "Body Battery"), card(ctx, "sleep", "Sleep"), card(ctx, "stress", "Stress")]);
-    var train = row("Training", "r-train", [card(ctx, "sessions", "Sessions a week"), card(ctx, "volume", "Weekly volume"), card(ctx, "since", "Days since workout"), card(ctx, "active", "Active minutes a week")]);
+    var train = row("Training", "r-train", [card(ctx, "sessions", "Sessions a week"), card(ctx, "volume", "Weekly volume"), sinceCard(ctx, sc), card(ctx, "active", "Active minutes a week")]);
     var nx = sc.next, nd = nx ? H.pd(String(nx.date).slice(0, 10)) : sc.cond ? sc.cond.next : null, gap = nd ? H.dayDiff(nd, ctx.now || new Date()) : null;
     var stW = STATUS_WORD[sc.status] || "Healthy", cur = ctx.M.current;
     var med = [
@@ -241,7 +255,7 @@
       '<div class="hx-sbig"><span class="hx-snum' + (r.score == null ? " nil" : "") + '">' + (r.score == null ? "No score" : r.score) + "</span>" + (r.score == null ? "" : "<small>/100</small>") + "</div>" +
       '<p class="hx-sword">' + esc(r.score == null ? "not enough data" : r.word) + (r.trend != null ? ' <span class="hx-strend" title="Against 7 days ago">' + TREND(r.trend) + " vs last week</span>" : "") + "</p>" +
       (r.missing.length ? '<p class="hx-smiss">' + esc(r.missing.join(" · ")) + "</p>" : "") +
-      '<nav class="hx-areas" aria-label="What the score is made of">' + area("training", "Training", "training") + area("rest", "Rest", "rest") + area("food", "Food", "food") + area("medical", "Medical", "medical") + "</nav></section>";
+      '<nav class="hx-areas" aria-label="What the score is made of">' + area("rest", "Rest", "rest") + area("training", "Training", "training") + area("food", "Food", "food") + area("medical", "Medical", "medical") + "</nav></section>";
   }
   /* "How this score works", for each sub-page */
   var HOW = {

@@ -16,6 +16,13 @@
      that home (other saved places: 75 m); clusters with the same name within 150 m are one row, and far-apart ones get
      their district as a qualifier ("Main Street (North)"); passing points (motorways, trunk roads, rail lines, tunnels:
      from the geocoder's class, or the name) are travel, not places, and are left out of the list unless asked for.
+   V2.9.3 MERGED PLACES (place tool, action merge): a saved place can take in an auto place (a cluster of stays, e.g.
+     the street outside an old flat) or another saved place. points_of_interest.merged_from keeps what it took in:
+       { kind: "cluster", name, keys: [the ~100 m cells of its stays], visits, hours, at }
+       { kind: "place", id, name, lat, lng, home, visits, hours, at }   (the absorbed place itself is archived)
+     A stay in a cell of a merged cluster belongs to that saved place before any distance rule (also future stays there);
+     an absorbed saved place keeps its old reach (120 m for a home, else 75 m; 150 m for naming) for the place that took
+     it in. P.placeAt is the one rule for "which saved place is this stay at"; P.name, P.known and P.timeAt use it.
    DAYS AWAY: "away" (the Year matrix's travelling) = a stay more than 50 km from Home that day; a trip is a run of away
      days with at least one day of 6+ hours that far, named by the city where most of the time was spent. "around" = a
      stay 2+ km from Home but not away; "home" = otherwise. Home is the home of that time: the last stay Google marked
@@ -84,10 +91,36 @@
     return { stays: stays.map(function (x) { return { start: x.start, end: x.end, lat: x.lat, lng: x.lng, points: x.n, source: x.sources.join(", ") }; }), trips: trips };
   };
 
+  /* V2.9.3: what the live saved places took in (merged_from): { cells: { key: place }, alias: [{ lat, lng, home, place }] } */
+  var mergeMemo = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  P.merges = function (places) {
+    var list = places || [], m = mergeMemo && mergeMemo.get(list);
+    if (m && m.n === list.length) return m;
+    m = { n: list.length, cells: {}, alias: [], any: false };
+    list.forEach(function (p) {
+      if (!p || p.archived_at || p.lat == null || !Array.isArray(p.merged_from)) return;
+      p.merged_from.forEach(function (x) {
+        if (!x) return;
+        if (x.kind === "cluster") (x.keys || []).forEach(function (k) { if (!m.cells[k]) m.cells[k] = p; m.any = true; });
+        else if (x.kind === "place" && x.lat != null && x.lng != null) { m.alias.push({ lat: +x.lat, lng: +x.lng, home: !!x.home, place: p }); m.any = true; }
+      });
+    });
+    if (mergeMemo) mergeMemo.set(list, m);
+    return m;
+  };
+  /* V2.9.3: the saved place a stay belongs to, or null: a merged cell first, else the nearest saved place (or absorbed
+     one) within reach. reach "visit" (default): 120 m for a home, 75 m otherwise (the Places list); "name": 150 m. */
+  P.placeAt = function (lat, lng, places, reach) {
+    var mg = P.merges(places), c = mg.cells[P.key(lat, lng)]; if (c) return c;
+    var best = null, bd = Infinity, lim = function (home) { return reach === "name" ? P.NAME_RADIUS : home ? P.HOME_RADIUS : P.MATCH_RADIUS; };
+    (places || []).forEach(function (p) { if (!p || p.archived_at || p.lat == null || p.lng == null) return; var d = P.dist(lat, lng, +p.lat, +p.lng); if (d <= lim(P.isHomePlace(p)) && d < bd) { bd = d; best = p; } });
+    mg.alias.forEach(function (a) { var d = P.dist(lat, lng, a.lat, a.lng); if (d <= lim(a.home) && d < bd) { bd = d; best = a.place; } });
+    return best;
+  };
   /* Name a spot. names: [location_names rows] (or a map key → row). */
   P.name = function (lat, lng, places, names, o) {
-    o = o || {}; var best = null, bd = Infinity;
-    (places || []).forEach(function (p) { if (p.archived_at || p.lat == null) return; var d = P.dist(lat, lng, p.lat, p.lng); if (d <= P.NAME_RADIUS && d < bd) { bd = d; best = p; } });
+    o = o || {};
+    var best = P.placeAt(lat, lng, places, "name");   // V2.9.3: merged cells and absorbed places count (P.placeAt)
     if (best) return { name: best.name, kind: "place", place_id: best.id || null, liked: !!best.liked && best.status !== "want_to_go", want: best.status === "want_to_go", category: best.category || null };
     var map = names && !Array.isArray(names) ? names : null, k = P.key(lat, lng), n = map ? map[k] : (names || []).filter(function (r) { return r.key === k; })[0];
     // V2.7: no name for this ~100 m cell: the nearest cached name within 250 m (a street or venue next door)
@@ -292,17 +325,18 @@
      most visited first. Optional from/to (dates) limit the stays counted. */
   P.known = function (visits, places, names, o) {
     o = o || {}; var map = Array.isArray(names) ? P.namesMap(names) : (names || {}), cl = [], byPlace = {};
-    var saved = (places || []).filter(function (p) { return !p.archived_at && p.lat != null && p.lng != null; });
     (visits || []).forEach(function (v) {
       if (v.archived_at) return; var d = P.date(v.start_time); if ((o.from && d < o.from) || (o.to && d > o.to)) return;
       var lat = +v.lat, lng = +v.lng, h = Math.max(0, (P.ms(v.end_time) - P.ms(v.start_time)) / 3600000), c = null;
       // V2.7: a stay within 75 m of a saved place belongs to that place (the nearest), wherever the other stays drift
       // V2.9.1: a saved home reaches 120 m (a flat's stays drift to the street corner), other saved places 75 m
-      var sp = null, sd = Infinity; saved.forEach(function (p) { var dd = P.dist(lat, lng, +p.lat, +p.lng), lim = P.isHomePlace(p) ? P.HOME_RADIUS : P.MATCH_RADIUS; if (dd <= lim && dd < sd) { sd = dd; sp = p; } });
+      // V2.9.3: P.placeAt: a merged cluster's cells, and absorbed saved places, belong to the place that took them in
+      var sp = P.placeAt(lat, lng, places);
       if (sp) { var pk = sp.id || sp.name; c = byPlace[pk]; if (!c) { c = byPlace[pk] = { lat: +sp.lat, lng: +sp.lng, n: 0, hours: 0, first: d, last: d, homeN: 0, homeLast: null, fixed: true, fixedPlace: sp }; cl.push(c); } }
       else for (var i = 0; i < cl.length; i++) if (!cl[i].fixed && P.dist(cl[i].lat, cl[i].lng, lat, lng) <= P.NAME_RADIUS) { c = cl[i]; break; }
       if (!c) { c = { lat: lat, lng: lng, n: 0, hours: 0, first: d, last: d, homeN: 0, homeLast: null }; cl.push(c); }
       c.n++; c.hours += h; if (d < c.first) c.first = d; if (d > c.last) c.last = d;
+      if (o.keys) { var vk = P.key(lat, lng); (c.keys || (c.keys = {}))[vk] = ((c.keys || {})[vk] || 0) + 1; }   // V2.9.3: the cells of its stays (for a merge)
       if (/^(HOME|INFERRED_HOME)$/.test(v.semantic_type || "")) { c.homeN++; if (!c.homeLast || d > c.homeLast) c.homeLast = d; }
       if (!c.fixed) { c.lat += (lat - c.lat) / c.n; c.lng += (lng - c.lng) / c.n; }   // the middle of its visits names it (a saved place keeps its own point)
     });
@@ -310,15 +344,16 @@
     var rows = cl.map(function (c) {
       var nm = c.fixedPlace ? { name: c.fixedPlace.name, kind: "place", place_id: c.fixedPlace.id || null, liked: !!c.fixedPlace.liked && c.fixedPlace.status !== "want_to_go" } : P.name(c.lat, c.lng, places, map, o);
       var r = { key: P.key(c.lat, c.lng), lat: c.lat, lng: c.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, visits: c.n, first: c.first, last: c.last, hours: c.hours, homeN: c.homeN, homeLast: c.homeLast, area: nm.area || null, city: nm.city || null };
+      if (o.keys) r.keys = c.keys || {};
       if (nm.transit) r.travel = true;
       // V2.7: a home before the saved Home (Google marked most stays there as home): "Former home · <street>, until <month>"
       if (nm.kind !== "place" && c.homeN >= 5 && c.homeN >= c.n / 2) { r.formerHome = true; r.name = "Former home" + (nm.kind === "area" ? " · " + nm.name : "") + " (until " + my(c.homeLast) + ")"; r.kind = "home"; }
       return r;
     });
     // V2.7: two clusters that both fall in the same saved place (the stays drift around it) are one row, not two
-    var bySaved = {}, out = [];
+    var bySaved = {}, out = [], addKeys = function (m, r) { if (!r.keys) return; m.keys = m.keys || {}; Object.keys(r.keys).forEach(function (k) { m.keys[k] = (m.keys[k] || 0) + r.keys[k]; }); };
     rows.forEach(function (r) { var k = r.kind === "place" ? r.place_id || "n:" + r.name : null; if (!k) { out.push(r); return; } var m = bySaved[k]; if (!m) { bySaved[k] = r; out.push(r); return; }
-      var t = m.visits + r.visits; m.lat = (m.lat * m.visits + r.lat * r.visits) / t; m.lng = (m.lng * m.visits + r.lng * r.visits) / t; m.visits = t; m.hours += r.hours; if (r.first < m.first) m.first = r.first; if (r.last > m.last) m.last = r.last; });
+      var t = m.visits + r.visits; m.lat = (m.lat * m.visits + r.lat * r.visits) / t; m.lng = (m.lng * m.visits + r.lng * r.visits) / t; m.visits = t; m.hours += r.hours; if (r.first < m.first) m.first = r.first; if (r.last > m.last) m.last = r.last; addKeys(m, r); });
     // V2.9.1: the same name within 150 m is one row (a street's stays split into two clusters); far apart, the district
     // (or the city) tells them apart. Unknown places are never merged by name.
     var merged = [], byName = {};
@@ -327,7 +362,7 @@
       var list = byName[r.name] || (byName[r.name] = []), m = null;
       for (var i = 0; i < list.length; i++) if (P.dist(list[i].lat, list[i].lng, r.lat, r.lng) <= P.SAME_NAME_M) { m = list[i]; break; }
       if (!m) { list.push(r); merged.push(r); return; }
-      var t = m.visits + r.visits; m.lat = (m.lat * m.visits + r.lat * r.visits) / t; m.lng = (m.lng * m.visits + r.lng * r.visits) / t; m.visits = t; m.hours += r.hours;
+      var t = m.visits + r.visits; m.lat = (m.lat * m.visits + r.lat * r.visits) / t; m.lng = (m.lng * m.visits + r.lng * r.visits) / t; m.visits = t; m.hours += r.hours; addKeys(m, r);
       if (r.first < m.first) m.first = r.first; if (r.last > m.last) m.last = r.last; m.travel = m.travel && r.travel; m.formerHome = m.formerHome || r.formerHome;
     });
     var kept = merged.filter(function (r) { return r.visits > (o.min || 1) && (o.withTravel || !r.travel); });

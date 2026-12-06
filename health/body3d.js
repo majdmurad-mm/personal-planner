@@ -92,7 +92,9 @@
      the Health page's Recovery view (PPHealthScore.recovery in supabase/functions/_shared/healthscore.js) and paints
      the muscles: worked today red, recovering amber, fresh green; muscles not trained in 7 days keep the plain model
      colour. Without a client, data or the helper scripts it leaves the body neutral. Resolves true when it painted.
-     PPBody3D.recoveryPaint(viewer, { sb, today, theme, userId? }) */
+     PPBody3D.recoveryPaint(viewer, { sb, today, theme, userId?, at? })
+     V2.9.3: at (ms) paints the body as it was at that moment (Home's chosen day: the end of a past day); with at given,
+     a body with nothing to paint is cleared back to the plain colours, so an earlier day's paint never stays. */
   var REC_STOPS = { light: ["#3E9E58", "#E2B12A", "#C9402E"], dark: ["#5CCB89", "#EBC34B", "#EE6B56"] };   // the page's LOAD_STOPS
   function hexMix(a, b, t) { var q = function (h, i) { return parseInt(h.slice(1 + i * 2, 3 + i * 2), 16); }; return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round(q(a, i) + (q(b, i) - q(a, i)) * t).toString(16)).slice(-2); }).join(""); }
   P.recoveryColor = function (r, theme) { var c = REC_STOPS[theme === "dark" ? "dark" : "light"]; return r.state === "today" ? c[2] : r.state === "recovering" ? hexMix(c[1], c[2], Math.max(0, Math.min(1, r.fatigue || 0)) * 0.55) : c[0]; };
@@ -109,7 +111,7 @@
   P.recoveryPaint = function (v, ctx) {
     ctx = ctx || {}; var sb = ctx.sb, theme = ctx.theme === "dark" ? "dark" : "light";
     if (!v || !sb || !sb.from) return Promise.resolve(false);
-    var now = Date.now(), today = ctx.today ? new Date(String(ctx.today).slice(0, 10) + "T12:00:00") : new Date(now);
+    var now = ctx.at != null && !isNaN(+ctx.at) ? +ctx.at : Date.now(), today = ctx.today ? new Date(String(ctx.today).slice(0, 10) + "T12:00:00") : new Date(now);
     var from = new Date(today.getTime() - 7 * 864e5), fromIso = from.getFullYear() + "-" + ("0" + (from.getMonth() + 1)).slice(-2) + "-" + ("0" + from.getDate()).slice(-2);
     var mine = function (q) { return ctx.userId ? q.eq("user_id", ctx.userId) : q; }, rows = function (r) { return r && !r.error && r.data ? r.data : []; };
     return Promise.all([needScript("PPMuscleParts", "../shared/muscle_parts.js"), needScript("PPHealthScore", "../supabase/functions/_shared/healthscore.js"),
@@ -117,7 +119,9 @@
       mine(sb.from("exercise_muscle_map").select("exercise_key,primary_muscle,secondary_muscles")).then(rows, function () { return []; })])
       .then(function (r) {
         var MP = window.PPMuscleParts, HS = window.PPHealthScore, ws = r[2], map = {};
-        if (!MP || !HS || !HS.recovery || !ws.length) return false;
+        var clear = function () { if (ctx.at != null && v.setPaint) v.setPaint({}); return false; };
+        if (ctx.today) ws = ws.filter(function (w) { return String(w.date).slice(0, 10) <= String(ctx.today).slice(0, 10); });
+        if (!MP || !HS || !HS.recovery || !ws.length) return clear();
         r[3].forEach(function (m) { map[String(m.exercise_key).toLowerCase()] = [m.primary_muscle, m.secondary_muscles || []]; });
         var EX = (window.PPH && window.PPH.EX) || EX_FALLBACK, EXK = Object.keys(EX);
         var musclesOf = function (name) { var k = String(name || "").toLowerCase().trim(); if (map[k]) return map[k]; for (var j = 0; j < EXK.length; j++) if (k.indexOf(EXK[j]) >= 0) return EX[EXK[j]]; return null; };
@@ -128,13 +132,13 @@
           Object.keys(byW).forEach(function (k) {
             var e = byW[k], w = wById[e.w]; if (!w) return; var m = musclesOf(e.name); if (!m || !m[0] || m[0] === "none") return;
             var d = String(w.date).slice(0, 10).split("-"), at = (w.started_at ? new Date(w.started_at).getTime() : new Date(+d[0], +d[1] - 1, +d[2], 18).getTime()) + (+w.duration_minutes || 0) * 6e4;
-            if (now - at > 7 * 864e5) return;
+            if (now - at > 7 * 864e5 || at > now) return;
             hits.push({ muscle: m[0], sets: e.n, at: at }); (m[1] || []).forEach(function (x) { hits.push({ muscle: x, sets: e.n * 0.5, at: at }); });
           });
-          if (!hits.length) return false;
+          if (!hits.length) return clear();
           var rec = HS.recovery(hits, now), paint = { muscles: {} }, any = false;
           Object.keys(MP.GROUPS).forEach(function (g) { var rc = rec[g]; if (!rc) return; MP.partsOf(g).forEach(function (x) { var node = v.nodeOf && v.nodeOf(x.name); if (node) { any = true; paint.muscles[node] = { color: P.recoveryColor(rc, theme), glow: rc.state === "fresh" ? 0.15 : Math.max(0.3, rc.fatigue || 0) * (x.weight < 1 ? 0.6 : 1) }; } }); });
-          if (any && v.setPaint) v.setPaint(paint);
+          if (any && v.setPaint) v.setPaint(paint); else clear();
           return any;
         }, function () { return false; });
       }, function () { return false; });

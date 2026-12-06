@@ -192,7 +192,7 @@
       if (map) { map.destroy(); map = null; }
       wk.classList.toggle("onmap", !isPage);
       S.isPlanner = false;
-      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : S.view === "goal" ? goalPage() : mapPage()) + "</div>";
+      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : S.view === "goal" ? goalPage() : '<pp-scorebar pillar="work" class="wk-score"></pp-scorebar>' + mapPage()) + "</div>";   // V2.9.3: the Work score bar leads the page (shared/scorebar.js)
       wk.classList.toggle("is-planner", S.view === "project" && !!S.isPlanner);
       if (!isPage) { if (S.wview === "timeline") drawGantt(); else mountMap(); }
     }
@@ -219,10 +219,12 @@
     }
     function mountMap() {
       var host0 = root.querySelector("#wmap"); host0.classList.add("is-tree"); host0.style.height = "auto";
-      map = window.PPTree.mount(host0, { mode: "flow", theme: theme, storeKey: "pp_tree_work", nextTask: false, empty: "No Work goals yet.",
+      map = window.PPTree.mount(host0, { mode: "flow", theme: theme, storeKey: "pp_tree_work", nextTask: false, empty: "No Work goals yet.", iconUrls: function () { return S.raw && S.raw.iconUrls; },
         onOpenProject: function (id) { go("project", id); }, onOpenGoal: function (id) { go("goal", id); }, onOpenTask: function (id) { call("onOpenTask", id); },
         onTick: function (id, done) { return refresh(call("onSaveTask", id, { status: done ? "done" : "open" }), done ? "Done." : "Open again.", true); },
-        onAddTask: function (to, title) { return refresh(to.kind === "goal" ? call("onAddGoalTask", to.id, { title: title }) : call("onAddTask", to.id, { title: title }), "Added to Things."); } });
+        onAddTask: function (to, title) { return refresh(to.kind === "goal" ? call("onAddGoalTask", to.id, { title: title }) : call("onAddTask", to.id, { title: title }), "Added to Things."); },
+        // V2.9.3: a card's width (drag its edge), kept on the row so every device shows the same
+        onCardWidth: function (kind, id, w) { (S.raw[kind === "goal" ? "goals" : "projects"] || []).forEach(function (r) { if (r.id === id) r.card_width = w; }); return call("onCardWidth", kind, id, w); } });
       map.set(treeModel(), theme);
       var lw = root.querySelector(".wk-loosewrap"); if (lw) lw.innerHTML = looseHTML();
     }

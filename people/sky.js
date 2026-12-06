@@ -129,6 +129,9 @@
       e.classList.toggle("on", !!sel && p.id === sel.id); e.classList.toggle("kin", !!kin[p.id]); e.classList.toggle("miss", !match(p, st)); e.classList.toggle("hv", !!hov && p.id === hov.id);
     });
     var L = "", pairs = [], seen = {}, src = sel || hov;
+    /* V2.9.3: You → every partner and every circle-1 person: a direct line to the centre (their links to others are still drawn) */
+    M.on.forEach(function (p) { if (p.off || p.x == null || !(p.rel === "Partner" || p.circle === 1 || p.band === 1) || !match(p, st)) return; var d = Math.hypot(p.x, p.y) || 1, ux = p.x / d, uy = p.y / d, k = svg._K || 1, a = 22 * k, b = d - (p.r || 9) - 2 * k; if (b <= a) return;
+      L += '<path class="spoke' + (p.rel === "Partner" ? " partner" : "") + (src && src.id === p.id ? " lit" : "") + '" data-spoke="' + p.id + '" d="M' + (ux * a).toFixed(1) + "," + (uy * a).toFixed(1) + "L" + (ux * b).toFixed(1) + "," + (uy * b).toFixed(1) + '"/>'; });
     /* You → person: a recent strained or conflict moment */
     M.on.forEach(function (p) { if (!p.strain || p.x == null || !match(p, st)) return; var d = Math.hypot(p.x, p.y) || 1, ux = p.x / d, uy = p.y / d, k = svg._K || 1, a = 24 * k, b = d - (p.r || 9) - 3 * k;
       L += '<path class="mtie m-' + p.strain + (src && src.id === p.id ? " lit" : "") + '" d="M' + (ux * a).toFixed(1) + "," + (uy * a).toFixed(1) + "L" + (ux * b).toFixed(1) + "," + (uy * b).toFixed(1) + '"><title>' + esc(p.name + ": " + p.strain + " in the last 30 days") + "</title></path>"; });

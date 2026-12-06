@@ -23,6 +23,7 @@
       '<header class="top"><div class="title"><div class="pp-label">People</div><h1 class="pp-title" id="h1"></h1><p class="sub" id="sub"></p></div>' +
       '<div class="pp-tabs views" role="group" aria-label="View"><button class="pp-tab" data-view="sky">Constellation</button><button class="pp-tab" data-view="tree">Tree</button><button class="pp-tab" data-view="table">Table</button></div>' +
       '<button class="pp-btn br primary" id="new">New person</button></header>' +
+      '<pp-scorebar pillar="people" class="pe-score"></pp-scorebar>' +   // V2.9.3: the People score bar (shared/scorebar.js)
       '<div class="filters" role="search"><input class="search" id="q" type="search" placeholder="Search a name" aria-label="Search people">' +
       '<button class="pp-chip" data-f="thread" aria-pressed="false">Open thread<span class="n"></span></button><button class="pp-chip" data-f="drift" aria-pressed="false">Drifting<span class="n"></span></button><button class="pp-chip" data-f="tense" aria-pressed="false">Tension<span class="n"></span></button>' +
       '<select class="sel" id="fGroup" aria-label="Group"></select><select class="sel" id="fBand" aria-label="Band"></select><select class="sel" id="fQual" aria-label="Tie"></select>' +

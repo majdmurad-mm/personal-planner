@@ -470,3 +470,10 @@
 
 /* V2.9.2: a gap of one or two days in a chart line is bridged with a dashed segment (health/charts.js linePaths) */
 .hp .c-line.c-bridge{stroke-dasharray:4 4;stroke-width:1.6;opacity:.75}
+
+/* V2.9.3: the Health score comes through the shared score bar (<pp-scorebar>, shared/scorebar.css); on phones it
+   sits above the stat rows like the old column did */
+.hx-dash>pp-scorebar{min-width:0}
+.hx-dash>pp-scorebar .ppsb{height:100%}
+@media (max-width:760px){ .hx-dash>pp-scorebar{order:-1} }
+.hx-dash>pp-scorebar>.hx-score{height:100%}

@@ -45,6 +45,7 @@ import "../_shared/music.js"; // V2.8: sets globalThis.PPMusic: top lists, a day
 import "../_shared/healthscore.js"; // V2.9.1: sets globalThis.PPHealthScore: the Health score, its four parts and muscle recovery (the Health page and Home use the same code)
 import "../_shared/colour.js"; // V2.9.2: sets globalThis.PPColour: colour names and hex, shades, tints (the pages use the same code)
 import "../_shared/home.js"; // V2.9.1: sets globalThis.PPHomeBrief: Home's three answers (how am I, what needs me, the week by pillar); the Home page uses the same code
+import "../_shared/scores.js"; // V2.9.3: sets globalThis.PPScores: the seven pillar scores, their parts and weights (Home, the pillar pages and the Character view use the same code)
 import { healthDayFields } from "../_shared/healthday.ts"; // V2.8: one Garmin day -> health_daily, shared with the nightly sync (health-ingest)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
 // deno-lint-ignore no-explicit-any
@@ -392,7 +393,7 @@ const FOLD = new Set([
   "list_topics", "rename_topic", "merge_topics",
   "add_knowledge_source", "set_source_privacy", "remove_knowledge_source", "sync_source",
   "memory_get", "memory_search", "memory_overview", "memory_topics",
-  "create_place", "edit_place", "create_scenario", "edit_scenario",
+  "create_place", "edit_place", "merge_place", "create_scenario", "edit_scenario",
   "get_finance", "get_finance_snapshot", "get_finance_accounts", "finance_freshness",
   "get_finance_net_worth", "get_finance_spending", "get_finance_loans", "get_finance_investments",
   "get_communication_status", "get_whatsapp_sync_state",
@@ -413,11 +414,13 @@ const PROJECT_EXTRA = {
   key_links: z.array(z.object({ label: z.string().max(80).optional(), url: z.string().url().max(500) })).max(20).optional(),
   info_fields: z.array(z.enum(["status", "client", "hours", "money", "progress"])).max(5).optional().describe("which small fields the project's info bar shows (money is never shown for Google work)"),
   icon: z.string().max(40).nullable().optional().describe("the project's icon on the Work map, a key: ticket, signal, mapsect, merge, enter, citygrid, browser, parcel, layers, briefcase, flag, chart, doc, code, people, globe, gear, star, box, pen (null: the default icon)"),
+  width: z.union([z.string().max(40), z.number().int().min(160).max(1200)]).nullable().optional().describe("V2.9.3: the card's width in the trees (Work, Admin › Projects, Admin › Everything): wider, narrower (a bit / much), normal, or a width in px (160-1200); null or normal goes back to the normal width"),
   colour: z.string().max(40).nullable().optional().describe("V2.9.2: the project's colour in the trees and the Work timeline: a colour name (orange, terracotta, gold …), #RRGGBB, or darker / lighter (one step from its colour now); null or \"automatic\" goes back to its automatic shade of the goal's colour"),
 };
 // The Work map's icon keys (work/icons.js draws them; an uploaded image is set on the page).
 const WORK_ICON_KEYS = ["ticket", "signal", "mapsect", "merge", "enter", "citygrid", "browser", "parcel", "layers", "briefcase", "flag", "chart", "doc", "code", "people", "globe", "gear", "star", "box", "pen", "ardform"];
 const GOAL_MAP_FIELDS = {
+  width: z.union([z.string().max(40), z.number().int().min(160).max(1200)]).nullable().optional().describe("V2.9.3: the card's width in the trees (Work, Admin › Projects, Admin › Everything): wider, narrower (a bit / much), normal, or a width in px (160-1200); null or normal goes back to the normal width"),
   icon: z.string().max(40).nullable().optional().describe("the goal's badge on the Work map: an icon key (as for projects, or ardform), null for an automatic monogram"),
   colour: z.string().max(40).nullable().optional().describe("the goal's colour in the trees (Work, Admin, Everything); its projects take shades close to it. A colour name (orange, terracotta, gold …), #RRGGBB, or darker / lighter (one step from its colour now); null or \"automatic\" goes back to its automatic shade of the pillar's colour"),
 };
@@ -442,6 +445,7 @@ function projectPatch(a: any, side: string | null): { p: Record<string, unknown>
   const p: Record<string, unknown> = {}, notes: string[] = [];
   if (a.colour !== undefined) { if (a._colour) { if (a._colour.error) notes.push(a._colour.error); else p.colour = a._colour.hex; } else { const r = (globalThis as any).PPWork.resolveColour(a.colour, null); if (r.error) notes.push(r.error); else p.colour = r.hex; } }
   for (const k of ["side", "status", "start_date", "end_date", "client", "aim", "summary", "key_links", "info_fields"]) if (a[k] !== undefined) p[k] = a[k];
+  if (a.width !== undefined) { const r = (globalThis as any).PPWork.resolveWidth(a.width, a._curWidth ?? null, "project"); if (r.error) notes.push(r.error); else p.card_width = r.width; }   // V2.9.3
   if (a.icon !== undefined) { if (a.icon === null || a.icon === "") p.map_icon = null; else if (WORK_ICON_KEYS.includes(a.icon)) p.map_icon = a.icon; else notes.push("unknown icon \"" + a.icon + "\"; keys: " + WORK_ICON_KEYS.join(", ")); }
   const s = p.side !== undefined ? p.side : side;
   if (Array.isArray(p.info_fields) && s === "google" && (p.info_fields as string[]).includes("money")) { p.info_fields = (p.info_fields as string[]).filter((x) => x !== "money"); notes.push("money is not shown for Google work, so it was left out of the info bar"); }
@@ -489,6 +493,7 @@ function pillarWrap(name: string, inner: (args: any, ctx: any) => any, needArea 
     if (!id) return res;
     if (table === "item") { if (out.item && out.item.kind) table = out.item.kind === "event" ? "events" : "actions"; else { const f = await itemFind(String(id)); if (!f) return onlyLink ? fail("no item with that id") : res; table = f.table; } }
     const p: Record<string, unknown> = {}; if (pillar !== undefined) p.pillar = pillar; if (seconds !== undefined) p.second_pillars = Array.from(new Set(seconds.filter((x) => x !== pillar)));
+    if (hasExtra && extra.width !== undefined) { const cw = await db.from("projects").select("card_width").eq("id", id).maybeSingle(); extra._curWidth = cw.data ? cw.data.card_width : null; }   // V2.9.3: wider / narrower from its width now
     if (hasExtra) { const cur = (await db.from("projects").select("side,goal_id").eq("id", id).maybeSingle()).data || {}; const gl = cur.goal_id ? (await db.from("goals").select("side").eq("id", cur.goal_id).maybeSingle()).data : null; const pp = projectPatch(extra, cur.side || (gl && gl.side) || null); Object.assign(p, pp.p); if (pp.notes.length) out.notes = pp.notes; if (p.side && pillar === undefined) p.pillar = "work"; }
     const up = await db.from(table).update(p).eq("id", id).eq("user_id", OWNER).select("id");
     if (onlyLink && !up.error && !(up.data || []).length) return fail("nothing found with that id");
@@ -1599,7 +1604,7 @@ tool("get_money_stat", {
     // deno-lint-ignore no-explicit-any
     let raw: any; try { raw = await finRaw(1); } catch (e) { return fail(String((e as Error).message)); }
     if (!raw.accounts.length) return ok({ netWorth: null, note: "No accounts yet." });
-    return ok(PPFin.stat(PPFin.model(raw, berlinToday())));
+    return ok({ ...PPFin.stat(PPFin.model(raw, berlinToday())), ...(await scoreBits("money")) });   // V2.9.3: the Money score (from net worth; never spoken as an amount)
   },
 });
 tool("finance_to_check", {
@@ -2581,7 +2586,7 @@ tool("create_goal", {
 });
 
 tool("edit_goal", {
-  description: "Edit an existing goal by id (or its exact title, which suits voice: \"give the fitness goal a date: end of June\"): title, priority, area, secondary areas, due date, its score (score_mode manual | sleep | workout | net_zero | tasks; score for manual), or its Work map badge (icon) and identity colour (colour). Only the fields you pass are changed.",
+  description: "Edit an existing goal by id (or its exact title, which suits voice: \"give the fitness goal a date: end of June\"): title, priority, area, secondary areas, due date, its score (score_mode manual | sleep | workout | net_zero | tasks; score for manual), its Work map badge (icon), identity colour (colour), its card width in the trees (width: wider, narrower, normal or px), or its pillar (pillar: health, money, time, work, people, spirit or admin; a goal with no pillar shows under No pillar on Admin › Everything until it gets one). Only the fields you pass are changed.",
   inputSchema: z.object({
     id: z.string(),
     title: z.string().optional(),
@@ -2604,6 +2609,10 @@ tool("edit_goal", {
       args.id = near[0].id;
     }
     if (args.icon !== undefined) { if (args.icon && !WORK_ICON_KEYS.includes(args.icon)) return fail("unknown icon; keys: " + WORK_ICON_KEYS.join(", ")); patch.map_icon = args.icon || null; }
+    if (args.width !== undefined) {   // V2.9.3: the goal card's width in the trees
+      const cw = await db.from("goals").select("card_width").eq("id", args.id).eq("user_id", OWNER).maybeSingle();
+      const rw = PPWork.resolveWidth(args.width, cw.data ? cw.data.card_width : null, "goal"); if (rw.error) return fail(rw.error); patch.card_width = rw.width;
+    }
     let colourSaid: string | undefined;
     if (args.colour !== undefined) { const c = await colourFor("goal", args.id, args.colour); if (c.error) return fail(c.error); patch.colour = c.hex ?? null; colourSaid = c.said; }
     if (args.title !== undefined) patch.title = args.title;
@@ -2623,7 +2632,7 @@ tool("edit_goal", {
     const { error } = await safeWrite((p) => db.from("goals").update(p).eq("id", args.id).eq("user_id", OWNER), patch);
     if (error) return fail(error.message);
     if (args.score_mode && args.score_mode !== "manual") await refreshGoalScores();
-    return ok({ ok: true, id: args.id, ...(patch.due !== undefined ? { due: patch.due, ongoing: patch.ongoing ?? undefined } : {}), ...(patch.colour !== undefined ? { colour: patch.colour, colour_said: colourSaid, colour_note: patch.colour ? undefined : "back to its automatic shade" } : {}) });
+    return ok({ ok: true, id: args.id, ...(patch.card_width !== undefined ? { width: patch.card_width, width_note: patch.card_width == null ? "the normal width" : undefined } : {}), ...(patch.due !== undefined ? { due: patch.due, ongoing: patch.ongoing ?? undefined } : {}), ...(patch.colour !== undefined ? { colour: patch.colour, colour_said: colourSaid, colour_note: patch.colour ? undefined : "back to its automatic shade" } : {}) });
   },
 });
 
@@ -2648,7 +2657,7 @@ tool("create_project", {
 });
 
 tool("edit_project", {
-  description: "Edit an existing project by id. Only the fields you pass are changed.",
+  description: "Edit an existing project by id. Also sets its pillar (pillar: health, money, time, work, people, spirit or admin; a project with no pillar shows under No pillar on Admin › Everything until it gets one), second_pillars, and its card width in the trees (width: wider, narrower, normal or px). Only the fields you pass are changed.",
   inputSchema: z.object({
     id: z.string(),
     title: z.string().optional(),
@@ -2739,7 +2748,7 @@ tool("create_action", {
 });
 
 tool("edit_action", {
-  description: "Edit an existing action by id (reschedule, rename, re-prioritize, re-parent, mark done). Only the fields you pass are changed.",
+  description: "Edit an existing action by id (reschedule, rename, re-prioritize, re-parent, mark done, set its pillar: health, money, time, work, people, spirit or admin; a task with no pillar and no project shows under No pillar on Admin › Everything until it gets one). Only the fields you pass are changed.",
   inputSchema: z.object({
     id: z.string(),
     title: z.string().optional(),
@@ -3648,7 +3657,9 @@ async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: s
   const cards = (a.cards || []).map((c) => ({ id: crypto.randomUUID(), title: String(c.title).trim().slice(0, 120), summary: String(c.summary).trim().slice(0, 900), kind: c.kind === "personal" ? "personal" : "practical",
     pillar: c.pillar === "planner" ? "admin" : c.pillar || null, second_pillars: (c.second_pillars || []).map((x: string) => x === "planner" ? "admin" : x).filter((x: string) => x && x !== (c.pillar === "planner" ? "admin" : c.pillar)).slice(0, 3), project_id: c.project_id || (c.project_ids || [])[0] || null, project_ids: (c.project_ids || (c.project_id ? [c.project_id] : [])).slice(0, 6), goal_ids: (c.goal_ids || []).slice(0, 6),
     people: (c.people || []).slice(0, 8).map((x: any) => ({ name: String(x.person || x.name || "").slice(0, 120), tone: (MOMENT_TONE as readonly string[]).includes(x.tone) ? x.tone : "neutral", line: x.line ? String(x.line).slice(0, 300) : null, contact: !!x.contact })), source: c.source || (fallbackSource === "voice" ? "voice" : "conversation"),
-    tone: c.kind === "personal" && c.tone != null ? Math.max(-2, Math.min(2, Math.round(+c.tone))) : null, emotion: c.kind === "personal" ? c.emotion || null : null, emotion2: c.kind === "personal" ? c.emotion2 || null : null }));
+    tone: c.kind === "personal" && c.tone != null ? Math.max(-2, Math.min(2, Math.round(+c.tone))) : null, emotion: c.kind === "personal" ? c.emotion || null : null, emotion2: c.kind === "personal" ? c.emotion2 || null : null,
+    // V2.9.3: when it happened ("14:30", "18:45-19:20" or time + time_end), only as Claude gave it; never made up
+    ...PPDay.cardTimes(c.time, c.time_end) }));
   if (bullets.length && bullets.length < 3) return { error: "give 3 to 8 short bullet points" };
   if (!bullets.length && !cards.length) return { error: "give cards (title, summary, kind) or 3 to 8 short bullet points" };
   const date = a.date || berlinToday(), topics = (a.topics || []).map((t) => String(t).trim().slice(0, 40)).filter(Boolean), source = a.source === "voice" || a.source === "chat" ? a.source : fallbackSource;
@@ -3702,9 +3713,12 @@ async function cardMoments(cards: any[], date: string, summaryId: string) {
   return matched || unmatched ? { moments: matched, unmatched } : {};
 }
 const PILLAR_KEYS_ALL = ["health", "money", "time", "work", "people", "spirit", "admin", "skills"];
+// V2.9.3: a card's time: "14:30" or "18:45-19:20" (an en dash or "to" works too); PPDay.cardTimes reads both
+const CARD_CLOCK = /^\s*([01]?\d|2[0-3])[:.h][0-5]\d\s*$/;
+const CARD_TIME = /^\s*([01]?\d|2[0-3])[:.h][0-5]\d\s*((-|–|—|to)\s*([01]?\d|2[0-3])[:.h][0-5]\d\s*)?$/;
 const EMOTION_ANY = z.enum(["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"]);
 tool("save_day_summary", {
-  description: "Save a short summary of this conversation to a day, shown on that Day page (the bullets under 'From our conversations', each card in its pillar's card) and returned by get_day. A bullet that is already there (the same or nearly the same words) is skipped; a card with the same title replaces the old one; mode 'replace' replaces all of the day's bullets and cards (the old ones are archived, restorable). To fix one entry use edit_day_entry. Give every card a pillar; a card without one goes to Spirit when personal, else to the pillar of the topics. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
+  description: "Save a short summary of this conversation to a day, shown on that Day page (the bullets under 'From our conversations', each card in its pillar's card) and returned by get_day. A bullet that is already there (the same or nearly the same words) is skipped; a card with the same title replaces the old one; mode 'replace' replaces all of the day's bullets and cards (the old ones are archived, restorable). To fix one entry use edit_day_entry. Give EVERY card a pillar (its colour on the Day page: health, money, work, people, spirit, admin, or time for Time and Place); a card without one gets a guess from its words, marked guessed. Give every card the time it happened when you know it (time '14:30', or a span: time '18:45' with time_end '19:20'): cards are sorted by time and sit at that time on the day's timeline. Leave time out when you don't know it; never make one up. 3 to 8 bullet points of what was discussed, decided or planned, in plain words, plus a few topics. It goes to its own place, never to the owner's Notes. Save one at the end of a meaningful conversation, or when asked; several per day are fine. Leave out health details, other people's private matters and anything the owner asked to keep off the record.",
   inputSchema: z.object({
     date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)"),
     summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional().describe("3 to 8 short bullet points (optional when cards are given)"),
@@ -3715,7 +3729,9 @@ tool("save_day_summary", {
       project_id: z.string().optional(), project_ids: z.array(z.string()).max(6).optional(), goal_ids: z.array(z.string()).max(6).optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
       people: z.array(z.object({ person: z.string().min(1).max(120).describe("name, alias or id; an unclear name is kept as unmatched, never guessed"), tone: z.enum(MOMENT_TONE).optional(), line: z.string().max(300).optional().describe("one line about them; defaults to the card title"), contact: z.boolean().optional().describe("true when the owner was actually in touch") })).max(8).optional()
         .describe("people this card is about: each becomes a moment in their history on People (tone positive, neutral, strained or conflict)"),
-      tone: z.number().int().min(-2).max(2).optional().describe("personal cards: how the owner seemed, -2 low … 2 very good (a guess)"), emotion: EMOTION_ANY.optional().describe("personal cards: the main emotion you read (a guess, shown dashed)"), emotion2: EMOTION_ANY.optional() })).max(16).optional()
+      tone: z.number().int().min(-2).max(2).optional().describe("personal cards: how the owner seemed, -2 low … 2 very good (a guess)"), emotion: EMOTION_ANY.optional().describe("personal cards: the main emotion you read (a guess, shown dashed)"), emotion2: EMOTION_ANY.optional(),
+      time: z.string().regex(CARD_TIME, "use HH:MM or HH:MM-HH:MM").optional().describe("when it happened, Berlin time: '14:30', or '18:45-19:20' for a span. Only when known; never made up"),
+      time_end: z.string().regex(CARD_CLOCK, "use HH:MM").optional().describe("the end of a span, when time is a start: '19:20'") })).max(16).optional()
       .describe("small topic cards for the day; merged into the day's summary (same title replaces), never overwriting it"),
   }),
   // deno-lint-ignore no-explicit-any
@@ -3742,14 +3758,16 @@ async function summaryFor(date: string, like: any) {
   return ins.data;
 }
 tool("edit_day_entry", {
-  description: "Fix one thing saved to a day: one summary bullet, one card or one person moment, by its id (get_day returns the ids). action archive (hidden, restorable), restore (undo an archive), edit (bullet: text; card: title, text, pillar, tone, emotion; moment: line, tone, contact), move (to date; a moment keeps its person). Nothing is deleted. Use it when the owner says something was wrong, doubled or on the wrong day.",
+  description: "Fix one thing saved to a day: one summary bullet, one card or one person moment, by its id (get_day returns the ids). action archive (hidden, restorable), restore (undo an archive), edit (bullet: text; card: title, text, pillar (its colour; also corrects a guessed pillar), time / time_end (when it happened; time 'none' clears it), tone, emotion; moment: line, tone, contact), move (to date; a moment keeps its person). Nothing is deleted. Use it when the owner says something was wrong, doubled or on the wrong day.",
   inputSchema: z.object({
     kind: z.enum(["bullet", "card", "moment"]), id: z.string().min(2), action: z.enum(["archive", "restore", "edit", "move"]),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").optional().describe("move: the day it belongs to"),
     text: z.string().min(1).max(900).optional().describe("edit: the new text (bullet text, card text or moment line)"),
     title: z.string().min(1).max(120).optional().describe("edit a card: new title"),
-    pillar: z.enum(["health", "money", "work", "people", "spirit", "admin"]).optional(), tone: z.union([z.number().int().min(-2).max(2), z.enum(MOMENT_TONE)]).optional(),
+    pillar: z.enum(["health", "money", "work", "people", "spirit", "admin", "time"]).optional().describe("a card's pillar: its colour on the Day page (time = Time and Place)"), tone: z.union([z.number().int().min(-2).max(2), z.enum(MOMENT_TONE)]).optional(),
     emotion: EMOTION_ANY.optional(), contact: z.boolean().optional(),
+    time: z.union([z.string().regex(CARD_TIME, "use HH:MM or HH:MM-HH:MM"), z.literal("none")]).optional().describe("edit a card: when it happened, '14:30' or '18:45-19:20'; 'none' clears it"),
+    time_end: z.string().regex(CARD_CLOCK, "use HH:MM").optional().describe("edit a card: the end of a span"),
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
@@ -3786,7 +3804,8 @@ tool("edit_day_entry", {
     const c = { ...cards[f.i], id: PPDay.cardId(cards[f.i]) };
     if (a.action === "archive") { cards.splice(f.i, 1); archC.push({ ...c, archived_at: at, reason: "archived" }); const e = await save(s, { cards, archived_cards: archC, ...summaryPillars(cards) }); return e ? fail(e) : ok({ ok: true, result: "archived", id: c.id }); }
     if (a.action === "edit") {
-      const nc = { ...c }; if (a.title) nc.title = a.title; if (a.text) nc.summary = a.text; if (a.pillar) nc.pillar = a.pillar; if (typeof a.tone === "number") nc.tone = a.tone; if (a.emotion) nc.emotion = a.emotion;
+      const nc = { ...c }; if (a.title) nc.title = a.title; if (a.text) nc.summary = a.text; if (a.pillar) { nc.pillar = a.pillar; delete nc.pillar_guessed; } if (typeof a.tone === "number") nc.tone = a.tone; if (a.emotion) nc.emotion = a.emotion;
+      if (a.time === "none") { nc.time = null; nc.time_end = null; } else if (a.time || a.time_end) { const tt = PPDay.cardTimes(a.time || nc.time, a.time_end || (a.time ? null : nc.time_end)); nc.time = tt.time; nc.time_end = tt.time_end; }
       cards[f.i] = nc; archC.push({ ...c, archived_at: at, reason: "edited" }); const e = await save(s, { cards, archived_cards: archC, ...summaryPillars(cards) }); return e ? fail(e) : ok({ ok: true, result: "changed", id: nc.id });
     }
     if (!a.date) return fail("move needs date"); if (a.date === s.date) return fail("it is already on that day");
@@ -3799,7 +3818,7 @@ tool("edit_day_entry", {
 });
 const DAY_METRICS = ["sleepScore", "mood", "stressAvg", "steps", "restingHr", "workoutVolume", "tasksDone", "spending"] as const;
 tool("get_day", {
-  description: "Everything about one day, as on the Day page: a summary (sleep score, mood and how it was worked out, stress, workout yes/no, tasks done, spending); the mood with its inputs (the owner's check-in always wins; otherwise personal cards read from conversation, note sentiment, then sleep and stress) and emotions; 'from_our_conversations' (every summary bullet and topic of the day); then per pillar (health, money, work, people, spirit, admin) the saved conversation cards with their FULL text, kind, tone, emotions and people, plus that pillar's data (sleep, workouts with top sets, meals; spent, received and transactions; work tasks and project updates; who the owner was in touch with and each person's moments with tone; mood, check-in, experiences, a pending journal suggestion; admin tasks and events). Pillars with nothing are listed in nothing_logged. A missing value is null, never 0. Read-only; the journal text is never included. Use it for 'how was my Tuesday' or before a daily review.",
+  description: "Everything about one day, as on the Day page: a summary (sleep score, mood and how it was worked out, stress, workout yes/no, tasks done, spending); the mood with its inputs (the owner's check-in always wins; otherwise personal cards read from conversation, note sentiment, then sleep and stress) and emotions; 'from_our_conversations' (every summary bullet and topic of the day); then per pillar (health, money, work, people, spirit, admin) the saved conversation cards with their FULL text, kind, pillar (pillar_guessed: true when it was guessed from the words), time and time_end (when it happened; null when not saved), saved_at, tone, emotions and people, plus that pillar's data (sleep, workouts with top sets, meals; spent, received and transactions; work tasks and project updates; who the owner was in touch with and each person's moments with tone; mood, check-in, experiences, a pending journal suggestion; admin tasks and events). Pillars with nothing are listed in nothing_logged. A missing value is null, never 0. Read-only; the journal text is never included. Use it for 'how was my Tuesday' or before a daily review.",
   inputSchema: z.object({ date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)") }),
   handler: async (a: { date?: string }) => {
     const d = a.date || berlinToday(), out = PPDay.brief(PPDay.build(d, await dayRaw(d, d)));
@@ -3962,6 +3981,77 @@ tool("edit_place", {
       for (let i = 0; i < ids.length; i += 200) { const up = await db.from("location_visits").update({ category: args.category }).in("id", ids.slice(i, i + 200)).eq("user_id", OWNER); if (!up.error) relabelled += Math.min(200, ids.length - i); }
     }
     return ok({ ok: true, place: patch.name ?? row.name, category: args.category ?? row.category ?? null, stays_relabelled: args.category !== undefined ? relabelled : undefined, lat: patch.lat ?? null, lng: patch.lng ?? null });
+  },
+});
+
+/* V2.9.3: merge a place into a saved place. The source is an auto place (a cluster of stays on the Places list, named as
+   shown there, e.g. "Main Street (west)") or another saved place. The saved place keeps what it took in
+   (points_of_interest.merged_from, see _shared/places.js "MERGED PLACES"), so every stay there, past and future, counts
+   as the saved place on the Places page, the Day page, get_day_places and list_places. The source is archived: a saved
+   place gets archived_at and merged_into, a cluster's location_names cells get merged_into and merged_at. Nothing is
+   deleted and no visit row is rewritten. */
+// deno-lint-ignore no-explicit-any
+async function visitsAllForPlaces(): Promise<any[]> {
+  // deno-lint-ignore no-explicit-any
+  const vis: any[] = []; let from = 0;
+  for (;;) { const r = await owned("location_visits").is("archived_at", null).select("start_time,end_time,lat,lng,semantic_type,archived_at").order("start_time").range(from, from + 999); if (r.error || !r.data) break; vis.push(...r.data); if (r.data.length < 1000) break; from += 1000; }
+  return vis;
+}
+// deno-lint-ignore no-explicit-any
+function savedByRef(all: any[], ref: string, loose = true): { row?: any; error?: string } {
+  const q = ref.trim().toLowerCase();
+  let hit = all.filter((p) => p.id === ref.trim() || String(p.name || "").trim().toLowerCase() === q);
+  if (!hit.length && loose) hit = all.filter((p) => String(p.name || "").toLowerCase().includes(q));
+  if (hit.length > 1) return { error: "more than one saved place matches \"" + ref + "\": " + hit.slice(0, 5).map((p) => p.name).join(", ") + ". Use the full name or the id." };
+  return hit.length ? { row: hit[0] } : {};
+}
+tool("merge_place", {
+  description: "V2.9.3: fold a place into a saved place, for good. from: an auto place from the Places list (a street or area the stays were grouped under, by its name as shown, e.g. 'Main Street (west)'), or another saved place (name or id); into: the saved place that takes it in (name or id). All its stays, visits and hours then count as the saved place everywhere (Places, Day page, get_day_places, list_places), also future stays there. The source is archived, not deleted. The reply says how many visits and hours moved. Merging the same thing again changes nothing.",
+  inputSchema: z.object({
+    from: z.string().min(2).max(160).describe("the place to fold in: an auto place by its name on the Places list, or a saved place (name or id)"),
+    into: z.string().min(2).max(160).describe("the saved place that takes it in (name or id)"),
+  }),
+  handler: async (a: { from: string; into: string }) => {
+    // deno-lint-ignore no-explicit-any
+    const all: any[] = (await owned("points_of_interest").is("archived_at", null)).data || [];
+    const t = savedByRef(all, a.into); if (t.error) return fail(t.error);
+    if (!t.row) return fail("no saved place called \"" + a.into + "\". Save it first with place action create.");
+    const target = t.row, ref = a.from.trim(), low = ref.toLowerCase(), now = new Date().toISOString();
+    // deno-lint-ignore no-explicit-any
+    const had: any[] = Array.isArray(target.merged_from) ? target.merged_from : [];
+    const prev = had.find((x) => x && (x.id === ref || String(x.name || "").trim().toLowerCase() === low));
+    if (prev) return ok({ ok: true, result: "already merged", from: prev.name, into: target.name, visits_moved: prev.visits || 0, hours_moved: prev.hours || 0, merged_at: prev.at || null });
+    const vis = await visitsAllForPlaces(), names = PPPlaces.namesMap(((await owned("location_names")).data) || []);
+    // deno-lint-ignore no-explicit-any
+    let entry: any = null, src: any = null;
+    const exact = savedByRef(all, ref, false); if (exact.error) return fail(exact.error);
+    if (!exact.row) {
+      // an auto place: the Places list's own grouping (all time), then the wider one (single stops and passing points too)
+      // deno-lint-ignore no-explicit-any
+      const pick = (list: any[]) => { const own = list.filter((k) => k.kind !== "place"); const ex = own.filter((k) => String(k.name || "").toLowerCase() === low || k.key === ref || (k.keys && k.keys[ref])); return ex.length ? ex : own.filter((k) => String(k.name || "").toLowerCase().includes(low)); };
+      let hits = pick(PPPlaces.known(vis, all, names, { keys: true }));
+      if (!hits.length) hits = pick(PPPlaces.known(vis, all, names, { keys: true, min: -1, withTravel: true }));
+      if (hits.length > 1) return fail("more than one place matches \"" + a.from + "\": " + hits.slice(0, 5).map((k) => k.name).join(", ") + ". Say the full name as on the Places list.");
+      if (hits.length === 1) { const k = hits[0]; entry = { kind: "cluster", name: k.name, keys: Object.keys(k.keys || {}), visits: k.visits, hours: Math.round(k.hours * 10) / 10, first: k.first, last: k.last, at: now }; }
+    }
+    if (!entry) {
+      const s1 = exact.row ? exact : savedByRef(all, ref); if (s1.error) return fail(s1.error);
+      if (!s1.row) return fail("no auto place or saved place called \"" + a.from + "\". Auto places are named as on the Places list (list kind places, been: true).");
+      src = s1.row; if (src.id === target.id) return fail("\"" + target.name + "\" is the place itself; nothing to merge");
+      // deno-lint-ignore no-explicit-any
+      const k = PPPlaces.known(vis, all, names, { min: -1, withTravel: true }).find((x: any) => x.place_id === src.id);
+      entry = { kind: "place", id: src.id, name: src.name, lat: src.lat, lng: src.lng, home: PPPlaces.isHomePlace(src), category: src.category || null, visits: k ? k.visits : 0, hours: k ? Math.round(k.hours * 10) / 10 : 0, first: k ? k.first : null, last: k ? k.last : null, at: now };
+    }
+    // the saved place first (that is what moves the stays), then the source is archived
+    // deno-lint-ignore no-explicit-any
+    const carried: any[] = src && Array.isArray(src.merged_from) ? src.merged_from : [];
+    const up = await db.from("points_of_interest").update({ merged_from: had.concat(carried, [entry]) }).eq("id", target.id).eq("user_id", OWNER);
+    if (up.error) return fail(up.error.message + (/merged_from/.test(up.error.message) ? " (has migration 20261225030310_v293_place_merge been run?)" : ""));
+    let archived = 0;
+    if (src) { const ar = await db.from("points_of_interest").update({ archived_at: now, merged_into: target.id }).eq("id", src.id).eq("user_id", OWNER); if (ar.error) return fail("merged, but the old place is not archived yet: " + ar.error.message); archived = 1; }
+    else for (let i = 0; i < entry.keys.length; i += 200) { const ar = await db.from("location_names").update({ merged_into: target.id, merged_at: now }).eq("user_id", OWNER).in("key", entry.keys.slice(i, i + 200)).is("merged_into", null).select("key"); if (!ar.error) archived += (ar.data || []).length; }
+    return ok({ ok: true, result: "merged", from: entry.name, from_kind: src ? "saved place" : "auto place", into: target.name, visits_moved: entry.visits, hours_moved: entry.hours, first: entry.first, last: entry.last,
+      source_archived: src ? true : archived > 0, note: "Every stay there now counts as " + target.name + ", also future ones. The old " + (src ? "saved place" : "auto place") + " is archived, not deleted." });
   },
 });
 
@@ -6910,6 +7000,28 @@ const rowOf = (line: string) => Object.keys(LIFE_ROWS).find((k) => LIFE_ROWS[k].
 const IMPORTANCE = z.enum(["small", "medium", "big"]).describe("small, medium or big: dot size and whether it gets a label");
 const DIRECTION = z.enum(["high", "low"]).describe("Spirit: high for a high moment, low for a hard one");
 const STRENGTH = z.number().int().min(1).max(3).describe("1 small, 2 medium, 3 big");
+// V2.9.3: a Spirit stretch's shape (PPSpirit.momentAt) and its peak day
+const SHAPE = z.enum(["flat", "fading", "building"]).describe("V2.9.3, a Spirit stretch's shape: flat holds the same height from start to end (the default); fading is deepest (or highest) at its peak and eases back to the baseline by its end (\"it got better each year\"); building rises towards its peak or its end (\"it kept getting better\")");
+const SHAPE_DESC = "V2.9.3: shape (flat, fading, building) and peak (YYYY, YYYY-MM or YYYY-MM-DD, between start and end; null clears it) shape a Spirit stretch on the curve: \"it was hardest in March 2020 and got better each year\" → shape fading, peak 2020-03; without a peak a fading stretch is deepest at its start. The curve stays smooth.";
+// deno-lint-ignore no-explicit-any
+function shapeIn(a: any, p: Record<string, any>): string | null {
+  if (a.shape !== undefined) p.shape = a.shape === null ? null : a.shape;
+  if (a.peak !== undefined) {
+    if (a.peak === null || a.peak === "") { p.peak = null; p.peak_precision = null; }
+    else { const w = timeWhen(a.peak); if (!w) return "peak must be YYYY, YYYY-MM or YYYY-MM-DD (or null to clear it)"; p.peak = w.date; p.peak_precision = w.precision; }
+  }
+  return null;
+}
+// deno-lint-ignore no-explicit-any
+const shapeOut = (r: any) => ({ shape: r.shape || "flat", peak: r.peak ? String(r.peak).slice(0, 10) : null, peak_precision: r.peak ? r.peak_precision || "day" : null });
+/* the peak must lie between the start and the end (or today, while ongoing) */
+function peakErr(peak: string | null | undefined, start: string | null, end: string | null, precision?: string | null): string | null {
+  if (!peak) return null;
+  const n = precision === "year" ? 4 : precision === "month" ? 7 : 10;
+  if (start && peak.slice(0, n) < start.slice(0, n)) return "the peak (" + peak + ") is before the start (" + start + ")";
+  if (end && peak.slice(0, n) > end.slice(0, n)) return "the peak (" + peak + ") is after the end (" + end + ")";
+  return null;
+}
 // deno-lint-ignore no-explicit-any
 const PPTime: any = (globalThis as any).PPTime;
 // deno-lint-ignore no-explicit-any
@@ -6959,12 +7071,12 @@ async function timeFind(table: string, key: string | undefined, label: string, a
   return { row: hit[0] };
 }
 // deno-lint-ignore no-explicit-any
-const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, proposed: c.source === "proposed", line: chLine(c), row: rowOf(chLine(c)), ...chColour(c) });
+const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, ...shapeOut(c), proposed: c.source === "proposed", line: chLine(c), row: rowOf(chLine(c)), ...chColour(c) });
 // V2.9.2: a chapter's colour: its own, else its education sub-type's default, else its line's (colour_shown null)
 // deno-lint-ignore no-explicit-any
 function chColour(c: any) { const own = c.colour || null, shown = own || (c.subtype && PPColour ? (PPColour.SUBTYPE[c.subtype] || "").toUpperCase() || null : null); return { colour: own, subtype: c.subtype || null, colour_shown: shown, colour_name: colourName(shown) }; }
 // deno-lint-ignore no-explicit-any
-const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), until: m.until ? String(m.until).slice(0, 10) : null, until_precision: m.until ? m.until_precision || "day" : null, ongoing: !!m.ongoing, stretch: !!(m.until || m.ongoing), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed", line: msLine(m), row: rowOf(msLine(m)), colour: m.colour || null, colour_name: colourName(m.colour || null) });
+const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), until: m.until ? String(m.until).slice(0, 10) : null, until_precision: m.until ? m.until_precision || "day" : null, ongoing: !!m.ongoing, stretch: !!(m.until || m.ongoing), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, ...shapeOut(m), proposed: m.source === "proposed", line: msLine(m), row: rowOf(msLine(m)), colour: m.colour || null, colour_name: colourName(m.colour || null) });
 // V2.7: until / ongoing on a milestone patch. until null turns a stretch back into a point; ongoing true clears until.
 // deno-lint-ignore no-explicit-any
 function msSpan(a: any, p: Record<string, any>): string | null {
@@ -7008,12 +7120,12 @@ async function msPeopleSet(mid: string, o: { set?: string[]; add?: string[]; rem
   return res;
 }
 const MS_PEOPLE_DESC = "V2.7: the people on it (a trip's companions, who was there): people sets exactly these (names or ids), add_person / remove_person add or take off one or more (\"I was in Rome with Sam\" → add_person Sam; \"take Alex off that trip\" → remove_person Alex). A name must match one person. The links work both ways: the person's page lists the trips together.";
-const MS_SPAN_DESC = "V2.7: a milestone can last. until (YYYY, YYYY-MM or YYYY-MM-DD) makes it a stretch that ends that day (a month or a year means its last day); ongoing: true means it is still going (it runs to today and until is cleared). until: null with ongoing: false turns a stretch back into a single point. When the owner says a hard or good time \"lasted until March\", \"went on for weeks\" or \"is still going\", set until or ongoing on THAT milestone (edit it) instead of adding a second one.";
+const MS_SPAN_DESC = "V2.7: a milestone can last. until (YYYY, YYYY-MM or YYYY-MM-DD) makes it a stretch that ends that day (a month or a year means its last day); ongoing: true means it is still going (it runs to today and until is cleared). until: null with ongoing: false turns a stretch back into a single point. When the owner says a hard or good time \"lasted until March\", \"went on for weeks\" or \"is still going\", set until or ongoing on THAT milestone (edit it) instead of adding a second one. " + SHAPE_DESC;
 
 tool("get_time_stat", {
   description: "The Time and Place stat in short (the pillar key is time; place works too): free hours this week (after sleep, work and booked commitments), how many of them are already planned, what is left from now, and whether work hours or the sleep window are assumptions.",
   inputSchema: z.object({}),
-  handler: async () => { const raw = await timeRaw(); return ok(PPTime.stat(raw)); },
+  handler: async () => { const raw = await timeRaw(); return ok({ ...PPTime.stat(raw), ...(await scoreBits("time")) }); },
 });
 tool("get_time", {
   description: "Where time went and what is free. range day, week or month around a date (default today): hours per area (done tasks, events, ticked habits, workouts; default durations counted separately), free and planned hours, and the busiest weeks ahead.",
@@ -7061,11 +7173,11 @@ tool("get_timeline", {
     // deno-lint-ignore no-explicit-any
     const cById: Record<string, any> = {}, mById: Record<string, any> = {}; raw.chapters.forEach((c: any) => { cById[c.id] = c; }); raw.milestones.forEach((m: any) => { mById[m.id] = m; });
     // deno-lint-ignore no-explicit-any
-    out.chapters = (out.chapters || []).map((c: any) => { const ln = chLine(cById[c.id] || c); return { ...c, line: ln, row: rowOf(ln), ...chColour(cById[c.id] || c) }; });
+    out.chapters = (out.chapters || []).map((c: any) => { const r0 = cById[c.id] || c, ln = chLine(r0); return { ...c, line: ln, row: rowOf(ln), ...chColour(r0), ...(r0.direction ? { direction: r0.direction, strength: r0.strength || null, ...shapeOut(r0) } : {}) }; });
     // deno-lint-ignore no-explicit-any
     const pplBy = await msPeopleOf((out.milestones || []).map((m: any) => m.id).filter((x: string) => mById[x]));
     // deno-lint-ignore no-explicit-any
-    out.milestones = (out.milestones || []).map((m: any) => { const r0 = mById[m.id] || m, ln = msLine(r0); return { ...m, line: ln, row: rowOf(ln), until: r0.until ? String(r0.until).slice(0, 10) : null, ongoing: !!r0.ongoing, people: (pplBy[m.id] || []).map((x) => x.name), colour: r0.colour || null, colour_name: colourName(r0.colour || null) }; });
+    out.milestones = (out.milestones || []).map((m: any) => { const r0 = mById[m.id] || m, ln = msLine(r0); return { ...m, line: ln, row: rowOf(ln), until: r0.until ? String(r0.until).slice(0, 10) : null, ongoing: !!r0.ongoing, ...(r0.direction && (r0.until || r0.ongoing) ? shapeOut(r0) : {}), people: (pplBy[m.id] || []).map((x) => x.name), colour: r0.colour || null, colour_name: colourName(r0.colour || null) }; });
     // V2.9.2: year-only dates sit mid-year; a milestone that marks a chapter change sits on that border (drawn_at)
     // deno-lint-ignore no-explicit-any
     T.snapMilestones(out.milestones, out.chapters.map((c: any) => ({ start: T.anchor(c.start, c.start_precision), end: c.end ? T.anchor(c.end, c.end_precision) : null, line: c.line })));
@@ -7087,7 +7199,7 @@ tool("get_timeline", {
   },
 });
 tool("chapter", {
-  description: "Build the life timeline: add, edit, archive or confirm a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. kind spirit with direction (high or low) and strength (1–3) draws a period on the Spirit lane above or below its baseline; kind money goes on the Money lane. V2.9.2: colour (a name like \"light orange\" or a hex) colours the chapter on the Life timeline and is echoed back; subtype (school, university, course) for education chapters; a group edit (chapters: [titles], match_subtype, match_kind or match_title) sets colour, subtype, importance or line on many at once (\"make all schools light orange\" → match_subtype school, colour light orange). confirm marks a proposed chapter as confirmed (all: true confirms every proposed chapter). The page updates by itself. Only store what the owner said.",
+  description: "Build the life timeline: add, edit, archive or confirm a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. kind spirit with direction (high or low) and strength (1–3) draws a period on the Spirit lane above or below its baseline; " + SHAPE_DESC + " kind money goes on the Money lane. V2.9.2: colour (a name like \"light orange\" or a hex) colours the chapter on the Life timeline and is echoed back; subtype (school, university, course) for education chapters; a group edit (chapters: [titles], match_subtype, match_kind or match_title) sets colour, subtype, importance or line on many at once (\"make all schools light orange\" → match_subtype school, colour light orange). confirm marks a proposed chapter as confirmed (all: true confirms every proposed chapter). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed chapter"), chapter: z.string().max(160).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(120).optional(), kind: z.enum(CH_KINDS).optional(), place: z.string().max(120).optional(),
@@ -7099,6 +7211,7 @@ tool("chapter", {
     match_kind: z.enum(CH_KINDS).optional().describe("V2.9.2, edit a group: every chapter of this kind"),
     match_title: z.string().min(2).max(80).optional().describe("V2.9.2, edit a group: every chapter whose title contains these words"),
     direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional().describe("small, medium or big: the size of its end stations and how strongly its name shows (\"make that city big\")"),
+    shape: SHAPE.nullable().optional(), peak: WHEN.nullable().optional().describe("V2.9.3: a Spirit period's deepest (or highest) day, between start and end; null clears it"),
     line: LINE_IN.optional().describe(LINE_DESC),
     link: z.object({ kind: z.enum(["note", "doc"]), id: z.string().uuid() }).optional().describe("attach a note (journal id) or a Knowledge document (item id)"),
     unlink: z.string().uuid().optional().describe("id of a linked note or document to detach"),
@@ -7112,6 +7225,7 @@ tool("chapter", {
     for (const k of ["title", "kind", "place", "summary", "direction", "strength", "importance", "line"]) if (a[k] !== undefined) p[k] = a[k];
     if (a.line !== undefined) { const lk = PPTime.lineKey(a.line); if (!lk) return fail("unknown line \"" + a.line + "\""); p.line = lk; }
     { const cv = colourIn(a.colour); if (cv && typeof cv === "object") return fail(cv.error); if (cv !== undefined) p.colour = cv; }
+    { const se = shapeIn(a, p); if (se) return fail(se); }
     if (a.subtype !== undefined) p.subtype = a.subtype === null ? null : PPColour.subtype(a.subtype);
     if (a.action === "add" && !p.line && p.kind) p.line = chLine({ kind: p.kind });
     // V2.9.2: a group edit ("make all schools light orange"): colour, subtype, importance or line on many chapters at once
@@ -7151,6 +7265,7 @@ tool("chapter", {
     if (a.action === "add") {
       if (!a.title || !st) return fail("a new chapter needs a title and a start");
       if (p.end_date && p.end_date < p.start_date) return fail("the end is before the start");
+      { const pe = peakErr(p.peak, p.start_date, p.end_date || null, p.peak_precision); if (pe) return fail(pe); }
       const dup = (await owned("life_chapters").is("archived_at", null).eq("title", a.title).eq("start_date", st.date)).data || [];
       if (dup.length) return ok({ ok: true, result: "already there", chapter: chapterOut(dup[0]) });
       if (a.link) p.links = [a.link];
@@ -7173,6 +7288,7 @@ tool("chapter", {
     if (!Object.keys(p).length) return fail("nothing to change");
     const start = p.start_date || String(f.row.start_date).slice(0, 10), end = p.end_date === undefined ? f.row.end_date : p.end_date;
     if (end && String(end).slice(0, 10) < start) return fail("the end is before the start");
+    { const pk = p.peak !== undefined ? p.peak : f.row.peak ? String(f.row.peak).slice(0, 10) : null, pe = peakErr(pk, start, end ? String(end).slice(0, 10) : null, p.peak !== undefined ? p.peak_precision : f.row.peak_precision); if (pe) return fail(pe + (p.peak === undefined ? ": change the peak too (peak, or peak: null)" : "")); }
     if (p.subtype && (p.kind || f.row.kind) !== "education") return fail("a sub-type (school, university, course) is for education chapters; \"" + f.row.title + "\" is " + f.row.kind);
     const up = await db.from("life_chapters").update({ ...p, source: f.row.source === "proposed" ? whoAmI() : f.row.source, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER).select().single();
     if (up.error) return fail(up.error.message + (/colour|subtype/.test(up.error.message) ? COLOUR_HINT : ""));
@@ -7193,6 +7309,7 @@ tool("milestone", {
     match_line: LINE_IN.optional().describe("V2.9.2, edit a group: every milestone on this line"),
     until: WHEN.nullable().optional().describe("V2.7: the last day of a stretch (YYYY, YYYY-MM or YYYY-MM-DD); null turns it back into a point"),
     ongoing: z.boolean().optional().describe("V2.7: true = still going (runs to today, clears until); false = not ongoing"),
+    shape: SHAPE.nullable().optional(), peak: WHEN.nullable().optional().describe("V2.9.3: the stretch's deepest (or highest) day, between start and end; null clears it"),
     people: z.array(z.string().max(120)).max(20).optional().describe("V2.7: exactly these people are on it (names or ids); [] takes everyone off"),
     add_person: z.array(z.string().max(120)).max(20).optional().describe("V2.7: add these people to it"),
     remove_person: z.array(z.string().max(120)).max(20).optional().describe("V2.7: take these people off it (the link is archived)"),
@@ -7208,7 +7325,7 @@ tool("milestone", {
     { const cv = colourIn(a.colour); if (cv && typeof cv === "object") return fail(cv.error); if (cv !== undefined) p.colour = cv; }
     // V2.9.2: a group edit: colour, importance or line on many milestones at once
     if (a.action === "edit" && (a.milestones || a.match_title || a.match_kind || a.match_line)) {
-      const other = Object.keys(p).filter((k) => !["colour", "importance", "line"].includes(k)); if (other.length || a.date || a.until !== undefined || a.ongoing !== undefined) return fail("a group edit changes only colour, importance or line");
+      const other = Object.keys(p).filter((k) => !["colour", "importance", "line"].includes(k)); if (other.length || a.date || a.until !== undefined || a.ongoing !== undefined || a.shape !== undefined || a.peak !== undefined) return fail("a group edit changes only colour, importance or line");
       if (!Object.keys(p).length) return fail("say what to change on the group: colour, importance or line");
       // deno-lint-ignore no-explicit-any
       let rows: any[] = (await owned("milestones").is("archived_at", null)).data || [];
@@ -7226,7 +7343,7 @@ tool("milestone", {
       }
       return ok({ ok: true, result: "changed", count: done.length, milestones: done, colour: p.colour !== undefined ? p.colour : undefined, colour_name: p.colour ? colourName(p.colour) : undefined });
     }
-    const spanErr = msSpan(a, p); if (spanErr) return fail(spanErr);
+    const spanErr = msSpan(a, p) || shapeIn(a, p); if (spanErr) return fail(spanErr);
     if (p.direction && !p.kind && a.action === "add") p.kind = "spirit";
     // V2.7: a new kind without a line moves the milestone to that kind's row (personal → people.main)
     if (a.action === "edit" && p.kind && a.line === undefined) p.line = msLine({ kind: p.kind });
@@ -7242,6 +7359,7 @@ tool("milestone", {
     if (a.action === "add") {
       if (!a.title || !w) return fail("a new milestone needs a title and a date (a year is enough)");
       if (p.until && p.until < w.date) return fail("the end (until) is before the start");
+      { const pe = peakErr(p.peak, w.date, p.until || null, p.peak_precision); if (pe) return fail(pe); }
       // deno-lint-ignore no-explicit-any
       const same = ((await owned("milestones").is("archived_at", null).eq("title", a.title)).data || []).filter((m: any) => PPTime.milestoneDate(m) === w.date);
       if (same.length) return ok({ ok: true, result: "already there", milestone: milestoneOut(same[0]) });
@@ -7264,10 +7382,12 @@ tool("milestone", {
     {
       const start = w ? w.date : PPTime.milestoneDate(f.row), end = p.until !== undefined ? p.until : f.row.until ? String(f.row.until).slice(0, 10) : null;
       if (end && start && end < start) return fail("the end (until) is before the start (" + start + ")");
+      const pk = p.peak !== undefined ? p.peak : f.row.peak ? String(f.row.peak).slice(0, 10) : null, pe = peakErr(pk, start, end, p.peak !== undefined ? p.peak_precision : f.row.peak_precision);
+      if (pe) return fail(pe + (p.peak === undefined ? ": change the peak too (peak, or peak: null)" : ""));
     }
     const up = await db.from("milestones").update({ ...p, source: f.row.source === "proposed" ? whoAmI() : f.row.source, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER).select().single();
     if (up.error) return fail(up.error.message + (/colour/.test(up.error.message) ? COLOUR_HINT : ""));
-    return ok({ ok: true, result: "changed", milestone: { ...milestoneOut(up.data), people: (await msPeopleOf([up.data.id]))[up.data.id] || [] }, people_added: pplRes ? pplRes.added : undefined, people_removed: pplRes ? pplRes.removed : undefined, was: { until: f.row.until ? String(f.row.until).slice(0, 10) : null, ongoing: !!f.row.ongoing, line: msLine(f.row) } });
+    return ok({ ok: true, result: "changed", milestone: { ...milestoneOut(up.data), people: (await msPeopleOf([up.data.id]))[up.data.id] || [] }, people_added: pplRes ? pplRes.added : undefined, people_removed: pplRes ? pplRes.removed : undefined, was: { until: f.row.until ? String(f.row.until).slice(0, 10) : null, ongoing: !!f.row.ongoing, line: msLine(f.row), ...(a.shape !== undefined || a.peak !== undefined ? shapeOut(f.row) : {}) } });
   },
 });
 tool("habit", {
@@ -7358,7 +7478,7 @@ async function workRaw(withHours = true): Promise<any> {
   const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
   const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
   const [projects, goals, actions, events, stats, links, milestones, invoices, accounts] = await Promise.all([
-    rows(own("projects", "*").is("archived_at", null)), rows(own("goals", "id,title,category,pillar,side,archived_at,colour,map_icon,map_pos,created_at")),
+    rows(own("projects", "*").is("archived_at", null)), rows(own("goals", "id,title,category,pillar,second_pillars,side,archived_at,colour,map_icon,map_pos,created_at")),
     rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority").is("archived_at", null)),
     rows(own("events", "id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
     rows(own("project_stats", "*")), rows(own("links", "id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
@@ -7466,6 +7586,7 @@ tool("project", {
       return ok({ ok: true, result: "archived", project: f.row.title });
     }
     if (a.colour !== undefined) a._colour = await colourFor("project", f.row.id, a.colour);
+    a._curWidth = f.row.card_width ?? null;   // V2.9.3: wider / narrower from its width now
     const { p, notes } = projectPatch(a, workSide(f.row, goals));
     if (a.title !== undefined) p.title = a.title; if (a.due !== undefined) p.due = a.due; if (goal) p.goal_id = goal.id;
     if (pillar !== undefined) p.pillar = pillar; if (seconds !== undefined) p.second_pillars = seconds.filter((x: string) => x !== (pillar || f.row.pillar));
@@ -7476,7 +7597,7 @@ tool("project", {
     if (end && start && String(end) < String(start)) return fail("the end is before the start");
     const up = await db.from("projects").update(p).eq("id", f.row.id).eq("user_id", OWNER).select().single();
     if (up.error) return fail(up.error.message + WORK_HINT);
-    return ok({ ok: true, result: "changed", id: up.data.id, title: up.data.title, side: up.data.side, status: up.data.status, changed: Object.keys(p), colour: up.data.colour ?? null, colour_said: a._colour && !a._colour.error ? a._colour.said : undefined, pillar: up.data.pillar, second_pillars: up.data.second_pillars, notes: notes.length ? notes : undefined });
+    return ok({ ok: true, result: "changed", id: up.data.id, title: up.data.title, side: up.data.side, status: up.data.status, changed: Object.keys(p), colour: up.data.colour ?? null, colour_said: a._colour && !a._colour.error ? a._colour.said : undefined, width: p.card_width !== undefined ? up.data.card_width ?? null : undefined, pillar: up.data.pillar, second_pillars: up.data.second_pillars, notes: notes.length ? notes : undefined });
   },
 });
 tool("link_to_project", {
@@ -7570,7 +7691,7 @@ async function peopleStatNow() {
 tool("get_people_stat", {
   description: "The People stat in short: how the close circle (people in the inner and close bands) feels, positive, neutral or strained, with a trend against 30 days ago and the counts. 'say' is one or two sentences for 'how's my circle doing?': no names, no notes.",
   inputSchema: z.object({}),
-  handler: async () => { const s = await peopleStatNow(); return ok({ ...s.stat, say: s.say }); },
+  handler: async () => { const s = await peopleStatNow(); return ok({ ...s.stat, say: s.say, ...(await scoreBits("people")) }); },
 });
 const PHOTO_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 tool("person_photo", {
@@ -7626,8 +7747,8 @@ async function spiritRaw(fromDays = 400) {
     rows(db.from("spirit_settings").select("*").eq("user_id", OWNER).limit(1)),
     rows(db.from("health_daily").select("date,sleep_score,stress_avg,archived_at").eq("user_id", OWNER).is("archived_at", null).gte("date", from)),
     // V2.7: the Spirit curve (PPSpirit.curve) also reads the Spirit highs and lows, with their stretches
-    rows(db.from("milestones").select("id,title,date,year,month,until,ongoing,direction,strength,archived_at").eq("user_id", OWNER).is("archived_at", null).not("direction", "is", null)),
-    rows(db.from("life_chapters").select("id,title,start_date,end_date,direction,strength,archived_at").eq("user_id", OWNER).is("archived_at", null).not("direction", "is", null)),
+    rows(db.from("milestones").select("id,title,date,year,month,until,ongoing,direction,strength,shape,peak,peak_precision,archived_at").eq("user_id", OWNER).is("archived_at", null).not("direction", "is", null)),
+    rows(db.from("life_chapters").select("id,title,start_date,end_date,direction,strength,shape,peak,peak_precision,archived_at").eq("user_id", OWNER).is("archived_at", null).not("direction", "is", null)),
   ]);
   return { today, moods, checkins, summaries, journal, experiences, settings: settings[0] || null, health, milestones, chapters };
 }
@@ -7721,11 +7842,21 @@ tool("experience", {
     return r.error ? fail(r.error.message) : ok({ ok: true, changed: Object.keys(f).filter((k) => k !== "updated_at") });
   },
 });
-async function spiritStatNow() { const raw = await spiritRaw(); const st = PPSpirit.stat(raw, raw.today); return { stat: PPPillars.spiritStat(st), say: PPSpirit.say(st), st }; }
+async function spiritStatNow() { const raw = await spiritRaw(); const st = PPSpirit.stat(raw, raw.today); return { stat: PPPillars.spiritStat(st), say: PPSpirit.say(st), st, stretches: spiritStretches(raw) }; }
+/* V2.9.3: the Spirit highs and lows that last (milestones with until or ongoing, Spirit chapters), with their shape: what
+   shapes the curve where no daily mood is logged. Titles and dates only, no values. */
+// deno-lint-ignore no-explicit-any
+function spiritStretches(raw: any) {
+  // deno-lint-ignore no-explicit-any
+  const pk: Record<string, any> = {}; (raw.milestones || []).concat(raw.chapters || []).forEach((r: any) => { pk[r.id] = r; });
+  // deno-lint-ignore no-explicit-any
+  return PPSpirit.moments(raw.milestones, raw.chapters).filter((m: any) => m.stretch).map((m: any) => ({ id: m.id, title: m.title, from: (raw.chapters || []).some((c: any) => c.id === m.id) ? "chapter" : "milestone", direction: m.dir > 0 ? "high" : "low", strength: m.amp, start: m.start, end: m.end, ongoing: m.ongoing, ...shapeOut(pk[m.id] || {}) }))
+    .sort((a: { start: string }, b: { start: string }) => a.start < b.start ? -1 : 1);
+}
 tool("get_spirit_stat", {
-  description: "The Spirit stat: mood over the past week (average amplitude as low, neutral or good, the main emotion, a short summary in words, trend), life force today (0-100, trend, days since the last experience) and V2.7 curve: the Spirit curve the Life timeline and the Spirit page draw (today and the 7-day average from -1 to +1, 0 = baseline, with a word; from_mood is how much of it the daily mood sets, the rest is the high and low moments; V2.9.1: where mood is logged it leads and a low or high stretch only pulls gently, and the word never contradicts the recent logged days). 'say' is one or two gentle sentences for 'how am I doing?'. No journal text.",
+  description: "The Spirit stat (V2.9.3: stretches lists the Spirit highs and lows that last, with shape flat|fading|building and peak): mood over the past week (average amplitude as low, neutral or good, the main emotion, a short summary in words, trend), life force today (0-100, trend, days since the last experience) and V2.7 curve: the Spirit curve the Life timeline and the Spirit page draw (today and the 7-day average from -1 to +1, 0 = baseline, with a word; from_mood is how much of it the daily mood sets, the rest is the high and low moments; V2.9.1: where mood is logged it leads and a low or high stretch only pulls gently, and the word never contradicts the recent logged days). 'say' is one or two gentle sentences for 'how am I doing?'. No journal text.",
   inputSchema: z.object({}),
-  handler: async () => { const s = await spiritStatNow(); return ok({ ...s.stat, say: s.say }); },
+  handler: async () => { const s = await spiritStatNow(); return ok({ ...s.stat, say: s.say, stretches: s.stretches, ...(await scoreBits("spirit")) }); },
 });
 tool("explain_life_force", {
   description: "Why life force is where it is today, in one sentence ('Life force 62: the concert and the talk are fading; nothing new for 18 days'), plus the experiences that still count, with what each adds now, and the settings (half-life, boosts).",
@@ -7898,9 +8029,33 @@ const PILLAR_STATS: Record<string, () => Promise<any>> = {
 async function pillarStatsNow(): Promise<Record<string, any>> {
   // deno-lint-ignore no-explicit-any
   const list = await pillarRows(), out: Record<string, any> = {};
+  // V2.9.3: the score is each row's main number (PPScores.asStat keeps the old stat's extras, such as Admin's overdue)
   // deno-lint-ignore no-explicit-any
-  await Promise.all(list.map(async (p: any) => { const fn = PILLAR_STATS[p.stat_function]; if (!fn) return; try { out[p.key] = await fn(); } catch { /* left out: the row shows its week line */ } }));
+  const sc: Record<string, any> = await scoresNow().catch(() => ({}));
+  // deno-lint-ignore no-explicit-any
+  await Promise.all(list.map(async (p: any) => { const fn = PILLAR_STATS[p.stat_function]; let old: any = null; try { old = fn ? await fn() : null; } catch { old = null; } const s = sc[PPPillars.alias(p.key)]; if (s) out[p.key] = PPScores.asStat(s, old || {}); else if (old) out[p.key] = old; }));
   return out;
+}
+// ---- V2.9.3: the seven pillar scores (PPScores, _shared/scores.js): one score 0–100 per pillar from named, weighted parts ----
+// deno-lint-ignore no-explicit-any
+const PPScores: any = (globalThis as any).PPScores;
+// deno-lint-ignore no-explicit-any
+// a short cache (20 s): get_today_overview and get_character in one turn read once; any score change clears it
+// deno-lint-ignore no-explicit-any
+async function scoresNow(fresh = false): Promise<Record<string, any>> { return await PPScores.load(db, berlinToday(), { userId: OWNER, fresh, maxAge: 20000 }); }
+// a Score for Claude: the number only when grief is off; parts in order with weights; the plain-word lines
+// deno-lint-ignore no-explicit-any
+function pillarScoreOut(s: any) {
+  if (!s) return null;
+  // deno-lint-ignore no-explicit-any
+  const parts = s.parts.map((p: any) => ({ key: p.key, label: p.label, weight: p.weight, weight_set_by_you: p.weight_set_by_you, value: s.grief ? undefined : p.value, detail: p.detail }));
+  return { pillar: s.pillar, name: s.name, score: s.grief ? null : s.score, calculated: s.grief ? null : s.calculated, word: s.grief ? null : s.word, set_by_you: s.set_by_you, manual: s.manual, parts, explain: s.explain, as_of: s.as_of, grief: s.grief,
+    ...(s.grief ? { grief_note: "A hard time is current: do not speak this score, any part's number, recovery or improving. Talk about what happened, not about numbers." } : {}), ...(s.extra ? { extra: s.extra } : {}), ...(s.error ? { error: s.error } : {}) };
+}
+// the score fields the get_<pillar>_stat tools add, so their parts match PPScores; {} when the scores cannot be read
+// deno-lint-ignore no-explicit-any
+async function scoreBits(k: string): Promise<Record<string, any>> {
+  try { const h = pillarScoreOut((await scoresNow())[k]); return h ? { score: h.score, score_word: h.word, set_by_you: h.set_by_you, manual: h.manual, score_parts: h.parts, explain: h.explain, grief: h.grief, ...(h.grief_note ? { grief_note: h.grief_note } : {}) } : {}; } catch { return {}; }
 }
 // deno-lint-ignore no-explicit-any
 async function characterNow(): Promise<any[]> {
@@ -7910,17 +8065,66 @@ async function characterNow(): Promise<any[]> {
     const fn = PILLAR_STATS[p.stat_function]; if (!fn) return;
     try { stats[p.key] = await fn(); } catch (e) { stats[p.key] = PPPillars.stat(p.key, { value: null, label: "could not be read", status: "no_data", note: String((e as Error).message || e).slice(0, 120) }); }
   }));
-  return PPPillars.character(stats, list);
+  // V2.9.3: each pillar carries its Score alongside the older stat fields (kept, so older callers still work)
+  // deno-lint-ignore no-explicit-any
+  const sc: Record<string, any> = await scoresNow().catch(() => ({}));
+  // deno-lint-ignore no-explicit-any
+  return PPPillars.character(stats, list).map((c: any) => { const s = pillarScoreOut(sc[PPPillars.alias(c.pillar)]); return s ? { ...c, score: s.score, score_word: s.word, calculated: s.calculated, set_by_you: s.set_by_you, manual: s.manual, parts: c.pillar === "health" && c.parts && !Array.isArray(c.parts) ? c.parts : s.parts, score_parts: s.parts, explain: s.explain, grief: s.grief, ...(s.grief_note ? { grief_note: s.grief_note } : {}) } : c; });
 }
 tool("get_character", {
-  description: "The character in one call: the pillars (Health, Money, Time and Place, Work, People, Spirit, Admin), each with its stat: value, label, trend, the date the data is from, and status (ok, no_data, or coming for a pillar not built yet).",
+  description: "The character in one call: the seven pillars (Health, Money, Time and Place, Work, People, Spirit, Admin). V2.9.3: each has ONE score 0–100 (score, score_word, calculated, set_by_you and manual when the owner set it by hand, score_parts: the named parts in order with weight, weight_set_by_you, value and a plain detail, explain.lines and explain.moved: what moved it this week), the same number as Home and the pillar pages; plus the older stat fields (value, label, trend, as_of, status). grief true: a hard time is current, so never speak a score or a part's number. scores lists the seven Scores in full.",
   inputSchema: z.object({}),
-  handler: async () => ok({ pillars: await characterNow(), data_parts: PPPillars.DATA.map((d: { name: string; holds: string }) => ({ name: d.name, holds: d.holds })) }),
+  handler: async () => {
+    const pillars = await characterNow();
+    // deno-lint-ignore no-explicit-any
+    const sc: Record<string, any> = await scoresNow().catch(() => ({}));
+    return ok({ pillars, scores: PPScores.ORDER.map((k: string) => pillarScoreOut(sc[k])).filter(Boolean), data_parts: PPPillars.DATA.map((d: { name: string; holds: string }) => ({ name: d.name, holds: d.holds })) });
+  },
+});
+tool("score", {
+  description: "A pillar's score (V2.9.3): one number 0–100 per pillar built from named parts with weights that add up to 100. action get (default): one pillar's Score (score, calculated, set_by_you, the parts in order with weight, value and a plain detail, explain lines, what moved it this week), or all seven without pillar. set: the owner sets the score by hand (value 0–100, optional until: YYYY-MM-DD or words like 'this week' = the coming Sunday, 'next week', 'this month', 'for 3 days'); the calculated score stays alongside. clear: use the calculated score again. weight: make a part count weight % (part by key or name, e.g. Training, Free time); the other parts are scaled so the total stays 100, and parts the owner set by hand keep their weight when possible. reset_weights: back to the usual weights. Pillars: health, money, time (Time and Place), work, people, spirit, admin. Health parts are Rest, Training, Food, Medical. Never say a money amount. When grief is true, never say a number.",
+  inputSchema: z.object({
+    pillar: z.string().max(40).optional().describe("health, money, time, work, people, spirit or admin (planner and place work too); required for everything but get"),
+    action: z.enum(["get", "set", "clear", "weight", "reset_weights"]).optional(),
+    value: z.number().min(0).max(100).optional().describe("set: the score 0–100"),
+    until: z.string().max(40).optional().describe("set: last day it holds, YYYY-MM-DD or words ('this week' = the coming Sunday, Berlin)"),
+    part: z.string().max(40).optional().describe("weight: the part, by key or name"),
+    weight: z.number().min(0).max(100).optional().describe("weight: the part's new weight in %"),
+  }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const act = a.action || "get", k = a.pillar ? PPScores.key(a.pillar) : null, today = berlinToday();
+    if (a.pillar && !k) return fail("unknown pillar \"" + a.pillar + "\"; use health, money, time, work, people, spirit or admin");
+    try {
+      if (act === "get") { const sc = await scoresNow(); return ok(k ? pillarScoreOut(sc[k]) : { scores: PPScores.ORDER.map((x: string) => pillarScoreOut(sc[x])) }); }
+      if (!k) return fail("say which pillar");
+      if (act === "set") {
+        if (a.value == null) return fail("pass value, 0 to 100 (or action clear to use the calculated score again)");
+        if (a.until && !PPScores.untilFrom(a.until, today)) return fail("until must be a date (YYYY-MM-DD) or words like 'this week', 'next week', 'this month', 'for 3 days'");
+        const r = await PPScores.setManual(db, k, a.value, a.until || null, { userId: OWNER, today });
+        return ok({ ok: true, changed: r.sentence, manual: r.manual, score: pillarScoreOut((await scoresNow(true))[k]) });
+      }
+      if (act === "clear") { const r = await PPScores.setManual(db, k, null, null, { userId: OWNER, today }); return ok({ ok: true, changed: r.sentence, score: pillarScoreOut((await scoresNow(true))[k]) }); }
+      if (act === "weight") {
+        if (!a.part || a.weight == null) return fail("pass part and weight (0–100 %)");
+        const r = await PPScores.setWeight(db, k, a.part, a.weight, { userId: OWNER, today });
+        return ok({ ok: true, changed: r.sentence, weights: r.weights, set_by_you: r.set_by_you, score: pillarScoreOut((await scoresNow(true))[k]) });
+      }
+      const r = await PPScores.resetWeights(db, k, { userId: OWNER, today });
+      return ok({ ok: true, changed: r.sentence, score: pillarScoreOut((await scoresNow(true))[k]) });
+    } catch (e) { return fail(String((e as Error).message || e)); }
+  },
 });
 tool("get_health_stat", {
-  description: "The Health stat in short: the Health score (0–100; Rest 35 %, Training 35 %, Medical 30 %, Food 15 % once active, re-weighted over the parts with data), its word and 7-day trend, the four sub-pillar scores (rest, training, medical, food) each with its word, one plain sentence and its weight, the parts left out (\"Training: no data\"), the status word (healthy, pain or sick) and readiness. For the stat cards and the body use get_body.",
+  description: "The Health stat in short: the Health score (0–100; Rest 35 %, Training 35 %, Medical 30 %, Food 15 % once active, re-weighted over the parts with data), its word and 7-day trend, the four sub-pillar scores (rest, training, food, medical: always in this order) each with its word, one plain sentence and its weight, the parts left out (\"Training: no data\"), the status word (healthy, pain or sick) and readiness. V2.9.3: score_parts and shown_score come from the shared score engine (the same as get_character, Home and the score tool): shown_score is the owner's own number when set_by_you. For the stat cards and the body use get_body.",
   inputSchema: z.object({}),
-  handler: async () => { try { return ok(await PILLAR_STATS.get_health_stat()); } catch (e) { return fail(String((e as Error).message || e)); } },
+  handler: async () => {
+    try {
+      // deno-lint-ignore no-explicit-any
+      const [st, sc] = await Promise.all([PILLAR_STATS.get_health_stat(), scoresNow().catch(() => ({}))]), h: any = pillarScoreOut((sc as any).health);
+      return ok(h ? { ...st, shown_score: h.score, set_by_you: h.set_by_you, manual: h.manual, score_parts: h.parts, explain: h.explain, grief: h.grief, ...(h.grief_note ? { grief_note: h.grief_note } : {}) } : st);
+    } catch (e) { return fail(String((e as Error).message || e)); }
+  },
 });
 
 // ============================ MERGED TOOLS (owner endpoint) ============================
@@ -7928,7 +8132,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.15.0";
+const CONNECTOR_VERSION = "2.16.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -8052,8 +8256,8 @@ merged("memory_read", "Read Claude's memory. actions: get (one entry by key or i
   { when: { action: "get" }, tool: "memory_get" }, { when: { action: "search" }, tool: "memory_search" },
   { when: { action: "overview" }, tool: "memory_overview" }, { when: { action: "topics" }, tool: "memory_topics" },
 ]);
-merged("place", "Places on the Location page, and places the owner likes or wants to try. actions: create (name with address, a place's name (Berlin first), or here: true for where the owner is now; liked, status liked|want_to_go, category, note, rating), edit (by id, by name with place, or here: true for the saved place where the owner is now; also rename a place the owner has been: 'call this place X'; category decides how stays there are labelled: 'this place is my gym' = edit here: true category sport, 'Holmes Place is sport' = edit place 'Holmes Place' category sport).", ["action"], [
-  { when: { action: "create" }, tool: "create_place" }, { when: { action: "edit" }, tool: "edit_place" },
+merged("place", "Places on the Location page, and places the owner likes or wants to try. actions: create (name with address, a place's name (Berlin first), or here: true for where the owner is now; liked, status liked|want_to_go, category, note, rating), edit (by id, by name with place, or here: true for the saved place where the owner is now; also rename a place the owner has been: 'call this place X'; category decides how stays there are labelled: 'this place is my gym' = edit here: true category sport, 'Holmes Place is sport' = edit place 'Holmes Place' category sport); V2.9.3 merge (from, into): fold an auto place from the Places list (by its name as shown, e.g. 'Main Street (west)') or another saved place into a saved place, for good ('that street is my old flat' = merge from 'Main Street (west)' into 'Old flat'): all its visits and hours move, also future stays there, the source is archived, the reply says how many moved.", ["action"], [
+  { when: { action: "create" }, tool: "create_place" }, { when: { action: "edit" }, tool: "edit_place" }, { when: { action: "merge" }, tool: "merge_place" },
 ]);
 merged("scenario", "Scenarios for a decision. actions: create (under an action, optionally under another scenario), edit.", ["action"], [
   { when: { action: "create" }, tool: "create_scenario" }, { when: { action: "edit" }, tool: "edit_scenario" },
@@ -8260,8 +8464,40 @@ vtool("health", "One line on health: the Health score, my status (healthy, pain 
 vtool("day", "How one day went, in a sentence: sleep score, mood, stress, workout, tasks done, spending and the first note. Give a date as YYYY-MM-DD, or leave it out for today.", z.object({ date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional() }), async (a) => {
   const d = a.date || berlinToday(); return PPDay.say(PPDay.build(d, await dayRaw(d, d)));
 });
-vtool("save_summary", "Save a short summary of this voice conversation to today's Day page: 3 to 8 short points, and a few topics. Call it yourself near the end of any conversation where something happened, and right away when the owner says \"save my day\" or asks to remember what was discussed. Points already on the day are skipped, so saving twice is safe.", z.object({ summary: z.array(z.string().min(3).max(300)).min(3).max(8), topics: z.array(z.string().max(40)).max(8).optional(), date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional() }), async (a) => {
-  const r = await saveDaySummary(a, "voice"); return r.error ? "I couldn't save the summary: " + r.error : "Saved a summary with " + r.bullets + " points to your day page.";
+/* V2.9.3: voice save_summary also takes cards (with pillar and time) and can re-file one card ("put the dentist card under
+   Health", "the call was at half past six"): refile finds the day's card whose title is closest to the words said. */
+const V_PILLAR = z.enum(["health", "money", "work", "people", "spirit", "admin", "time"]);
+// deno-lint-ignore no-explicit-any
+async function vRefileCard(date: string, r: any): Promise<string> {
+  const cur = await owned("day_summaries").eq("date", date).is("archived_at", null).maybeSingle();
+  // deno-lint-ignore no-explicit-any
+  const row: any = cur.data; if (!row || !(row.cards || []).length) return "There are no summary cards on that day yet.";
+  // deno-lint-ignore no-explicit-any
+  const scored = (row.cards as any[]).map((c, i) => ({ i, s: vScore(r.card, c.title || "") })).sort((a, b) => b.s - a.s);
+  if (!scored.length || scored[0].s < 0.45) return "I couldn't find a card called \"" + r.card + "\" on that day.";
+  if (scored[1] && scored[1].s >= 0.45 && scored[0].s - scored[1].s < 0.08) return "Two cards fit: \"" + row.cards[scored[0].i].title + "\" and \"" + row.cards[scored[1].i].title + "\". Which one?";
+  if (!r.pillar && !r.time && !r.time_end) return "Tell me the pillar or the time for that card.";
+  const at = new Date().toISOString(), cards = row.cards.slice(), old = { ...cards[scored[0].i], id: PPDay.cardId(cards[scored[0].i]) }, nc = { ...old };
+  if (r.pillar) { nc.pillar = r.pillar; delete nc.pillar_guessed; }
+  if (r.time === "none") { nc.time = null; nc.time_end = null; } else if (r.time || r.time_end) { const tt = PPDay.cardTimes(r.time || nc.time, r.time_end || (r.time ? null : nc.time_end)); nc.time = tt.time; nc.time_end = tt.time_end; }
+  cards[scored[0].i] = nc;
+  const archC = (row.archived_cards || []).concat([{ ...old, archived_at: at, reason: "edited" }]);
+  const u = await db.from("day_summaries").update({ cards, archived_cards: archC, ...summaryPillars(cards), updated_at: at }).eq("id", row.id).eq("user_id", OWNER);
+  if (u.error) return "I couldn't change that card: " + u.error.message;
+  return "\"" + nc.title + "\" is now " + [r.pillar ? "under " + (nc.pillar === "time" ? "Time and Place" : PPDay.pillarName(nc.pillar)) : null, r.time === "none" ? "without a time" : nc.time ? "at " + nc.time + (nc.time_end ? " to " + nc.time_end : "") : null].filter(Boolean).join(", ") + ".";
+}
+vtool("save_summary", "Save a short summary of this voice conversation to today's Day page: 3 to 8 short points and a few topics, and/or small cards. Give every card a pillar (health, money, work, people, spirit, admin, or time for Time and Place) and the time it happened when you know it ('14:30', or '18:45-19:20'); never make up a time. Call it yourself near the end of any conversation where something happened, and right away when the owner says \"save my day\" or asks to remember what was discussed. Points already on the day are skipped, so saving twice is safe. To move one saved card to another pillar or give it a time (\"put the dentist card under Health\"), send refile with the card's title words and the new pillar or time.", z.object({
+  summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional(), topics: z.array(z.string().max(40)).max(8).optional(), date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional(),
+  cards: z.array(z.object({ title: z.string().min(1).max(120), summary: z.string().min(3).max(900), kind: z.enum(["practical", "personal"]), pillar: V_PILLAR.optional(),
+    time: z.string().regex(CARD_TIME, "use HH:MM or HH:MM-HH:MM").optional(), time_end: z.string().regex(CARD_CLOCK, "use HH:MM").optional() })).max(8).optional(),
+  refile: z.object({ card: z.string().min(2).max(120).describe("the card's title, or words from it"), pillar: V_PILLAR.optional(), time: z.union([z.string().regex(CARD_TIME, "use HH:MM or HH:MM-HH:MM"), z.literal("none")]).optional(), time_end: z.string().regex(CARD_CLOCK, "use HH:MM").optional() }).optional(),
+}), async (a) => {
+  const d = a.date || berlinToday();
+  if (a.refile) return vRefileCard(d, a.refile);
+  if (!(a.summary || []).length && !(a.cards || []).length) return "Tell me what to save: a few points or cards.";
+  const r = await saveDaySummary(a, "voice"); if (r.error) return "I couldn't save the summary: " + r.error;
+  const said = [r.bullets ? r.bullets + (r.bullets === 1 ? " point" : " points") : null, r.cards ? r.cards + (r.cards === 1 ? " card" : " cards") : null].filter(Boolean);
+  return said.length ? "Saved " + said.join(" and ") + " to your day page." : "Those points were already on your day page.";
 });
 vtool("money", "Money in a sentence or two: net worth, cash against the floor and debt.", z.object({}), async () => {
   const raw = await finRaw(1); if (!raw.accounts.length) return "There are no bank accounts in the planner yet.";
@@ -8622,11 +8858,12 @@ vtool("week", "How the week looks, in two short sentences: the busy days, open a
   const free = PPTime.sayWeek(await timeRaw()).split(/(?<=\.)\s/)[0];
   return PPPlan.say(w) + (free ? " " + free : "");
 });
-vtool("milestone", "Add or change a milestone on the life timeline. add: what happened (title) and when (a date, a month like 2014-09, or just a year). edit: which one (milestone: its title or id) and only what changes. A Spirit high or low takes direction and strength. line puts it on any row (people.main for meeting someone, places.trips for a trip, spirit.main, work.main …). A milestone can last: until is its last day (\"that low lasted until March\" → until 2025-03), ongoing: true means it is still going (\"this is still ongoing\"), and until: null with ongoing: false makes it a single point again. When the owner says a hard or good time lasted or is still going, edit THAT milestone instead of adding a new one.", z.object({
+vtool("milestone", "Add or change a milestone on the life timeline. add: what happened (title) and when (a date, a month like 2014-09, or just a year). edit: which one (milestone: its title or id) and only what changes. A Spirit high or low takes direction and strength. line puts it on any row (people.main for meeting someone, places.trips for a trip, spirit.main, work.main …). A milestone can last: until is its last day (\"that low lasted until March\" → until 2025-03), ongoing: true means it is still going (\"this is still ongoing\"), and until: null with ongoing: false makes it a single point again. When the owner says a hard or good time lasted or is still going, edit THAT milestone instead of adding a new one. A stretch has a shape: \"it got better each year\" or \"it slowly faded\" → shape fading; \"it kept getting better\" → building; the same all the way → flat. peak is its hardest (or best) time: \"it was hardest in March 2020\" → peak 2020-03 (without a peak a fading stretch is hardest at its start).", z.object({
   action: z.enum(["add", "edit"]).optional().describe("default add"), milestone: z.string().max(200).optional().describe("edit: the title (or id) of the milestone to change"),
   title: z.string().min(2).max(160).optional().describe("add: what happened; edit: a new title"), when: z.string().min(4).max(10).optional().describe("YYYY, YYYY-MM or YYYY-MM-DD"),
   until: z.string().min(4).max(10).nullable().optional().describe("the last day of the stretch (YYYY, YYYY-MM or YYYY-MM-DD); null = a single point again"),
   ongoing: z.boolean().optional().describe("true = still going; false = not ongoing"),
+  shape: SHAPE.optional(), peak: z.string().min(4).max(10).nullable().optional().describe("its hardest (or best) time, YYYY, YYYY-MM or YYYY-MM-DD, between start and end; null clears it"),
   kind: z.enum(MS_KINDS).optional(), direction: DIRECTION.optional(), strength: STRENGTH.optional(), line: LINE_IN.optional().describe(LINE_DESC),
   colour: z.string().max(40).optional().describe("V2.9.2: its own colour on the Life timeline: a name like light orange or teal, or default to clear"),
   people: z.array(z.string().max(120)).max(20).optional().describe("exactly these people were on it (names)"),
@@ -8634,22 +8871,48 @@ vtool("milestone", "Add or change a milestone on the life timeline. add: what ha
   remove_person: z.array(z.string().max(120)).max(20).optional().describe("take these people off it (\"take Alex off that trip\")"),
   role: z.enum(["with", "visiting", "stayed with"]).optional().describe("how the people in add_person were there; for someone already on it this changes their role (\"I stayed with Sam on that trip\")"),
 }), async (a) => {
-  const span =(m: { date: string; precision: string; until: string | null; until_precision: string | null; ongoing: boolean }) => m.ongoing ? ", from " + PPTime.sayDate(m.date, m.precision) + ", still going" : m.until ? ", " + PPTime.sayDate(m.date, m.precision) + " to " + PPTime.sayDate(m.until, m.until_precision || "day") : ", " + PPTime.sayDate(m.date, m.precision);
+  const shapeSay = (m: { shape?: string; peak?: string | null; peak_precision?: string | null; direction?: string | null }) => (m.shape === "fading" ? ", fading" : m.shape === "building" ? ", building" : "") + (m.peak && m.shape !== "flat" ? ", " + (m.direction === "high" ? "best" : "hardest") + " in " + PPTime.sayDate(m.peak, m.peak_precision || "day") : "");
+  const span =(m: { date: string; precision: string; until: string | null; until_precision: string | null; ongoing: boolean; shape?: string; peak?: string | null; peak_precision?: string | null; direction?: string | null }) => (m.ongoing ? ", from " + PPTime.sayDate(m.date, m.precision) + ", still going" : m.until ? ", " + PPTime.sayDate(m.date, m.precision) + " to " + PPTime.sayDate(m.until, m.until_precision || "day") : ", " + PPTime.sayDate(m.date, m.precision)) + (m.ongoing || m.until ? shapeSay(m) : "");
   if ((a.action || "add") === "edit") {
     if (!a.milestone) return "Which milestone? Say its title.";
     if (a.when && !timeWhen(a.when)) return "When was it? Say a year, a month and year, or a full date.";
-    const res = vOut(await ALL_DEFS.milestone.handler({ action: "edit", milestone: a.milestone.trim(), title: a.title?.trim(), date: a.when?.trim(), until: a.until === undefined ? undefined : a.until === null ? null : a.until.trim(), ongoing: a.ongoing, kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, colour: a.colour, people: a.people, add_person: a.add_person, remove_person: a.remove_person, role: a.role }));
+    const res = vOut(await ALL_DEFS.milestone.handler({ action: "edit", milestone: a.milestone.trim(), title: a.title?.trim(), date: a.when?.trim(), until: a.until === undefined ? undefined : a.until === null ? null : a.until.trim(), ongoing: a.ongoing, shape: a.shape, peak: a.peak === undefined ? undefined : a.peak === null ? null : a.peak.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, colour: a.colour, people: a.people, add_person: a.add_person, remove_person: a.remove_person, role: a.role }));
     if (res.error) return "I couldn't change that milestone: " + res.error;
     const m = res.milestone, who = (m.people || []).map((x: { name: string }) => x.name);
     return "Changed " + m.title + span(m) + (a.line || a.kind ? ", on " + m.line.replace(/\..*$/, "").replace("work", "study and work") : "") + (a.colour !== undefined ? (m.colour ? ", coloured " + (m.colour_name || m.colour) : ", back to its line's colour") : "") + (a.people || a.add_person || a.remove_person ? (who.length ? ", with " + who.join(", ") : ", with nobody on it now") : "") + ".";
   }
   if (!a.title || !a.when) return "What happened, and when? A year is enough.";
   const w = timeWhen(a.when); if (!w) return "When was it? Say a year, a month and year, or a full date.";
-  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, colour: a.colour, until: a.until ? a.until.trim() : undefined, ongoing: a.ongoing, people: a.people, add_person: a.add_person, role: a.role }));
+  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, colour: a.colour, until: a.until ? a.until.trim() : undefined, ongoing: a.ongoing, shape: a.shape, peak: a.peak ? a.peak.trim() : undefined, people: a.people, add_person: a.add_person, role: a.role }));
   if (res.error) return "I couldn't add that milestone: " + res.error;
   return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + span(res.milestone) + ".";
 });
 // V2.9.2: colours on the Life timeline by voice (chapters, milestones, lines, row tints) and the Work / Personal projects split
+// V2.9.3: places by voice: merge an auto place (a street or area on the Places list) or a saved place into a saved place, and
+// the saved places' names. Reuses merge_place; no coordinates in the answers.
+vtool("place", "Places by voice. merge: fold a place into a saved place for good (\"that street is my old flat\", \"Main Street west is my old home\"): from is an auto place by its name on the Places list (e.g. Main Street (west)) or a saved place, into is the saved place; all its visits and hours move, also future stays there, and the old one is archived. list: the names of the saved places (\"which saved places do I have?\"). If two places fit a name it asks which one and changes nothing.", z.object({
+  action: z.enum(["merge", "list"]).optional().describe("default merge"),
+  from: z.string().min(2).max(160).optional().describe("merge: the place to fold in (its name as on the Places list, or a saved place)"),
+  into: z.string().min(2).max(160).optional().describe("merge: the saved place that takes it in"),
+}), async (a) => {
+  if (a.action === "list") {
+    // deno-lint-ignore no-explicit-any
+    const all: any[] = ((await owned("points_of_interest").is("archived_at", null)).data || []).filter((p: any) => p.name);
+    if (!all.length) return "You have no saved places yet.";
+    const names = all.map((p) => String(p.name).trim()).sort((x, y) => x.localeCompare(y));
+    return "You have " + names.length + (names.length === 1 ? " saved place: " : " saved places: ") + names.slice(0, 12).join(", ") + (names.length > 12 ? ", and " + (names.length - 12) + " more" : "") + ".";
+  }
+  if (!a.from || !a.into) return "Which place should go into which saved place? Say both names.";
+  const res = vOut(await ALL_DEFS.merge_place.handler({ from: a.from.trim(), into: a.into.trim() }));
+  if (res.error) {
+    const many = /^more than one (?:saved )?place matches "[^"]*": (.+?)\. (?:Use|Say)/.exec(res.error);
+    if (many) { const opts = many[1].split(", "); return "Which one do you mean: " + (opts.length > 1 ? opts.slice(0, -1).join(", ") + " or " + opts[opts.length - 1] : opts[0]) + "? I haven't changed anything."; }
+    return "I couldn't merge that: " + res.error.replace(/ \(list kind places, been: true\)/, "");
+  }
+  const h = Math.round(+res.hours_moved || 0), v = +res.visits_moved || 0, amount = v + (v === 1 ? " visit" : " visits") + ", about " + h + (h === 1 ? " hour" : " hours");
+  if (res.result === "already merged") return res.from + " is already part of " + res.into + " (" + amount + "). Nothing changed.";
+  return "Moved " + amount + ", from " + res.from + " into " + res.into + "; " + res.from + " is archived. Stays there count as " + res.into + " from now on.";
+});
 vtool("colour", "Colours on the Life timeline, and which projects line a project is on. what: chapter, milestone, line, row or project. Chapters and milestones: name (a title) or names, or a group: title_has (\"all schools\" → title_has school, or all_of_subtype school once the sub-types are set); colour is a name like light orange, teal, darker orange, golden yellow, or a hex; default clears it. Education chapters take subtype school, university or course (kindergarten counts as school); without their own colour they show the sub-type's colour. line: name is the line (\"make the Trips line teal\" → what line, name Trips; Friends, Family, Relationships, Work projects, Personal projects, Courses, Training …). row: the light band behind a row (Places, Study and work, People, Health, Spirit, Money). project: side work or personal (\"that's a personal project\"); a personal project leaves the Work pillar (it becomes Admin unless it already has another pillar).", z.object({
   what: z.enum(["chapter", "milestone", "line", "row", "project"]),
   name: z.string().min(2).max(200).optional().describe("the chapter, milestone, line, row or project"),
@@ -8699,33 +8962,46 @@ vtool("colour", "Colours on the Life timeline, and which projects line a project
   if (up.error) return "I couldn't change that project: " + up.error.message;
   return f.row.title + " is now a " + a.side + " project (pillar " + (pillar === "admin" ? "Admin" : pillar) + "), on " + (a.side === "work" ? "Work projects" : "Personal projects") + " in Study and work.";
 });
-vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due. V2.9.2: with item (a goal or project, Work, Admin or any pillar) it changes that one instead: colour (\"make ArdForm a darker orange\": a colour name, darker, lighter, or automatic), pillar (\"move the guarantee project to Admin\") and also (a second pillar, \"also People\").", z.object({
-  item: z.string().max(200).optional().describe("a goal or project, by name"),
+vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due. V2.9.2: with item (a goal or project, Work, Admin or any pillar) it changes that one instead: colour (\"make ArdForm a darker orange\": a colour name, darker, lighter, or automatic), pillar (\"move the guarantee project to Admin\"; V2.9.3: a task too, \"put the passport task on Admin\", which takes it out of No pillar on Admin › Everything), also (a second pillar, \"also People\") and width (V2.9.3: \"make the ArdForm goal wider\": wider, narrower, normal or px).", z.object({
+  item: z.string().max(200).optional().describe("a goal, project or (for pillar) an open task, by name"),
   colour: z.string().max(40).optional().describe("a colour name, darker, lighter, or automatic"),
+  width: z.string().max(40).optional().describe("the card's width in the trees: wider, narrower, a bit wider, much narrower, normal, or px"),
   pillar: z.string().max(20).optional().describe("health, money, time, work, people, spirit or admin"),
   also: z.string().max(20).optional().describe("a second pillar to add"),
 }), async (a) => {
   const raw = await workRaw(false);
   if (!a.item) return PPWork.say(PPWork.overview(raw, raw.today, null));
-  if (!a.colour && !a.pillar && !a.also) return "What should change for " + a.item + ": its colour or its pillar?";
+  if (!a.colour && !a.pillar && !a.also && !a.width) return "What should change for " + a.item + ": its colour, its width or its pillar?";
   // deno-lint-ignore no-explicit-any
   const cands: any[] = [];
   // deno-lint-ignore no-explicit-any
   raw.goals.filter((g: any) => !g.archived_at).forEach((g: any) => cands.push({ kind: "goal", row: g, s: vScore(a.item, g.title) }));
   // deno-lint-ignore no-explicit-any
   raw.projects.forEach((p: any) => cands.push({ kind: "project", row: p, s: vScore(a.item, p.title) }));
+  // V2.9.3: an open task can be given a pillar too (goals and projects win a tie)
+  // deno-lint-ignore no-explicit-any
+  if (a.pillar && !a.colour && !a.width && !a.also) (raw.actions || []).filter((t: any) => !t.done && !t.archived_at && (!t.kind || t.kind === "task")).forEach((t: any) => cands.push({ kind: "task", row: t, s: vScore(a.item, t.title) - 0.01 }));
   cands.sort((x, y) => y.s - x.s);
   if (!cands.length || cands[0].s < 0.45) return "I couldn't find a goal or project called " + a.item + ".";
   if (cands[1] && cands[1].s > 0.45 && cands[0].s - cands[1].s < 0.05 && cands[0].row.id !== cands[1].row.id) return "Which one: " + cands[0].row.title + " or " + cands[1].row.title + "?";
   const hit = cands[0], said: string[] = [];
+  if (hit.kind === "task") {
+    const res = vOut(await ALL_DEFS.edit_action.handler({ id: hit.row.id, pillar: a.pillar }, {}));
+    if (res.error) return "I couldn't change " + hit.row.title + ": " + res.error;
+    return "The task " + hit.row.title + " is on " + (PPWork.PILLAR_NAME[PPPillars.parse(a.pillar)] || a.pillar) + " now.";
+  }
+  const sayW = (w: unknown) => { if (a.width) said.push(w == null ? "is back to the normal width" : "is " + w + " px wide now"); };
   if (hit.kind === "goal") {
-    const res = vOut(await ALL_DEFS.edit_goal.handler({ id: hit.row.id, colour: a.colour, pillar: a.pillar, second_pillars: a.also ? Array.from(new Set([...(hit.row.second_pillars || []), a.also])) : undefined }, {}));
+    const res = vOut(await ALL_DEFS.edit_goal.handler({ id: hit.row.id, colour: a.colour, width: a.width, pillar: a.pillar, second_pillars: a.also ? Array.from(new Set([...(hit.row.second_pillars || []), a.also])) : undefined }, {}));
     if (res.error) return "I couldn't change " + hit.row.title + ": " + res.error;
     if (a.colour) said.push(res.colour ? "is now " + (res.colour_said || res.colour) : "is back to its automatic shade");
+    sayW(res.width);
   } else {
-    const res = vOut(await ALL_DEFS.project.handler({ action: "edit", project: hit.row.id, colour: a.colour, pillar: a.pillar, second_pillars: a.also ? Array.from(new Set([...(hit.row.second_pillars || []), a.also])) : undefined }));
+    const res = vOut(await ALL_DEFS.project.handler({ action: "edit", project: hit.row.id, colour: a.colour, width: a.width, pillar: a.pillar, second_pillars: a.also ? Array.from(new Set([...(hit.row.second_pillars || []), a.also])) : undefined }));
     if (res.error) return "I couldn't change " + hit.row.title + ": " + res.error;
     if (a.colour) said.push(res.colour ? "is now " + (res.colour_said || res.colour) : "is back to its automatic shade");
+    if (a.width && res.notes && res.notes.length) return "I couldn't change the width of " + hit.row.title + ": " + res.notes.join("; ");
+    sayW(res.width);
     if (a.pillar) said.push("is on " + (PPWork.PILLAR_NAME[res.pillar] || res.pillar) + " now");
     if (a.also) said.push("also feeds " + (PPWork.PILLAR_NAME[PPPillars.parse(a.also)] || a.also));
   }
@@ -8733,17 +9009,64 @@ vtool("work", "Work in one or two sentences: deadlines this week, the next one, 
   if (hit.kind === "goal" && a.also) said.push("also feeds " + (PPWork.PILLAR_NAME[PPPillars.parse(a.also)] || a.also));
   return (hit.kind === "goal" ? "The goal " : "") + hit.row.title + " " + said.join(", and ") + ".";
 });
-vtool("character", "The pillars in two sentences: the stats that exist, and which are still to come.", z.object({}), async () => {
-  return PPPillars.say(await characterNow());
+vtool("character", "The seven pillar scores in one or two sentences (V2.9.3: the same scores as Home; no money amounts; during a hard time no numbers).", z.object({}), async () => {
+  // deno-lint-ignore no-explicit-any
+  const sc: Record<string, any> = await scoresNow().catch(() => ({}));
+  if (!Object.keys(sc).length) return PPPillars.say(await characterNow());
+  // deno-lint-ignore no-explicit-any
+  const L = PPScores.ORDER.map((k: string) => sc[k]).filter(Boolean);
+  // deno-lint-ignore no-explicit-any
+  if (L.some((s: any) => s.grief)) return "It's a hard time, so I'll leave the numbers out. Ask me about any one pillar if you want to talk it through.";
+  // deno-lint-ignore no-explicit-any
+  const have = L.filter((s: any) => s.score != null), none = L.filter((s: any) => s.score == null);
+  // deno-lint-ignore no-explicit-any
+  const a = have.map((s: any) => s.name + " " + s.score + (s.set_by_you ? " (set by you)" : "")).join(", ");
+  // deno-lint-ignore no-explicit-any
+  return (a ? a + "." : "No pillar has a score yet.") + (none.length ? " " + none.map((s: any) => s.name).join(", ") + (none.length > 1 ? " have" : " has") + " no score yet." : "");
 });
+vtool("score", "A pillar's score: read it ('how's my Work score?'), set it by hand ('set my Admin score to 70', 'until Sunday', 'for this week'), go back to the calculated one ('use the calculated score again'), or change what counts ('make Training count 40 %', 'reset the Health weights'). action: get, set, clear, weight or reset_weights. pillar: health, money, time, work, people, spirit or admin. part: a part's name (Rest, Training, Food, Medical; Sleep window, Work in bounds, Free time; Delivery, Momentum, Balance; Contact, Tone, Follow-through; Mood, Life force; Overdue, Waiting, On time; Trend, Range).",
+  z.object({ pillar: z.string().max(40).optional(), action: z.enum(["get", "set", "clear", "weight", "reset_weights"]).optional(), value: z.number().min(0).max(100).optional(), until: z.string().max(40).optional(), part: z.string().max(40).optional(), weight: z.number().min(0).max(100).optional() }),
+  // deno-lint-ignore no-explicit-any
+  async (a: any) => {
+    const act = a.action || "get", k = a.pillar ? PPScores.key(a.pillar) : null, today = berlinToday();
+    if (a.pillar && !k) return "Which pillar: Health, Money, Time and Place, Work, People, Spirit or Admin?";
+    if (act === "get") {
+      if (!k) return vtoolCharacter();
+      return PPScores.say((await scoresNow())[k]);
+    }
+    if (!k) return "Which pillar?";
+    if (act === "set") {
+      if (a.value == null) return "What number should it be, from 0 to 100?";
+      if (a.until && !PPScores.untilFrom(a.until, today)) return "Until when? A date, or something like this week or next week.";
+      const r = await PPScores.setManual(db, k, a.value, a.until || null, { userId: OWNER, today });
+      const s = (await scoresNow(true))[k];
+      return s && s.grief ? "Done, " + PPScores.NAMES[k] + " is set by you" + (r.manual && r.manual.until ? " until " + r.manual.until : "") + "." : r.sentence;
+    }
+    if (act === "clear") { const r = await PPScores.setManual(db, k, null, null, { userId: OWNER, today }); const s = (await scoresNow(true))[k]; return r.sentence + (s && !s.grief && s.score != null ? " It's " + s.score + " now." : ""); }
+    if (act === "weight") {
+      if (!a.part || a.weight == null) return "Which part, and how much should it count?";
+      try { return (await PPScores.setWeight(db, k, a.part, a.weight, { userId: OWNER, today })).sentence; } catch (e) { return String((e as Error).message || e); }
+    }
+    return (await PPScores.resetWeights(db, k, { userId: OWNER, today })).sentence;
+  });
+async function vtoolCharacter(): Promise<string> {
+  // deno-lint-ignore no-explicit-any
+  const sc: Record<string, any> = await scoresNow().catch(() => ({}));
+  // deno-lint-ignore no-explicit-any
+  const L = PPScores.ORDER.map((k: string) => sc[k]).filter(Boolean);
+  // deno-lint-ignore no-explicit-any
+  if (L.some((s: any) => s.grief)) return "It's a hard time, so I'll leave the numbers out.";
+  // deno-lint-ignore no-explicit-any
+  return L.filter((s: any) => s.score != null).map((s: any) => s.name + " " + s.score).join(", ") + ".";
+}
 const SERVER_INSTRUCTIONS = [
-  "The planner has seven pillars, what the owner has: Health, Money, Time and Place (key time; place works too: the lens on when things happen, where the hours went and where the owner was, with the places they've been and like; it owns no tasks), Work (the job: Google and ArdForm Geo), People, Spirit and Admin (personal-life tasks and admin projects: errands, paperwork, the home, the driving licence; its key is admin, and the old name planner still works). Skills is parked. Each has one stat; get_character gives them all, and a pillar marked coming has no value yet, so never state one. Goals, projects, tasks, events and notes take a pillar (and second_pillars); old area names still work (Career is Work, Maintenance is Admin, Growth is Spirit). get_week gives the Admin week; voice week says it in two sentences.",
+  "The planner has seven pillars, what the owner has: Health, Money, Time and Place (key time; place works too: the lens on when things happen, where the hours went and where the owner was, with the places they've been and like; it owns no tasks), Work (the job: Google and ArdForm Geo), People, Spirit and Admin (personal-life tasks and admin projects: errands, paperwork, the home, the driving licence; its key is admin, and the old name planner still works). Skills is parked. Each has ONE score 0–100 built from named parts with weights that add up to 100 (V2.9.3, the same number on Home, the pillar pages and in voice): get_character gives all seven with their parts and plain-word reasons; score reads one, sets it by hand (the calculated score stays alongside; until 'this week' means the coming Sunday), clears it, or changes a part's weight (the others scale so the total stays 100). Health's parts are always in the order Rest, Training, Food, Medical. Never say a money amount, and when a Score has grief true never say a score or a part's number. A pillar with no score has no value yet, so never state one. Goals, projects, tasks, events and notes take a pillar (and second_pillars); old area names still work (Career is Work, Maintenance is Admin, Growth is Spirit). get_week gives the Admin week; voice week says it in two sentences.",
   "Work has two sides, Google and ArdForm Geo: get_work for both, get_project for one project, project to add or change one, link_to_project to link an email, document, note, task, event, transaction or invoice. Google work is titles, dates and status only: never copy internal employer documents, data or work email into the planner, and never attach amounts to Google projects (that is salary, already in Money).",
   "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
   "The journal is the owner's. Never write a note to it unless the owner asks for that note (add_note with owner_asked: true); otherwise use suggest_journal, which shows on Spirit and becomes an entry only when they accept. Your own observations go to agent memory (From Claude) or a day summary.",
   "Spirit: at the end of a day or when asked, save_day_summary with small cards: practical ones (work, projects, prompting, admin) and personal ones (how the owner felt, what was on their mind) kept apart; for personal cards add tone and emotion as your guess. mood sets or corrects a day (the owner's word always wins); log_checkin takes the owner's emotion; experience logs travel, concerts, events, nice things and inspiration (they fill life force); get_spirit_stat and explain_life_force answer how they are doing. The Spirit curve (the Spirit row on the Life timeline, curve in get_spirit_stat) follows the daily mood where it is logged and the high and low moments everywhere else; around a hard time (a loss, grief) never speak of scores, recovery or improving. Never read journal text aloud unless asked.",
   "The user's personal planner (one person, Europe/Berlin time).",
-  "Day summary (V2.9.1): near the end of any conversation where something happened (a decision, a plan, how the owner felt, news about someone), save or update the day's summary cards with save_day_summary without being asked; \"save my day\" means do it now. The same bullet is skipped and a card with the same title is replaced, so saving again is safe. Home shows a nudge after 21:00 when the day has no summary.",
+  "Day summary (V2.9.1): near the end of any conversation where something happened (a decision, a plan, how the owner felt, news about someone), save or update the day's summary cards with save_day_summary without being asked; \"save my day\" means do it now. The same bullet is skipped and a card with the same title is replaced, so saving again is safe. Give every card a pillar (its colour; time = Time and Place) and, when known, the time it happened (time '14:30' or '18:45-19:20'; never made up): cards are sorted by time and sit at that time on the Day page's timeline. A card shown with a guessed pillar can be corrected with edit_day_entry (pillar) or by voice (save_summary refile). Home shows a nudge after 21:00 when the day has no summary.",
   "For 'what's my day', a morning check-in or any voice conversation, call get_today_overview first: one small call with times and titles. Use get_agenda, list_* or search tools only when more detail is needed.",
   "In voice mode the answer is spoken: keep it short, lead with times and titles, never read out ids, JSON or long lists, and prefer one tool call over several.",
   "To add something said aloud, quick_add takes plain language (\"call the landlord Wed 10:00\").",

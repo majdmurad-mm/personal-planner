@@ -246,3 +246,7 @@ details>summary{cursor:pointer;font:500 12px var(--ui-mono);text-transform:upper
 .pin:hover rect.span,.pin:focus-visible rect.span{fill:var(--p-experience);filter:drop-shadow(0 0 4px var(--ui-glow))}
 .pin circle:not(.hit){fill:var(--p-experience)}
 .xstrip{margin:4px 0 14px}
+
+/* V2.9.3: the Spirit score bar on top of the home view (shared/scorebar.css draws it) */
+.sp-score{flex:none;margin:6px 24px 14px}
+@media (max-width:760px){ .sp-score{margin:6px 14px 14px} }

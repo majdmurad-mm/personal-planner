@@ -34,7 +34,17 @@
   var P = {};
   var num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
   var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
-  var day = function (s) { return String(s || "").slice(0, 10); };
+  /* V2.9.3: a day is a Europe/Berlin calendar day. A plain "YYYY-MM-DD" stays as it is; an instant (a Date, a number,
+     or an ISO time such as a workout's started_at "2026-12-02T23:30:00Z") becomes its Berlin date, never its UTC one */
+  var berlinFmt = null;
+  try { berlinFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" }); } catch (e) { berlinFmt = null; }
+  var berlinDay = function (t) { var x = t instanceof Date ? t : new Date(t); if (isNaN(x)) return ""; return berlinFmt ? berlinFmt.format(x) : x.toISOString().slice(0, 10); };
+  var day = function (s) {
+    if (s == null || s === "") return "";
+    if (s instanceof Date || typeof s === "number") return berlinDay(s);
+    var t = String(s);
+    return /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(t) && /(Z|[+-]\d{2}:?\d{2})$/.test(t) ? berlinDay(t) : t.slice(0, 10);
+  };
   var add = function (d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   var diff = function (a, b) { return Math.round((new Date(a + "T12:00:00Z") - new Date(b + "T12:00:00Z")) / 864e5); };
   var monday = function (d) { var x = new Date(d + "T12:00:00Z"); return add(d, -((x.getUTCDay() + 6) % 7)); };
@@ -49,6 +59,17 @@
   /* one word for a 0–100 score */
   P.word = function (s) { return s == null ? "no data" : s >= 75 ? "good" : s >= 50 ? "steady" : "low"; };
   P.recoveryHours = function (sets) { return clamp(30 + 8 * (num(sets) || 0), 24, 84); };
+  /* V2.9.3: whole Berlin days. berlinDay(instant) → "YYYY-MM-DD"; daysSince(sessions, today) → whole days from the last
+     session on or before today (0 = trained today), null without one; sinceText(n) → "today", "yesterday",
+     "4 days" (the Health page's card and the connector's inputs.days_since_last are the same number) */
+  P.berlinDay = function (t) { return berlinDay(t == null ? new Date() : t); };
+  P.day = day;
+  P.daysSince = function (sessions, today) {
+    var td = day(today) || P.berlinDay(), last = null;
+    (sessions || []).forEach(function (s) { var d = day(s && (s.date != null ? s.date : s.started_at)); if (d && d <= td && (!last || d > last)) last = d; });
+    return last ? { days: diff(td, last), last: last } : null;
+  };
+  P.sinceText = function (n) { return n == null ? null : n <= 0 ? "today" : n === 1 ? "yesterday" : n + " days"; };
 
   /* the rows by date; a corrected night wins */
   function index(days) {
@@ -148,7 +169,7 @@
   /* ---------- the Health score ---------- */
   function combine(parts, W) {
     var w = 0, s = 0, missing = [];
-    [["rest", "Rest"], ["training", "Training"], ["medical", "Medical"], ["food", "Food"]].forEach(function (k) {
+    [["rest", "Rest"], ["training", "Training"], ["food", "Food"], ["medical", "Medical"]].forEach(function (k) {
       var p = parts[k[0]]; p.weight = W[k[0]];
       if (k[0] === "food" && !p.active) return;
       if (p.score == null) { missing.push(k[1] + ": " + (p.paused ? "paused while sick" : "no data")); return; }
@@ -158,7 +179,7 @@
     return { score: core && w ? Math.round(s / w) : null, missing: missing };
   }
   P.compute = function (o) {
-    o = o || {}; var today = day(o.today) || new Date().toISOString().slice(0, 10);
+    o = o || {}; var today = day(o.today) || P.berlinDay();   // V2.9.3: Berlin's today, never UTC's
     var status = o.status === "sick" || o.status === "pain" ? o.status : o.status ? "healthy" : null;
     var run = function (d) {
       var parts = { rest: P.rest(o.days, d), training: P.training((o.sessions || []).filter(function (s) { return day(s.date) <= d; }), d, status), medical: P.medical(status, o.openNotes, o.overdueActions, o.recovering), food: P.food((o.meals || []).filter(function (m) { return day(m.date) <= d; }), d, o.calorieTarget) };
@@ -176,13 +197,13 @@
   P.stat = function (r, PP) {
     var t = r.trend, trend = t == null ? null : t >= 3 ? "up" : t <= -3 ? "down" : "steady";
     var o = { value: r.score, label: "health score", display: r.score == null ? null : r.score + " · " + r.word, trend: trend, trend_good: trend === "steady" || trend == null ? null : trend === "up", as_of: r.date,
-      note: r.score == null ? "Not enough data for the Health score yet (no Rest or Training data)." : ["rest", "training", "medical", "food"].filter(function (k) { return r.parts[k].score != null; }).map(function (k) { return k.charAt(0).toUpperCase() + k.slice(1) + " " + r.parts[k].score; }).join(" · ") + (r.missing.length ? " · " + r.missing.join(", ") : "") };
+      note: r.score == null ? "Not enough data for the Health score yet (no Rest or Training data)." : ["rest", "training", "food", "medical"].filter(function (k) { return r.parts[k].score != null; }).map(function (k) { return k.charAt(0).toUpperCase() + k.slice(1) + " " + r.parts[k].score; }).join(" · ") + (r.missing.length ? " · " + r.missing.join(", ") : "") };
     return PP && PP.stat ? PP.stat("health", o) : Object.assign({ pillar: "health", status: r.score == null ? "no_data" : "ok" }, o);
   };
   /* the parts in short, for get_health_stat and get_body */
   P.out = function (r) {
     var o = { score: r.score, word: r.word, trend_7d: r.trend, weights: r.weights, missing: r.missing, parts: {} };
-    ["rest", "training", "medical", "food"].forEach(function (k) { var p = r.parts[k]; o.parts[k] = { score: p.score, word: p.word, sentence: p.sentence, weight: p.weight, trend_7d: p.trend == null ? null : p.trend, missing: !!p.missing, active: k === "food" ? !!p.active : undefined, inputs: p.inputs || undefined }; });
+    ["rest", "training", "food", "medical"].forEach(function (k) { var p = r.parts[k]; o.parts[k] = { score: p.score, word: p.word, sentence: p.sentence, weight: p.weight, trend_7d: p.trend == null ? null : p.trend, missing: !!p.missing, active: k === "food" ? !!p.active : undefined, inputs: p.inputs || undefined }; });
     return o;
   };
   /* status in one word, from the open sick period and the open body notes:

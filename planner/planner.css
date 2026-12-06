@@ -133,6 +133,9 @@ button.tt:hover{text-decoration:underline;text-underline-offset:2px}
 .range .big.vt{font-size:44px}
 .wkgrid{display:grid;grid-template-columns:minmax(0,7fr) minmax(250px,3fr);gap:14px;padding:10px 24px 0;align-items:start}
 .wkleft{min-width:0;display:grid;gap:10px}
+/* V2.9.3 (lead): carried over + unscheduled beside the week, one sticky column that scrolls inside itself */
+.wkside{position:sticky;top:8px;display:flex;flex-direction:column;gap:10px;min-width:0;max-height:calc(100vh - 24px);overflow:auto}
+.wkside .unsch{position:static;max-height:none;overflow:visible}.wkside .carry .ql{grid-template-columns:1fr}
 .carry{border:1px solid color-mix(in srgb,var(--p-bad) 55%,var(--ui-line));border-left:5px solid var(--p-bad);border-radius:var(--ui-radius);background:color-mix(in srgb,var(--p-bad) 7%,var(--ui-card));padding:8px 10px}
 .carry header,.unsch header{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .carry h2,.unsch h2{font:600 15px var(--ui-sans)}.carry h2{color:var(--p-bad)}
@@ -158,6 +161,46 @@ button.tt:hover{text-decoration:underline;text-underline-offset:2px}
 @media (max-width:760px){
   .wkgrid{grid-template-columns:1fr;padding:10px 16px 0}
   .carry,.unsch{margin:10px 16px 0}.unsch{position:static;max-height:none}
+  .wkside{position:static;max-height:none;overflow:visible}
   .carry .ql{grid-template-columns:1fr}
   .vsw{margin-left:0;width:100%}.evwrap{padding:6px 12px 0}
 }
+
+/* V2.9.3: the Admin score bar under the header (shared/scorebar.css draws it) */
+.pl-score{margin:6px 24px 12px}
+@media (max-width:760px){ .pl-score{margin:6px 16px 10px} }
+
+/* V2.9.3: Admin › Week as a timeline (planner.js timeline()): day columns on a vertical time axis, like Home's day */
+.wlay{margin:4px 24px 0;width:max-content}
+.tl{display:flex;flex-direction:column;min-width:0;border:1px solid var(--frame-line,var(--ui-line));border-radius:var(--ui-radius);background:var(--ui-card);overflow:hidden}
+.wkleft>.tl{margin-top:0}.carry+.tl{margin-top:10px}
+.tlhead,.tlbody{display:grid;grid-template-columns:46px repeat(var(--n),minmax(0,1fr))}
+.tlhead{border-bottom:1px solid var(--ui-line)}
+.tlday{min-width:0;border-left:1px solid var(--ui-line);padding:6px 6px 4px;display:flex;flex-direction:column;gap:4px}
+.tlday header{display:flex;align-items:baseline;gap:6px}.tlday .addb{margin:0 0 0 auto;min-height:22px;width:24px;font-size:15px;padding:0}
+.tlday.today{background:color-mix(in srgb,var(--ui-accent) 6%,transparent)}.tlday.today .addb{margin-left:6px}
+.tlall{display:flex;flex-direction:column;gap:3px;min-height:22px;max-height:84px;overflow:auto;border-radius:6px}
+.tlall.over{outline:2px dashed var(--ui-accent)}
+.cd.tlc{display:flex;align-items:center;gap:4px;padding:2px 4px 2px 7px;font-size:12px;box-shadow:none;border-width:1px}
+.cd.tlc .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-size:12px}
+.cd.tlc .stb.sm{padding:0;border:0;background:none;display:inline-flex}
+.dlt{font:600 10px var(--ui-mono);text-transform:uppercase;color:var(--p-bad);font-style:normal}
+.tlbody{position:relative;height:520px}
+.tlhrs{position:relative}.tlhr{position:absolute;right:6px;transform:translateY(-50%);font:400 11px/1 var(--ui-mono);color:var(--ui-muted)}.tlhr:first-child{transform:none}
+.tlcol{position:relative;border-left:1px solid var(--ui-line);min-width:0}
+.tlcol.past{background:color-mix(in srgb,var(--ui-muted) 5%,transparent)}.tlcol.today{background:color-mix(in srgb,var(--ui-accent) 4%,transparent)}
+.tlcol.over{outline:2px dashed var(--ui-accent);outline-offset:-2px}
+.tlln{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--ui-line);opacity:.7;pointer-events:none}
+.tlwork{position:absolute;left:0;right:0;background:color-mix(in srgb,var(--p-work) 9%,transparent);border-left:3px solid color-mix(in srgb,var(--p-work) 45%,transparent);pointer-events:none}
+.cd.tli{position:absolute;display:block;white-space:nowrap;text-overflow:ellipsis;padding:1px 5px 1px 8px;overflow:hidden;min-height:20px;font-size:12px;line-height:1.2;z-index:1;box-shadow:var(--elev-1,var(--ui-elev-1));cursor:grab}
+.cd.tli time{font:400 10.5px/1.2 var(--ui-mono);color:var(--ui-muted);margin-right:5px}
+.cd.tli .tt{display:inline;font-size:12px;font-weight:600;text-align:left;white-space:nowrap;padding:0}
+.cd.tli.st-done,.cd.tlc.st-done{opacity:.5}.cd.tli.st-done .tt,.cd.tlc.st-done .tt{text-decoration:line-through}
+.cd.tli.od,.cd.tlc.od{border-color:var(--p-bad)}
+.cd.tli.dl{border-style:dashed}
+.cd.tli.drag,.cd.tlc.drag{opacity:.35}
+.tlnow{position:absolute;left:-3px;right:0;height:0;border-top:2px solid var(--p-bad);z-index:3;pointer-events:none}
+.tlnow::before{content:"";position:absolute;left:0;top:-5px;width:8px;height:8px;border-radius:50%;background:var(--p-bad)}
+.tlnow span{position:absolute;right:2px;top:-15px;font:600 10px/1 var(--ui-mono);color:var(--p-bad);background:var(--ui-card);padding:1px 3px;border-radius:3px}
+.week.one.tlw{display:block;padding:10px 16px 0}
+@media (max-width:760px){.wlay{margin:4px 16px 0}}
