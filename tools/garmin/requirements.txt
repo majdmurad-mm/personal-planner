@@ -1,0 +1,13 @@
+# Planner V2.8 nightly Garmin sync. Pinned on 2026-12-06 (pip freeze of garminconnect 0.3.21 on Python 3.12).
+# To update when Garmin changes its login: see DECISIONS.md (V2.8, "Updating the Garmin library").
+garminconnect==0.3.21
+curl_cffi==0.17.0
+requests==2.34.2
+ua-generator==2.1.10
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+idna==3.21
+pycparser==3.12
+urllib3==2.8.0
+tzdata==2026.6

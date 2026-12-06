@@ -169,6 +169,18 @@
     var d = $(".detail"); if (d && S.entering && !REDUCED) { d.classList.add("enter"); S.entering = false; }
     if (focusSel) { var el = $(focusSel); if (el) el.focus({ preventScroll: true }); }
     setRoute(S.ui, false);
+    paintSync();
+  }
+  /* V2.8: when the nightly Garmin sync failed (and has not worked since), a notice on top of every Health page */
+  function paintSync() {
+    var o = S.opts || {}; if (!o.syncStatus || !S.hp || (S.M && S.M.sample)) return;
+    Promise.resolve(o.syncStatus()).then(function (st) {
+      var g = st && st.garmin, old = S.hp.querySelector(".hx-sync"); if (old) old.remove();
+      if (!g || !g.reason || !g.last_failed_at || (g.last_ok_at && g.last_ok_at >= g.last_failed_at)) return;
+      var d = document.createElement("div"); d.className = "hx-sync"; d.setAttribute("role", "status");
+      d.style.cssText = "margin:12px 16px 0;padding:10px 14px;border-radius:10px;border:1px solid var(--warn,#c98a00);background:color-mix(in srgb,var(--warn,#c98a00) 12%,transparent);font-size:14px;line-height:1.45";
+      d.textContent = "\u26a0 " + g.reason; S.hp.insertBefore(d, S.hp.firstChild);
+    }, function () { /* no status: no notice */ });
   }
   /* small figures: an exercise's muscles, and sets per muscle */
   function paintFigures() {

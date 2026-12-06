@@ -112,7 +112,7 @@
           (S.step === "all" ? "" : '<button type="button" class="pp-btn icon sm" data-move="-1" aria-label="Earlier"' + (idx <= 0 ? " disabled" : "") + '>‹</button><input type="range" class="pv-slider" min="0" max="' + Math.max(0, pos.length - 1) + '" value="' + idx + '" aria-label="Move through time" aria-valuetext="' + esc(label()) + '"><button type="button" class="pp-btn icon sm" data-move="1" aria-label="Later"' + (idx >= pos.length - 1 ? " disabled" : "") + ">›</button>") +
           '<b class="pv-when" aria-live="polite">' + esc(label()) + "</b>" + (S.step !== "all" && d.r[1] < dataStart ? '<span class="pv-note">Location history starts ' + esc(dm(dataStart)) + "</span>" : "") + "</div>" +
         '<div class="pv-bar"><span class="pv-seg" role="group" aria-label="Layers">' + [["been", "● Been"], ["heat", "Heat"], ["trips", "◆ Trips"], ["lived", "▢ Lived"], ["liked", "★ Liked"], ["want", "☆ Want to go"]].map(function (x) { return '<button type="button" class="pp-btn sm" data-layer2="' + x[0] + '" aria-pressed="' + !!S.layers[x[0]] + '">' + x[1] + "</button>"; }).join("") + "</span>" +
-          '<label class="pv-cat">Category <select data-cat>' + CATS.map(function (c) { return '<option value="' + c[0] + '"' + (S.cat === c[0] ? " selected" : "") + ">" + c[1] + "</option>"; }).join("") + "</select></label></div>";
+          '<label class="pv-cat">Category <select data-cat>' + CATS.map(function (c) { return '<option value="' + c[0] + '"' + (S.cat === c[0] ? " selected" : "") + ">" + c[1] + "</option>"; }).join("") + "</select></label>" + (window.ppTimelineUpload ? '<button type="button" class="pp-btn sm" data-upload="1" title="The phone’s Timeline export (JSON or zipped) or a Takeout file. Only new days are added.">⇩ Upload Timeline export</button>' : "") + "</div>";
       var cats = {}; rows.forEach(function (r) { if (r.kind === "been") cats[r.cat || ""] = 1; });
       legend.innerHTML = '<p class="pp-legend">' + Object.keys(cats).map(function (k) { return '<span><i class="pv-dot" style="--c:' + CCOL[k] + '"></i>' + esc(k ? CAT[k] : "other places") + "</span>"; }).join("") + '<span><i class="lg heat"></i>where the time went</span><span class="tr">◆ trip</span><span>▢ lived</span><span class="lk">★ liked</span><span>☆ want to go</span></p>';
       sideRender();
@@ -274,6 +274,7 @@
       if (d.pi != null) { pickRow(+d.pi, true); return; }
       if (d.trip != null) { pickTrip(+d.trip); mapw.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
       if (d.unpick != null) { S.pick = null; S.hi = null; sideRender(); return; }
+      if (d.upload && window.ppTimelineUpload) { window.ppTimelineUpload(); return; }
       if (d.life && o.onLife) { o.onLife(d.life); return; }
       if (d.likei != null && o.onLike) { var r = S.rows[+d.likei]; if (r) { t.disabled = true; Promise.resolve(o.onLike({ name: r.name, lat: r.lat, lng: r.lng })).then(function () { (loc.places || (loc.places = [])).push({ name: r.name === "Unknown place" ? "A place I like" : r.name, lat: r.lat, lng: r.lng, liked: true, status: "liked" }); render(); }, function () { t.disabled = false; }); } return; }
       if (d.day && DAYRX.test(d.day) && o.onDay) { o.onDay(d.day); return; }

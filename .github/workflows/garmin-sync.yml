@@ -1,0 +1,60 @@
+name: Garmin sync
+
+# Planner V2.8: every morning, yesterday's and today's Garmin data go into the planner by themselves.
+# Secrets (Settings > Secrets and variables > Actions): PLANNER_SYNC_KEY (made in the planner, Settings > Health) and
+# GARMIN_TOKENS (from tools/garmin_login.py). The refreshed Garmin session is kept by the planner after each run.
+# This repository is public, so this log is public: the script prints one line ("sync ok, N days" or
+# "sync failed: <reason>") and nothing else. No health values, dates per day, account details or tokens.
+
+on:
+  schedule:
+    - cron: "30 6 * * *"    # 06:30 UTC = 07:30 Berlin in winter, 08:30 in summer (GitHub cron is UTC only; runs can start a few minutes late)
+  workflow_dispatch:
+    inputs:
+      force_fail:
+        description: "Test the failure notice (writes a test failure to the planner, does not contact Garmin)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: garmin-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PLANNER_SYNC_KEY: ${{ secrets.PLANNER_SYNC_KEY }}
+      GARMIN_TOKENS: ${{ secrets.GARMIN_TOKENS }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/garmin
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned Garmin library
+        run: python -m pip install --quiet --disable-pip-version-check -r tools/garmin/requirements.txt > /dev/null 2>&1 || { echo "sync failed: the library could not be installed"; exit 1; }
+
+      - name: Test the failure notice
+        if: ${{ inputs.force_fail }}
+        run: python tools/garmin/garmin_sync.py --force-fail || true
+
+      - name: Sync
+        id: first
+        if: ${{ !inputs.force_fail }}
+        continue-on-error: true
+        run: python tools/garmin/garmin_sync.py
+
+      - name: Wait 15 minutes, then try once more
+        if: ${{ !inputs.force_fail && steps.first.outcome == 'failure' }}
+        run: |
+          sleep 900
+          python tools/garmin/garmin_sync.py --final

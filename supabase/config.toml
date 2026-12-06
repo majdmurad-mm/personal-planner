@@ -16,3 +16,11 @@ verify_jwt = false
 
 [functions.owntracks]
 verify_jwt = false
+
+# V2.8: health-ingest checks its own sync key (Bearer, hashed in sync_keys); music-sync checks the owner session itself
+# (connect, sync, disconnect) or the cron key (the two-hourly schedule).
+[functions.health-ingest]
+verify_jwt = false
+
+[functions.music-sync]
+verify_jwt = false

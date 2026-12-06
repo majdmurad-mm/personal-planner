@@ -3873,7 +3873,7 @@
               <span class="loc-tb-label">tools</span>
               <button class="btn" id="locPlanTripBtn" type="button" title="Order your open located tasks into an efficient trip from home and draw the driving route">⛟ plan trip</button>
               <button class="btn" id="locBasemapBtn" type="button" title="Switch between the dark map and satellite imagery">🛰 satellite</button>
-              <button class="btn" id="locImportBtn" type="button" title="Import location history — a Google Maps Timeline export (.json) or a GPS track (.gpx)">⇩ import</button>
+              <button class="btn" id="locImportBtn" type="button" title="Upload Timeline export: the phone's Timeline export (JSON or zipped), a Takeout file or a GPS track (.gpx). Only new days are added.">⇩ Upload Timeline export</button>
               <button class="btn" id="locExportGpxBtn" type="button" title="Download your recorded location history as a .gpx file">⇪ export</button>
               <button class="btn" id="locTrackingBtn" type="button" aria-expanded="false" aria-controls="locTrackingPanel" title="Phone tracking (OwnTracks): pause, how long points are kept, the phone's login">⚙ tracking</button>
             </div>
@@ -5423,7 +5423,7 @@
     if(session && session.user){
       currentUser = session.user;
       showApp();
-      loadAll().then(function(){ if(bootHash && (document.getElementById(bootHash + "Section") || LEGACY_ROUTES[bootHash])){ showSection(bootHash); bootHash = ""; } renderAll(); trackerLoadSummaryIntoInput(); loadWbConnections(); loadActivityLog(); odReturnCheck(); });
+      loadAll().then(function(){ if(bootHash && (document.getElementById(bootHash + "Section") || LEGACY_ROUTES[bootHash])){ showSection(bootHash); bootHash = ""; } renderAll(); trackerLoadSummaryIntoInput(); loadWbConnections(); loadActivityLog(); odReturnCheck(); spotifyReturnCheck(); });
     } else {
       currentUser = null;
       showAuthScreen();
@@ -5523,6 +5523,7 @@
   var activeSection = UI_FLAGS.classicHome ? "home" : UI_FLAGS.commandCenter ? "character" : "focus";
   // #section addresses (old bookmarks included): open that page, or the one that replaced it, once signed in
   var bootHash = (location.hash || "").replace(/^#\/?/, "").split(/[?&]/)[0];
+  if(/^spirit\/music/.test(bootHash)){ spiritWantView = "music"; bootHash = "spirit"; }
   var dayWant = null;   // { date, tab } asked for by the address or by a link
   var bootTimeTab = null;   // #time/past|present|future (and past/life|year|week, myweek) asked for by the address
   var workWant = null;   // { project } asked for by the address (#project/<id>) or a link
@@ -13148,9 +13149,8 @@
       if(locSatelliteOn){ locMap.removeLayer(locDarkTiles); locMap.addLayer(locSatelliteTiles); }
       else { locMap.removeLayer(locSatelliteTiles); locMap.addLayer(locDarkTiles); }
     });
-    document.getElementById("locImportBtn").addEventListener("click", function(){
-      document.getElementById("locImportFile").click();
-    });
+    // V2.8: the import runs the Timeline upload (only new days and points; nothing doubles). The old file input stays unused.
+    document.getElementById("locImportBtn").addEventListener("click", function(){ timelineUploadOpen(); });
     document.getElementById("locImportFile").addEventListener("change", async function(e){
       var file = e.target.files && e.target.files[0];
       e.target.value = "";
@@ -20477,7 +20477,7 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "31", healthLoading = null;
+  var HEALTH_VER = "32", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
     var files = ["../shared/ui/ppui", "body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "strip", "bodypage", "subpages", "health"];
@@ -20582,7 +20582,7 @@
     var host = document.getElementById("healthSection");
     healthLoadScripts().then(function(){
       if(activeSection !== "health") return;
-      window.PPHealth.mount(host, { sb: sb, userId: currentUser ? currentUser.id : null });
+      window.PPHealth.mount(host, { sb: sb, userId: currentUser ? currentUser.id : null, syncStatus: function(){ return loadSyncStatus(); } });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Health page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
@@ -21719,7 +21719,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "25", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "26", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
   var MOOD_VER = "1", moodLoading = null;
   /* V2.3: PPPlaces (stays, trips, days away), used by the Time page and the Day timeline. Bump PLACES_VER on change. */
@@ -22077,7 +22077,9 @@
       if(homeHandles.character){ homeHandles.character.update({ theme:currentTheme(), today:todayStr(), pillars:list }); return; }
       homeHandles.character = window.PPHome.mount(host, {
         css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=5", theme:currentTheme(), today:todayStr(), pillars:list, title:"Character",
-        getStat:function(p){ var fn = window.PPStats[p.stat_function]; return fn ? fn() : null; },
+        // V2.8: after three failed Garmin syncs in a row the Health tile says so (the Health page says it from the first)
+        getStat:function(p){ var fn = window.PPStats[p.stat_function], v = fn ? fn() : null; if(p.key !== "health") return v;
+          return Promise.all([v, loadSyncStatus().catch(function(){ return null; })]).then(function(r){ var s = r[0], g = r[1] && r[1].garmin; if(s && syncFailing(g) && (g.fail_streak || 0) >= 3) s = Object.assign({}, s, { note:"Garmin sync failed " + g.fail_streak + " times in a row. Ask Claude to read Garmin in the browser, or run the login script again." }); return s; }); },
         things:characterThings,
         onOpenPillar:function(key){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", admin:"plan", planner:"plan", skills:"plan" }[key] || "character"); },
         onOpenThings:function(){ showSection("command"); },
@@ -22090,7 +22092,7 @@
   }
   // What a plain page's rows can do.
   function pillarPageAct(act, arg){
-    if(act === "go"){ var p = String(arg || "").split("/"); if(p[0] === "ledger"){ ledgerTab = p[1] === "balances" ? "balances" : "tx"; if(ledgerHandle && activeSection === "ledger") ledgerHandle.update({ tab:ledgerTab }); } if(p[0] === "time" && p[1]){ timeWant = timeWantOf(p[1], p[2]); if(timeHandle && activeSection === "time") timeHandle.update(timeWant); } showSection(p[0]); if(p[0] === "health" && p[1]) setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go(p[1]); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0); }
+    if(act === "go"){ var p = String(arg || "").split("/"); if(p[0] === "ledger"){ ledgerTab = p[1] === "balances" ? "balances" : "tx"; if(ledgerHandle && activeSection === "ledger") ledgerHandle.update({ tab:ledgerTab }); } if(p[0] === "time" && p[1]){ timeWant = timeWantOf(p[1], p[2]); if(timeHandle && activeSection === "time") timeHandle.update(timeWant); } if(p[0] === "spirit" && p[1]){ spiritWantView = p[1]; if(spiritHandle && activeSection === "spirit"){ spiritHandle.update({ view:p[1] }); spiritWantView = null; } } showSection(p[0]); if(p[0] === "health" && p[1]) setTimeout(function(){ var n = 0; (function go(){ if(window.PPHealth && window.PPHealth.state && window.PPHealth.state.M){ window.PPHealth.go(p[1]); return; } if(++n < 40) setTimeout(go, 150); })(); }, 0); }
     else if(act === "note"){ showSection("self"); var n1 = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:arg }); return; } if(++n1 < 40) setTimeout(go, 150); })(); }
     else if(act === "moodmap"){ showSection("self"); var n2 = 0; (function go(){ if(selfHandle){ selfHandle.update({ view:"map" }); return; } if(++n2 < 40) setTimeout(go, 150); })(); }
     else if(act === "goal") openGoalDetailPage(arg);
@@ -22099,6 +22101,14 @@
     else if(act === "click"){ var el = document.getElementById(arg); if(el) el.click(); }
     else if(act === "locpause"){ var paused = !(ownStatus && ownStatus.s && ownStatus.s.paused); sb.from("location_settings").upsert({ user_id:currentUser && currentUser.id, paused:paused, updated_at:new Date().toISOString() }, { onConflict:"user_id" }).then(function(r){ if(r.error){ dbErrorToast(r.error, "Couldn't change tracking"); return; } toast(paused ? "Location tracking paused." : "Location tracking on."); ownStatusAt = 0; loadOwnStatus(); }); }
     else if(act === "loctrack"){ showSection("location"); renderAll(); setTimeout(function(){ var p = document.getElementById("locTrackingPanel"); if(p && p.hidden) locTrackingToggle(); }, 400); }
+    else if(act === "garminkey") garminMakeKey();
+    else if(act === "open"){ if(/^https:\/\/github\.com\//.test(String(arg))) window.open(arg, "_blank", "noopener"); }
+    else if(act === "spotifyconnect") spotifyConnect();
+    else if(act === "spotifysync") musicSyncNow().then(function(){ if(activeSection === "settings") renderSettings(); });
+    else if(act === "spotifyclient") spotifySetClient();
+    else if(act === "spotifydisconnect") spotifyDisconnect();
+    else if(act === "musicupload") musicUploadOpen(function(){ if(activeSection === "settings") renderSettings(); });
+    else if(act === "timelineupload") timelineUploadOpen();
     else if(act === "healththeme"){ var nx = HEALTH_THEMES[(HEALTH_THEMES.indexOf(healthTheme()) + 1) % 3]; try { window.localStorage.setItem("pp_health_theme", nx); } catch(e){} renderSettings(); }
   }
   var fmtShort = function(d){ return d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" }) : ""; };
@@ -22144,7 +22154,7 @@
         { title:"Money", note:"Every transaction and balance reading saved from the banks, as read (V2.1: the raw ledger).", items:[{ title:"Every transaction, day by day", sub:"The raw ledger · all banks and accounts", act:"go", arg:"ledger" }, { title:"Every balance reading per account", sub:"The raw ledger › Balances", act:"go", arg:"ledger/balances" }, { title:"The Money page", sub:"Money › net worth, spending, loans", act:"go", arg:"finance" }] },
         { title:"Trackers", note:"Lines ticked or filled in day by day.", items:[{ title:"Daily log", sub:"Health › Daily log", meta:vars + (vars === 1 ? " line" : " lines") + " · " + entries + " entries", act:"go", arg:"health/dailylog" }] },
         { title:"Time", note:"Hours counted from tasks, events, habits and workouts.", items:[{ title:"Hours per area and per week", sub:"Time › Past", act:"go", arg:"time/past" }, { title:"One day, with every number of that day", sub:"Day and trends", act:"go", arg:"day" }] }
-      ] };
+      ].concat(numbersLocationMusic()) };
   }
   // The Health pages keep their own Auto / Light / Dark choice (it moved here from the Health header in the redesign)
   var HEALTH_THEMES = ["auto", "light", "dark"];
@@ -22164,7 +22174,7 @@
   function locationSettingsSection(){
     loadOwnStatus();
     var st = ownStatus && ownStatus.s, url = SUPABASE_URL + "/functions/v1/owntracks";
-    if(!ownStatus) return { title:"Location", items:[{ title:"Phone (OwnTracks)", sub:"Reading the connection…" }] };
+    if(!ownStatus) return { title:"Location", items:[{ title:"Phone (OwnTracks)", sub:"Reading the connection…" }].concat(timelineSettingsItems()) };
     var last = st && st.last_ping_at ? new Date(st.last_ping_at) : null;
     var lastTxt = last ? (last.toDateString() === new Date().toDateString() ? "today " : last.toLocaleDateString("en-GB", { day:"numeric", month:"short" }) + " ") + last.toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" }) : null;
     var items = [];
@@ -22172,6 +22182,8 @@
     else items.push({ title:"Phone (OwnTracks): no point has arrived yet", sub:"In OwnTracks › Preferences › Connection: Mode HTTP · URL " + url + " · Username " + ((st && st.owntracks_user) || "the one on Places and map") + " · Password: " + (st && st.owntracks_token_hash ? "the one you made on Places and map (make a new one there if it is lost)" : "make it on Places and map › ⚙ tracking") + ". On a Samsung phone set OwnTracks' battery use to Unrestricted." });
     items.push({ title:(st && st.paused) ? "Location tracking is paused" : "Pause location tracking", sub:(st && st.paused) ? "New points from the phone are ignored · click to resume" : "On · click to pause (points sent while paused are ignored)", act:"locpause" });
     items.push({ title:"Tracking settings", sub:"The phone's login, how long points are kept · on Places and map", act:"loctrack" });
+    loadSyncStatus();
+    items = items.concat(timelineSettingsItems());
     return { title:"Location", items:items };
   }
   function settingsModel(){
@@ -22180,6 +22192,8 @@
       sections:[
         { title:"Appearance", items:[{ title:"Switch between light and dark", sub:"Now: " + currentTheme(), act:"click", arg:"themeToggleBtn" }, { title:"Health pages: Auto, Light or Dark", sub:"Now: " + healthThemeLabel() + " · click to change (Auto follows the planner)", act:"healththeme" }] },
         { title:"My week", note:"Work days, work start and end, and the sleep window: what work hours and free hours are computed from. Until you set them, work hours are not counted and free hours say \u201cassumed\u201d.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › My week", act:"go", arg:"time/myweek" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
+        healthSyncSection(),
+        musicSettingsSection(),
         locationSettingsSection(),
         { title:"My data", items:[{ title:"Export everything", sub:"A file with all your planner data", act:"click", arg:"exportDataBtn" }, { title:"Trash", sub:"Archived items; nothing is deleted", act:"click", arg:"openTrashBtn" }] },
         { title:"Account", items:[{ title:"Signed in", sub:mail.trim() || "—" }, { title:"Sign out", act:"click", arg:"signOutBtn" }] }
@@ -22201,7 +22215,7 @@
      What lifts you; the numbers come from PPSpirit (supabase/functions/_shared/spirit.js), the same code as the
      connector. The page reads and writes its own tables; the journal only changes when the owner clicks
      [ Add to journal ] on a suggestion. The old placeholder (spiritModel) is kept, unused. Bump SPIRIT_VER on changes. */
-  var SPIRIT_VER = "4", spiritLoading = null, spiritHandle = null;
+  var SPIRIT_VER = "5", spiritLoading = null, spiritHandle = null, spiritWantView;   // no initializer: the boot route (#spirit/music) sets it before this line runs
   function spiritLoadScripts(){
     if(window.PPSpiritPage && window.PPSpirit && window.PPMatrix) return Promise.resolve();
     if(spiritLoading) return spiritLoading;
@@ -22215,15 +22229,262 @@
     var host = document.getElementById("spiritSection");
     spiritLoadScripts().then(function(){
       if(activeSection !== "spirit") return;
-      if(spiritHandle){ spiritHandle.update({ theme:currentTheme(), today:todayStr(), reload:true }); return; }
+      if(spiritHandle){ var wv = spiritWantView; spiritWantView = null; spiritHandle.update({ theme:currentTheme(), today:todayStr(), reload:true, view:wv || undefined }); return; }
+      if(spiritWantView){ try { window.localStorage.setItem("pp_spirit_view", spiritWantView); } catch(e){} spiritWantView = null; }
       spiritHandle = window.PPSpiritPage.mount(host, { sb:sb, userId:currentUser ? currentUser.id : null, today:todayStr(), theme:currentTheme(), uiBase:"shared/ui/", ver:"2", css:"spirit/spirit.css?v=" + SPIRIT_VER,
-        toast:toast, undo:pushUndo,
+        toast:toast, undo:pushUndo, loadMusic:musicLoadScripts, onMusicAct:musicAct,
         onJournalAdded:function(){ loadAll().then(function(){ renderAll(); }); },
         onOpenPillar:function(k){ showSection({ health:"health", money:"finance", time:"time", work:"work", people:"people", spirit:"spirit", admin:"plan", planner:"plan", skills:"plan" }[k] || "character"); } });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Spirit page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
     });
+  }
+  /* V2.8: Music (Spirit › Music), the Spotify sign-in, the history and Timeline uploads, and the sync status of Garmin,
+     Spotify and the Timeline (table sync_status, one row per service). The page never sees a token: the Spotify sign-in
+     (Authorization Code with PKCE) hands its one-time code to the music-sync function, which keeps the refresh token
+     where only the functions can read it. Bump V28_VER with changes to the files loaded here. */
+  var V28_VER = "1", ppScriptsLoading = {};
+  function ppScript(src){
+    if(ppScriptsLoading[src]) return ppScriptsLoading[src];
+    ppScriptsLoading[src] = new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ ppScriptsLoading[src] = null; reject(new Error(src)); }; document.head.appendChild(el); });
+    return ppScriptsLoading[src];
+  }
+  function musicLoadScripts(){
+    return Promise.all([window.PPZip ? null : ppScript("shared/zip.js?v=" + V28_VER), window.PPMusic ? null : ppScript("supabase/functions/_shared/music.js?v=" + V28_VER)])
+      .then(function(){ return window.PPMusicView ? null : ppScript("spirit/music.js?v=" + V28_VER); });
+  }
+  function timelineUploadScripts(){
+    return Promise.all([window.PPZip ? null : ppScript("shared/zip.js?v=" + V28_VER), window.PPTimeline ? null : ppScript("supabase/functions/_shared/timeline.js?v=" + V28_VER), ppPlacesReady()])
+      .then(function(){ return window.PPTimelineUpload ? null : ppScript("time/upload.js?v=" + V28_VER); });
+  }
+  // sync_status rows, read when Settings, Numbers, Home or Health need them (20 s cache)
+  var syncStatus = null, syncStatusAt = 0, syncStatusWaiting = null;
+  function loadSyncStatus(force){
+    if(!force && syncStatus && Date.now() - syncStatusAt < 20000) return Promise.resolve(syncStatus);
+    if(syncStatusWaiting && !force) return syncStatusWaiting;
+    syncStatusAt = Date.now();
+    syncStatusWaiting = Promise.all([
+      sb.from("sync_status").select("service,last_ok_at,last_attempt_at,last_failed_at,last_failed_for,reason_code,reason,fail_streak,last_days,detail,meta,updated_at"),
+      sb.from("sync_keys").select("service,created_at,last_used_at")
+    ]).then(function(r){
+      var s = { ok:!(r[0] && r[0].error), keys:{} };
+      ((r[0] && r[0].data) || []).forEach(function(x){ s[x.service] = x; });
+      ((r[1] && r[1].data) || []).forEach(function(x){ s.keys[x.service] = x; });
+      syncStatus = s; syncStatusWaiting = null; return s;
+    }, function(){ syncStatusWaiting = null; return syncStatus || { ok:false, keys:{} }; });
+    return syncStatusWaiting;
+  }
+  // a service is "failing" while its last failure is newer than its last success
+  function syncFailing(row){ return !!(row && row.last_failed_at && (!row.last_ok_at || row.last_failed_at > row.last_ok_at) && row.reason); }
+  function syncWhen(ts){ if(!ts) return ""; var d = new Date(ts); return (d.toDateString() === new Date().toDateString() ? "today" : d.toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" })) + " " + d.toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" }); }
+  function syncDay(d){ return d ? new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" }) : ""; }
+  window.ppSyncStatus = function(){ return loadSyncStatus(); };   // for the Health and Home pages
+  // the user's session token for calls to the planner's own functions (never put in a URL)
+  async function ppAuthHeader(){ var s = await sb.auth.getSession(); var t = s && s.data && s.data.session && s.data.session.access_token; return t ? { Authorization:"Bearer " + t, apikey:SUPABASE_ANON_KEY, "Content-Type":"application/json" } : null; }
+  async function ppCallFunction(path, body){
+    var h = await ppAuthHeader(); if(!h) throw new Error("Sign in first.");
+    var res = await fetch(SUPABASE_URL + "/functions/v1/" + path, { method:"POST", headers:h, body:JSON.stringify(body || {}) });
+    var j = {}; try { j = await res.json(); } catch(e){ j = {}; }
+    if(!res.ok) throw new Error(j.error || ("The planner answered " + res.status + "."));
+    return j;
+  }
+
+  /* ---------- Spotify sign-in (PKCE) ---------- */
+  var SPOTIFY_SCOPES = "user-read-recently-played user-top-read";
+  function spotifyClientId(){ var m = syncStatus && syncStatus.spotify && syncStatus.spotify.meta; return (m && m.client_id) || safeGet(window.localStorage, "pp_spotify_client") || ""; }
+  function spotifyRedirect(){ return location.origin + location.pathname; }
+  function b64url(bytes){ return btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+  function spotifySetClient(){
+    var cur = spotifyClientId();
+    var v = window.prompt("The Client ID of your Spotify app (developer.spotify.com › Dashboard › your app › Settings). It is not a secret.\n\nRedirect URI to register there: " + spotifyRedirect(), cur);
+    if(v == null) return false;
+    v = String(v).trim();
+    if(!/^[A-Za-z0-9]{16,64}$/.test(v)){ toast("That doesn't look like a Spotify Client ID (letters and digits, usually 32)."); return false; }
+    try { window.localStorage.setItem("pp_spotify_client", v); } catch(e){}
+    toast("Spotify Client ID saved on this device.");
+    if(activeSection === "settings") renderSettings();
+    return true;
+  }
+  async function spotifyConnect(){
+    if(location.hostname === "localhost"){ toast("Spotify does not accept “localhost”. Open the planner at http://127.0.0.1:" + (location.port || "80") + location.pathname + " and connect from there."); return; }
+    await loadSyncStatus();
+    if(!spotifyClientId() && !spotifySetClient()) return;
+    var verifier = b64url(crypto.getRandomValues(new Uint8Array(48))), state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    var challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+    try { sessionStorage.setItem("pp_sp_pkce", JSON.stringify({ v:verifier, s:state, c:spotifyClientId(), r:spotifyRedirect(), at:Date.now() })); } catch(e){ toast("This browser blocks session storage, so the Spotify sign-in can't finish here."); return; }
+    var q = new URLSearchParams({ client_id:spotifyClientId(), response_type:"code", redirect_uri:spotifyRedirect(), code_challenge_method:"S256", code_challenge:challenge, scope:SPOTIFY_SCOPES, state:state });
+    location.assign("https://accounts.spotify.com/authorize?" + q.toString());
+  }
+  // back from Spotify: ?code=…&state=… (or ?error=…). The code goes to music-sync in the request body; the address is cleaned at once.
+  async function spotifyReturnCheck(){
+    var p = new URLSearchParams(location.search), st = p.get("state");
+    if(!st || (!p.get("code") && !p.get("error"))) return;
+    var saved = null; try { saved = JSON.parse(sessionStorage.getItem("pp_sp_pkce") || "null"); } catch(e){ saved = null; }
+    if(!saved || saved.s !== st) return;   // not ours
+    var code = p.get("code"), err = p.get("error");
+    try { sessionStorage.removeItem("pp_sp_pkce"); } catch(e){}
+    history.replaceState(null, "", location.pathname + "#spirit/music");
+    if(err || !code){ toast(err === "access_denied" ? "Spotify sign-in was cancelled." : "Spotify sign-in did not finish. Try again from Settings › Music."); return; }
+    toast("Connecting Spotify…");
+    try {
+      var j = await ppCallFunction("music-sync/connect", { client_id:saved.c, code:code, verifier:saved.v, redirect_uri:saved.r });
+      toast("Spotify connected" + (j.first && j.first.ok ? ": " + (j.first.added || 0) + " recent plays read." : ". The first read will follow."));
+    } catch(e){ toast("Spotify: " + e.message); }
+    loadSyncStatus(true);
+    spiritWantView = "music"; showSection("spirit");
+    if(spiritHandle) spiritHandle.update({ view:"music", reload:true });
+  }
+  async function spotifyDisconnect(){
+    if(!window.confirm("Disconnect Spotify? The plays already saved stay; new plays stop arriving until you connect again.")) return;
+    try { await ppCallFunction("music-sync/disconnect", {}); toast("Spotify disconnected."); } catch(e){ toast("Spotify: " + e.message); }
+    await loadSyncStatus(true); if(activeSection === "settings") renderSettings();
+  }
+  async function musicSyncNow(){
+    toast("Reading Spotify…");
+    try { var j = await ppCallFunction("music-sync/sync", {}); toast(j.ok ? "Spotify read: " + (j.added || 0) + " new plays." : "Spotify: " + (j.reason || "the read failed") + "."); }
+    catch(e){ toast("Spotify: " + e.message); }
+    await loadSyncStatus(true);
+  }
+  function musicUploadOpen(done){
+    Promise.all([musicLoadScripts(), timelineUploadScripts(), loadSyncStatus()]).then(function(){
+      var hu = syncStatus && syncStatus.spotify && syncStatus.spotify.meta && syncStatus.spotify.meta.history_upload;
+      window.PPTimelineUpload.dialog({ title:"Upload Spotify history", accept:".zip,.json,application/zip,application/json",
+        lastText:hu ? "Last upload " + syncDay(hu.at) + (hu.to ? ", covers up to " + syncDay(hu.to) : "") + "." : "",
+        intro:'On spotify.com: Account › <b>Privacy settings</b> › <b>Download your data</b> › tick <b>Extended streaming history</b>. Spotify emails a zip within a few days; pick it here (or its Streaming_History_Audio JSON files).',
+        note:"The file is read in this browser and never stored. Only plays the planner does not have yet are added.",
+        run:function(files, say){ return window.PPMusicView.upload(files, { sb:sb, userId:currentUser && currentUser.id }, say); },
+        onDone:function(){ loadSyncStatus(true); if(done) done(); } });
+    }).catch(function(e){ console.warn(e); toast("The upload couldn't open. Check your connection."); });
+  }
+  // what the Music page's buttons ask the planner to do
+  function musicAct(a, done){
+    if(a === "connect") spotifyConnect();
+    else if(a === "sync") musicSyncNow().then(function(){ if(done) done(); });
+    else if(a === "upload") musicUploadOpen(done);
+  }
+
+  /* ---------- Timeline upload (Places and map, the Places view, Settings › Location) ---------- */
+  function timelineLastText(){
+    var t = syncStatus && syncStatus.timeline, d = t && t.detail;
+    return t && t.last_ok_at ? "Timeline last imported: " + syncDay(t.last_ok_at) + (d && d.covers_to ? ", covers up to " + syncDay(d.covers_to) : "") + "." : "";
+  }
+  function timelineUploadOpen(){
+    Promise.all([timelineUploadScripts(), loadSyncStatus()]).then(function(){
+      window.PPTimelineUpload.open({ sb:sb, userId:currentUser && currentUser.id, lastText:timelineLastText(),
+        // the first import's later steps: saved places matched and frequent places found on the next read; trips away proposed on the Life map
+        afterImport:function(){ timeLocCache = null; return timeLocation(null).then(function(L){ return { trips:L && L.added ? L.added.length : 0 }; }); },
+        onDone:function(){
+          timeLocCache = null; loadSyncStatus(true);
+          if(typeof locFetchPings === "function" && state) locFetchPings(locRecentSince()).then(function(r){ if(r && !r.error){ state.gpsPings = (r.data || []).map(locMapGpsRow); if(activeSection === "location"){ locRenderHistoryLayer(); locRefreshHeatLayer(); } } }, function(){});
+          if(activeSection === "settings") renderSettings();
+        } });
+    }).catch(function(e){ console.warn(e); toast("The upload couldn't open. Check your connection."); });
+  }
+  window.ppTimelineUpload = timelineUploadOpen;   // for the Places view (time/places.js)
+
+  /* ---------- Garmin sync key ---------- */
+  async function garminMakeKey(){
+    var had = syncStatus && syncStatus.keys && syncStatus.keys.garmin;
+    if(had && !window.confirm("Make a new Garmin sync key? The old one stops working at once; put the new one into GitHub as PLANNER_SYNC_KEY.")) return;
+    var key = "pps_" + b64url(crypto.getRandomValues(new Uint8Array(32)));
+    var hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))).map(function(b){ return b.toString(16).padStart(2, "0"); }).join("");
+    var r = await sb.from("sync_keys").upsert({ user_id:currentUser && currentUser.id, service:"garmin", key_hash:hash, created_at:new Date().toISOString(), last_used_at:null }, { onConflict:"user_id,service" });
+    if(r.error){ dbErrorToast(r.error, "Couldn't make the key (has the V2.8 migration been run?)"); return; }
+    loadSyncStatus(true);
+    ppShowOnce("Garmin sync key (shown once)", key,
+      "Copy it, then in a terminal in the planner folder run:<br><code>gh secret set PLANNER_SYNC_KEY --repo majdmurad-mm/personal-planner</code><br>and paste it when asked. It can only write health data. Closing this window hides it for good; make a new one if it is lost.");
+  }
+  // a one-time secret in a small dialog (never in a toast, a URL or the console)
+  function ppShowOnce(title, secret, html){
+    var host = document.createElement("div"); host.className = "pp-upload-dlg"; host.setAttribute("role", "dialog"); host.setAttribute("aria-modal", "true"); host.setAttribute("aria-label", title);
+    host.innerHTML = '<div class="pud-card"><h2>' + escapeHtml(title) + '</h2><p><code class="pp-once" style="word-break:break-all;user-select:all">' + escapeHtml(secret) + '</code></p><p class="pud-note">' + html + '</p><div class="pud-actions" style="gap:8px"><button type="button" class="pud-close pp-copy">Copy</button><button type="button" class="pud-close pp-x">Close</button></div></div>';
+    timelineUploadScripts().catch(function(){}).then(function(){
+      if(!document.getElementById("ppUploadCss") && window.PPTimelineUpload){ var tmp = window.PPTimelineUpload.dialog({ title:"", intro:"", note:"", accept:"" }); tmp.remove(); }
+    });
+    document.body.appendChild(host);
+    var close = function(){ secret = null; host.remove(); };
+    host.querySelector(".pp-x").addEventListener("click", close);
+    host.querySelector(".pp-copy").addEventListener("click", function(){ try { navigator.clipboard.writeText(secret); toast("Copied."); } catch(e){} });
+    host.addEventListener("keydown", function(e){ if(e.key === "Escape") close(); });
+    setTimeout(function(){ host.querySelector(".pp-copy").focus(); }, 30);
+  }
+  var GARMIN_RUN_URL = "https://github.com/majdmurad-mm/personal-planner/actions/workflows/garmin-sync.yml";
+
+  /* ---------- Settings sections ---------- */
+  function healthSyncSection(){
+    loadSyncStatus().then(function(){ if(activeSection === "settings" && !healthSyncSection.drawn){ healthSyncSection.drawn = true; renderSettings(); } });
+    var g = syncStatus && syncStatus.garmin, key = syncStatus && syncStatus.keys && syncStatus.keys.garmin, items = [];
+    if(!syncStatus) return { title:"Health", items:[{ title:"Garmin sync", sub:"Reading…" }] };
+    if(syncFailing(g)) items.push({ title:"⚠ " + g.reason, sub:"Failed " + syncWhen(g.last_failed_at) + (g.fail_streak > 1 ? " · " + g.fail_streak + " times in a row" : "") });
+    items.push({ title:"Garmin sync: " + (g && g.last_ok_at ? "last ok " + syncWhen(g.last_ok_at) + (g.last_days ? " · " + g.last_days + (g.last_days === 1 ? " day" : " days") : "") : "not run yet"),
+      sub:"Every morning about 07:30 (Berlin) from GitHub. " + (g && g.meta && g.meta.backfill_done_at ? "The gaps since 16 Oct are filled." : "The first run fills the gaps since 16 Oct.") });
+    items.push({ title:key ? "Make a new Garmin sync key" : "Make the Garmin sync key", sub:key ? "A key is set (" + syncDay(key.created_at) + (key.last_used_at ? ", last used " + syncWhen(key.last_used_at) : ", not used yet") + "). The new one replaces it." : "Shown once; it goes into GitHub as PLANNER_SYNC_KEY and can only write health data.", act:"garminkey" });
+    items.push({ title:"Run the Garmin sync now", sub:"Opens the workflow on GitHub › Run workflow", act:"open", arg:GARMIN_RUN_URL });
+    return { title:"Health", items:items };
+  }
+  function musicSettingsSection(){
+    var s = syncStatus && syncStatus.spotify, m = (s && s.meta) || {}, items = [];
+    if(!syncStatus) return { title:"Music", items:[{ title:"Spotify", sub:"Reading…" }] };
+    var connected = !!m.connected_at && (!s || s.reason_code !== "not_connected");
+    if(syncFailing(s)) items.push({ title:"⚠ " + s.reason, sub:"Failed " + syncWhen(s.last_failed_at), act:s.reason_code === "login_expired" ? "spotifyconnect" : null });
+    items.push({ title:connected ? "Spotify: connected" + (s && s.last_ok_at ? " · last read " + syncWhen(s.last_ok_at) : "") : "Connect Spotify", sub:connected ? "Recently played, every two hours · top lists weekly" : (spotifyClientId() ? "Sign in once with Spotify (read-only: recently played and top lists)" : "First set the Client ID of your Spotify app (below)"), act:connected ? "spotifysync" : "spotifyconnect" });
+    items.push({ title:"Spotify app Client ID", sub:(spotifyClientId() ? "Set · " : "Not set · ") + "redirect URI to register: " + spotifyRedirect(), act:"spotifyclient" });
+    items.push({ title:"Upload Spotify history", sub:m.history_upload ? "Last upload " + syncDay(m.history_upload.at) + (m.history_upload.to ? ", covers up to " + syncDay(m.history_upload.to) : "") : "The extended streaming history zip from Spotify", act:"musicupload" });
+    items.push({ title:"Open Music", sub:"Spirit › Music", act:"go", arg:"spirit/music" });
+    if(connected) items.push({ title:"Disconnect Spotify", sub:"Saved plays stay", act:"spotifydisconnect" });
+    return { title:"Music", items:items };
+  }
+  function timelineSettingsItems(){
+    return [{ title:"Upload Timeline export", sub:timelineLastText() || "The on-device Timeline export (JSON or zipped) or a Takeout file · only new days are added", act:"timelineupload" }];
+  }
+
+  /* ---------- Numbers: Location and Music ---------- */
+  var numbersExtra = null, numbersExtraAt = 0;
+  function loadNumbersExtra(){
+    if(Date.now() - numbersExtraAt < 60000) return; numbersExtraAt = Date.now();
+    var head = function(t, f){ return f(sb.from(t).select("*", { count:"exact", head:true })).then(function(r){ return r.count || 0; }, function(){ return null; }); };
+    Promise.all([
+      loadSyncStatus(),
+      sb.from("location_visits").select("start_time").is("archived_at", null).order("start_time").limit(1).then(function(r){ return r.data && r.data[0] ? r.data[0].start_time : null; }, function(){ return null; }),
+      sb.from("gps_pings").select("recorded_at").order("recorded_at").limit(1).then(function(r){ return r.data && r.data[0] ? r.data[0].recorded_at : null; }, function(){ return null; }),
+      Promise.resolve(null),
+      head("points_of_interest", function(q){ return q.is("archived_at", null); }),
+      sb.from("milestones").select("id", { count:"exact", head:true }).eq("legacy_table", "location").is("archived_at", null).then(function(r){ return r.count || 0; }, function(){ return null; }),
+      head("music_plays", function(q){ return q.is("archived_at", null); }),
+      sb.from("music_plays").select("played_at").is("archived_at", null).order("played_at").limit(1).then(function(r){ return r.data && r.data[0] ? r.data[0].played_at : null; }, function(){ return null; }),
+      sb.from("location_settings").select("paused,last_ping_at").maybeSingle().then(function(r){ return r.data || null; }, function(){ return null; }),
+      Promise.resolve(timeLocCache ? timeLocCache.v : null).then(function(v){ if(v) return v;
+        // without the Time page's cache: the stays (start, end, place) and saved places are enough for days and frequent places
+        return Promise.all([ppPlacesReady(), ppAllRows(function(a, b){ return sb.from("location_visits").select("start_time,end_time,lat,lng,source,semantic_type,archived_at").is("archived_at", null).order("start_time").range(a, b); }),
+          sb.from("points_of_interest").select("id,name,lat,lng,archived_at,liked,status,category").is("archived_at", null).then(function(q){ return q.data || []; }, function(){ return []; })])
+          .then(function(x){ return { visits:x[1], pings:[], places:x[2], names:[], quick:true }; }, function(){ return null; }); })
+    ]).then(function(r){
+      var first = [r[1], r[2]].filter(Boolean).sort()[0] || null;
+      var L = r[9], freq = null, days = r[3];
+      if(L && window.PPPlaces){ try { if(days == null){ var dd = {}; (L.visits || []).forEach(function(v){ dd[window.PPPlaces.date(v.start_time)] = 1; dd[window.PPPlaces.date(v.end_time)] = 1; }); (L.pings || []).forEach(function(p){ dd[window.PPPlaces.date(p.recorded_at)] = 1; }); days = Object.keys(dd).length; } freq = window.PPPlaces.known(L.visits, L.places, L.names).length; } catch(e){} }
+      numbersExtra = { first:first, days:days, places:r[4], trips:r[5], plays:r[6], playsFrom:r[7], loc:r[8], freq:freq };
+      if(activeSection === "numbers") renderAll();
+    });
+  }
+  function numbersLocationMusic(){
+    loadNumbersExtra();
+    var x = numbersExtra || {}, s = syncStatus || {}, t = s.timeline, sp = s.spotify, own = x.loc;
+    var range = x.first ? syncDay(x.first).replace(/^\d+ /, "") + " to now" : "No location history yet";
+    var locSub = [range, x.days != null ? x.days + " days with data" : null, t && t.last_ok_at ? "last import " + syncDay(t.last_ok_at) : null,
+      "OwnTracks " + (own ? (own.paused ? "paused" : (own.last_ping_at ? "on" : "not connected")) : "off")].filter(Boolean).join(" · ");
+    var musicSub = x.plays ? [x.plays.toLocaleString("en-GB") + " plays", x.playsFrom ? syncDay(x.playsFrom).replace(/^\d+ /, "") + " to now" : null, sp && sp.last_ok_at ? "last sync " + syncWhen(sp.last_ok_at) : null].filter(Boolean).join(" · ") : (sp && sp.meta && sp.meta.connected_at ? "Connected · no plays read yet" : "Not connected yet");
+    return [
+      { title:"Location", note:"Where the days were spent, from the phone and the Timeline imports. No coordinates here; the map has them.", items:[
+        { title:"Location history", sub:locSub, act:"go", arg:"location" },
+        { title:"Saved and frequent places", sub:(x.places != null ? x.places + " saved" : "Saved places") + (x.freq != null ? " · " + x.freq + " frequent" : "") , act:"go", arg:"time/places" },
+        { title:"Trips", sub:(x.trips != null ? x.trips + (x.trips === 1 ? " trip" : " trips") + " found in the location history" : "Trips away") + " · Trips away and the Life timeline", act:"go", arg:"time/past/life" },
+        { title:"Upload Timeline export", sub:timelineLastText() || "Add the days the phone kept since the last import", act:"timelineupload" }
+      ] },
+      { title:"Music", note:"Spotify: recently played every two hours, plus the history you upload.", items:[
+        { title:"Music", sub:musicSub, meta:syncFailing(sp) ? "sync failed" : "", act:"go", arg:"spirit/music" }
+      ] }
+    ];
   }
   function renderSkills(){ renderPillarPage("skills", skillsModel); }   // Skills is parked (3 Dec): its route lands on Planner
   var planWant = null;
@@ -22545,7 +22806,7 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
-  var DAY_VER = "10", dayLoading = null, dayHandle = null, dayLog = null;
+  var DAY_VER = "11", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore && window.PPMood && window.PPPillars && window.PPPlaces && window.PPDayTimeline && window.PPDayMap) return Promise.resolve();
     if(dayLoading) return dayLoading;
@@ -22558,7 +22819,18 @@
   function D_add1(d){ var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }
   /* V2.4: the whole day in one call (get_day_bundle, migration 20261219018100); the older per-table reads are kept as
      the fallback for when the function isn't there. */
+  // V2.8: the day's music plays come with the day (Berlin days, so a little before and after the range in UTC)
   async function dayLoad(from, to){
+    var music = (window.PPMusic ? Promise.resolve() : ppScript("supabase/functions/_shared/music.js?v=" + V28_VER).catch(function(){})).then(function(){
+      return sb.from("music_plays").select("played_at,track_key,track_name,artist_names,album_name,ms_played,duration_ms").is("archived_at", null)
+        .gte("played_at", new Date(new Date(from + "T00:00:00Z").getTime() - 3 * 3600000).toISOString()).lte("played_at", new Date(new Date(to + "T23:59:59Z").getTime() + 3 * 3600000).toISOString()).order("played_at").limit(3000)
+        .then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; });
+    });
+    var both = await Promise.all([dayLoadCore(from, to), music]);
+    if(both[0]) both[0].music = both[1];
+    return both[0];
+  }
+  async function dayLoadCore(from, to){
     try{
       var both = await Promise.all([sb.rpc("get_day_bundle", { p_from:from, p_to:to }), sb.rpc("get_day_bundle_contacts", { p_from:from, p_to:to })]), bnd = both[0];
       if(!bnd.error && bnd.data && bnd.data.loc){

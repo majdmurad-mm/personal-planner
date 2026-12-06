@@ -155,6 +155,10 @@ h1{font:500 clamp(26px,5cqw,40px)/1.1 var(--disp);letter-spacing:-.01em;margin-t
 .tl-ser polyline{fill:none;stroke:var(--c);stroke-width:1.6;vector-effect:non-scaling-stroke}
 .tl-ser polygon.area{fill:color-mix(in srgb,var(--c) 18%,transparent);stroke:none}
 .tl-ser line{stroke-width:2;vector-effect:non-scaling-stroke}
+/* V2.8: the heart rate is a thin line, without the area under it */
+.tl-ser.thin{top:8px;height:18px}.tl-ser.thin polyline{stroke-width:1.2;opacity:.9}
+/* V2.8: the top artists of the day */
+.mu-day ol{margin:0;padding:0 16px 14px 34px;display:grid;gap:4px}.mu-day li{font-size:14px}.mu-day li small{color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
 .lv-rest{stroke:#4F8FB8;--c:#4F8FB8}.lv-low{stroke:#3E9A6A;--c:#3E9A6A}.lv-medium{stroke:#D08A1E;--c:#D08A1E}.lv-high{stroke:#C4452D;--c:#C4452D}
 .tl-it:hover,.tl-it:focus-visible{z-index:4;filter:brightness(1.06);box-shadow:0 0 0 2px var(--text)}
 .tl-ser:hover,.tl-ser:focus-visible{box-shadow:inset 0 0 0 2px var(--text)}

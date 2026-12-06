@@ -4,7 +4,8 @@
    html(model, o) draws it. A lane without data that day is left out, never drawn as zero.
    Axis: 00:00 to 24:00, starting at the previous evening's bedtime when the night began before midnight, so the sleep
    block is whole. Times are Europe/Berlin (raw times are ISO instants or local HH:MM).
-   Lanes, top to bottom: Sleep, Stress, Body battery, Places, Training, Notes and words, Things, Money.
+   Lanes, top to bottom: Sleep, Stress, Heart rate (V2.8, a thin line), Body battery, Places, Music (V2.8), Training,
+   Notes and words, Things, Money.
    Privacy: a journal entry (a reflection note) is only "journal entry", never its title or text; health notes are not
    on the timeline at all. Money amounts follow Hide €. */
 (function () {
@@ -50,6 +51,15 @@
     } else if (h && h.stress_avg != null) {
       lanes.push({ key: "stress", label: "Stress", pillar: "health", note: "average only", items: [{ kind: "band", s: 0, e: 1440, title: "Stress average " + h.stress_avg + " (" + TL.STRESS(h.stress_avg) + ")", short: "average only · " + h.stress_avg, detail: "Only the day's average is stored. The stress timeline appears once a sync sends it (upsert_health stress_series).", level: TL.STRESS(h.stress_avg) }] });
     }
+    // V2.8 Heart rate: Garmin's 5-minute averages as a thin line under stress, scaled between the day's lowest and highest
+    if (h && Array.isArray(h.heart_rate_series) && h.heart_rate_series.length > 1) {
+      var hr = h.heart_rate_series.map(function (p) { return { m: Math.round(+p[0] * 60), raw: +p[1] }; }).filter(function (p) { return p.raw > 0 && isFinite(p.m); });
+      if (hr.length > 1) {
+        var lo = Math.min.apply(null, hr.map(function (p) { return p.raw; })), hi = Math.max.apply(null, hr.map(function (p) { return p.raw; })), rng = Math.max(20, hi - lo);
+        hr.forEach(function (p) { p.v = Math.round((p.raw - lo) / rng * 1000) / 10; });
+        lanes.push({ key: "heart", label: "Heart rate", pillar: "health", note: lo + "–" + hi + " bpm", items: [{ kind: "series", thin: true, pts: hr, max: 100, title: "Heart rate", detail: "lowest " + lo + ", highest " + hi + " bpm" + (h.resting_hr != null ? " · resting " + h.resting_hr : "") + " · 5-minute averages" }] });
+      }
+    }
     // Body battery: only with intraday values
     if (h && Array.isArray(h.body_battery_curve) && h.body_battery_curve.length > 1) {
       var bp = h.body_battery_curve.map(function (p) { return { m: Math.round(+p[0] * 60), v: +p[1] }; });
@@ -67,6 +77,20 @@
         detail: s.from + "–" + s.to + " · " + dur(s.minutes) + (s.km_from_home != null && s.kind !== "place" ? " · " + String(s.km_from_home).replace(".", ",") + " km from Home" : "") + " · " + (s.source === "import" ? "Google Timeline" : s.source.indexOf("owntracks") >= 0 ? "OwnTracks" : "live GPS"), unknown: s.kind === "unknown" }); });
       pd.trips.forEach(function (t, i) { items.push({ kind: "trip", pk: "t" + i, s: t.startMin, e: t.endMin, mode: t.mode, title: t.modeLabel, short: dur(t.minutes), detail: t.modeLabel + " · " + t.from + "–" + t.to + " · " + dur(t.minutes) + (t.distance_m ? " · " + String(Math.round(t.distance_m / 100) / 10).replace(".", ",") + " km" : "") }); });
       if (items.length) lanes.push({ key: "places", label: "Places", pillar: "time", items: items, source: pd.source, day: pd });
+    }
+    // V2.8 Music: listening sessions (plays less than 10 minutes apart joined), with the artists of each
+    if (raw.music && raw.music.length && window.PPMusic) {
+      var MU = window.PPMusic, di = MU.dayPlays(raw.music, date);
+      if (di.plays.length) {
+        var d0 = window.PPPlaces ? window.PPPlaces.dayStart(date) : new Date(date + "T00:00:00").getTime();
+        var ses = MU.lane(di, date, d0).map(function (se) {
+          var s = Math.round(se[0] * 60), e = Math.max(s + 4, Math.round(se[1] * 60)), by = {};
+          di.plays.forEach(function (p) { var ps = (new Date(p.start).getTime() - d0) / 60000; if (ps >= s - 1 && ps <= e && p.artist) by[p.artist] = (by[p.artist] || 0) + 1; });
+          var names = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }), n = 0; Object.keys(by).forEach(function (k) { n += by[k]; });
+          return { kind: "block", s: s, e: e, title: "Listening", short: names[0] || "", detail: clk(s) + "–" + clk(e) + " · " + n + (n === 1 ? " play" : " plays") + (names.length ? " · " + names.slice(0, 3).join(", ") + (names.length > 3 ? " and " + (names.length - 3) + " more" : "") : ""), open: { pillar: "spirit" } };
+        });
+        if (ses.length) lanes.push({ key: "music", label: "Music", pillar: "spirit", note: di.summary.plays + (di.summary.plays === 1 ? " play" : " plays") + " · " + String(di.summary.hours).replace(".", ",") + " h", items: ses, music: di });
+      }
     }
     // Training: Hevy workouts (start → start + duration), Garmin activities
     var tr = [], untimed = [];
@@ -144,7 +168,7 @@
           var poly = pts.map(function (p) { return X(p.m).toFixed(2) + "," + (100 - p.v / it.max * 100).toFixed(1); }).join(" ");
           var bands = it.level ? '<rect class="bd b-rest" x="0" y="75" width="100" height="25"/><rect class="bd b-low" x="0" y="50" width="100" height="25"/><rect class="bd b-medium" x="0" y="25" width="100" height="25"/><rect class="bd b-high" x="0" y="0" width="100" height="25"/>' : "";
           var segs = it.level ? pts.slice(1).map(function (p, i) { var a = pts[i], lv = TL.STRESS((a.v + p.v) / 2); return '<line class="lv-' + lv + '" x1="' + X(a.m).toFixed(2) + '" y1="' + (100 - a.v).toFixed(1) + '" x2="' + X(p.m).toFixed(2) + '" y2="' + (100 - p.v).toFixed(1) + '"/>'; }).join("") : '<polyline points="' + poly + '"/>';
-          row += '<button type="button" class="tl-it tl-ser" id="' + k + '" style="left:0;width:100%;--c:' + c + '" aria-label="' + aria + '" data-tip="' + esc(it.title + (it.detail ? " · " + it.detail : "")) + '"' + data + '><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + bands + (it.level ? "" : '<polygon class="area" points="' + X(pts[0].m).toFixed(2) + ",100 " + poly + " " + X(pts[pts.length - 1].m).toFixed(2) + ',100"/>') + segs + "</svg></button>";
+          row += '<button type="button" class="tl-it tl-ser' + (it.thin ? " thin" : "") + '" id="' + k + '" style="left:0;width:100%;--c:' + c + '" aria-label="' + aria + '" data-tip="' + esc(it.title + (it.detail ? " · " + it.detail : "")) + '"' + data + '><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + bands + (it.level || it.thin ? "" : '<polygon class="area" points="' + X(pts[0].m).toFixed(2) + ",100 " + poly + " " + X(pts[pts.length - 1].m).toFixed(2) + ',100"/>') + segs + "</svg></button>";
           return;
         }
         var s = it.s, e = it.e != null ? it.e : null;

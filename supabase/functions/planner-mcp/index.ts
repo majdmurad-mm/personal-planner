@@ -41,6 +41,8 @@ import "../_shared/spirit.js"; // sets globalThis.PPSpirit: mood, life force and
 import "../_shared/people.js"; // sets globalThis.PPPeopleScore: the connection score and bands (the People page uses the same code)
 import "../_shared/places.js"; // sets globalThis.PPPlaces: stays, trips and days away (the Day timeline and the Life map use the same code)
 import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
+import "../_shared/music.js"; // V2.8: sets globalThis.PPMusic: top lists, a day's plays and an artist's history (the Music page uses the same code)
+import { healthDayFields } from "../_shared/healthday.ts"; // V2.8: one Garmin day -> health_daily, shared with the nightly sync (health-ingest)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
 // deno-lint-ignore no-explicit-any
 const PPPlaces = (globalThis as any).PPPlaces;
@@ -472,10 +474,15 @@ tool("get_today_overview", {
   }),
   handler: async (args: { date?: string }) => {
     const date = args.date || berlinToday();
-    const [actionsR, eventsR, sleepR, next] = await Promise.all([
+    const [actionsR, eventsR, sleepR, next, syncR] = await Promise.all([
       owned("actions"), owned("events"), owned("health_daily").eq("date", date).maybeSingle(),
       date === berlinToday() ? hvNextSession().catch(() => null) : Promise.resolve(null),
+      owned("sync_status").select("service,reason,fail_streak,last_failed_at,last_ok_at").then((r: any) => r, () => ({ data: [] })),
     ]);
+    // V2.8: a sync that failed after its last success is part of the morning overview
+    // deno-lint-ignore no-explicit-any
+    const syncNotices = (((syncR && syncR.data) || []) as any[]).filter((s) => s.fail_streak > 0 && s.reason && (!s.last_ok_at || s.last_failed_at > s.last_ok_at))
+      .map((s) => ({ service: s.service, notice: s.reason, failuresInARow: s.fail_streak }));
     if (actionsR.error) return fail(actionsR.error.message);
     const acts = (actionsR.data || []).filter((a: any) => !a.archived_at && !a.someday);
     const due = acts.filter((a: any) => a.recurrence ? ccDates(a, date, date).length > 0 && !(a.recurrence_done || []).includes(date) : a.date === date && !a.done);
@@ -512,6 +519,7 @@ tool("get_today_overview", {
       overdue: { count: overdue.length, oldest: overdue.sort((a: any, b: any) => String(a.date).localeCompare(String(b.date))).slice(0, 3).map((a: any) => a.title) },
       sleep,
       nextGym: nx && nx.date ? { date: nx.date, time: nx.time, routine: nx.routine, trainedToday: nx.trainedToday } : null,
+      syncProblems: syncNotices.length ? syncNotices : undefined,
     });
   },
 });
@@ -3999,6 +4007,11 @@ tool("upsert_health_day", {
       .describe("V2.3: Garmin's stress timeline as [hour, stress], e.g. every 15 or 3 minutes: [[0.25,22],[0.5,25]]. Negative values (Garmin's 'rest' / 'activity' markers) are dropped. Feeds the Day timeline's stress lane"),
     stress_series: z.array(z.tuple([z.number().min(0).max(24), z.number().min(-2).max(100)])).max(480).nullable().optional().describe("same as stressSeries"),
     body_battery_series: z.array(z.tuple([z.number().min(0).max(24), z.number().min(0).max(100)])).max(480).nullable().optional().describe("V2.4: Garmin's all-day Body Battery as [hour, value] (same as bodyBatteryCurve); feeds the Day timeline's Body battery lane"),
+    heartRateSeries: z.array(z.tuple([z.number().min(0).max(24), z.number().min(0).max(250)])).max(480).nullable().optional()
+      .describe("V2.8: Garmin's heart rate through the day as [hour, bpm], every 5 minutes; a thin line under the Day page's stress curve"),
+    hrvReadings: z.array(z.tuple([z.number().min(-12).max(24), z.number().min(1).max(300)])).max(240).nullable().optional()
+      .describe("V2.8: the overnight HRV readings as [hour, ms]; hours before midnight are negative (-1.5 = 22:30 the evening before)"),
+    hrvWeeklyAvg: z.number().int().min(1).max(300).nullable().optional().describe("V2.8: Garmin's 7-day HRV average, ms"),
     stressAvg: pct(), stressLowMinutes: mins(), stressMediumMinutes: mins(), stressHighMinutes: mins(),
     steps: z.number().int().min(0).max(100000).nullable().optional(),
     stepsGoal: z.number().int().min(0).max(100000).nullable().optional().describe("Garmin's goal for that day"),
@@ -4010,20 +4023,7 @@ tool("upsert_health_day", {
   }),
   handler: async (a: any) => {
     const date = a.date || berlinToday();
-    const fields: Record<string, unknown> = {
-      sleep_score: a.sleepScore, sleep_minutes: a.sleepMinutes, bed_time: a.bedTime, wake_time: a.wakeTime,
-      deep_minutes: a.deepMinutes, light_minutes: a.lightMinutes, rem_minutes: a.remMinutes, awake_minutes: a.awakeMinutes,
-      sleep_stress: a.sleepStress, resting_hr: a.restingHr, hrv_avg: a.hrvAvg, hrv_status: a.hrvStatus, max_hr: a.maxHr,
-      body_battery_now: a.bodyBatteryNow, body_battery_high: a.bodyBatteryHigh, body_battery_low: a.bodyBatteryLow,
-      body_battery_charged: a.bodyBatteryCharged, body_battery_drained: a.bodyBatteryDrained, body_battery_curve: a.bodyBatteryCurve,
-      stress_avg: a.stressAvg, stress_low_minutes: a.stressLowMinutes, stress_medium_minutes: a.stressMediumMinutes,
-      stress_high_minutes: a.stressHighMinutes, steps: a.steps, steps_goal: a.stepsGoal, intensity_minutes: a.intensityMinutes,
-      active_calories: a.activeCalories, vo2_max: a.vo2Max, training_readiness: a.trainingReadiness, source: a.source,
-    };
-    if (a.body_battery_series !== undefined && a.bodyBatteryCurve === undefined) fields.body_battery_curve = a.body_battery_series;
-    const ss = a.stressSeries !== undefined ? a.stressSeries : a.stress_series;
-    // deno-lint-ignore no-explicit-any
-    if (ss !== undefined) fields.stress_series = ss === null ? null : ss.filter((p: any) => p[1] >= 0).map((p: any) => [Math.round(p[0] * 1000) / 1000, Math.round(p[1])]).sort((x: any, y: any) => x[0] - y[0]);
+    const fields: Record<string, unknown> = healthDayFields(a);
     if (!Object.values(fields).some((v) => v !== undefined)) return fail("Nothing to save: send at least one measured field.");
     const r = await healthUpsert("health_daily", { date }, fields, ["updated_at", "synced_at"]);
     if (r.error) return fail(r.error);
@@ -6126,22 +6126,30 @@ tool("list_knowledge_sources", {
   handler: () => odCall("/status"),
 });
 tool("get_sync_status", {
-  description: "When each source last synced: Garmin (health days, with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
+  description: "When each source last synced. V2.8: garmin.nightly and spotify say when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data), and how many failures in a row; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
   inputSchema: z.object({}),
   handler: async () => {
     // deno-lint-ignore no-explicit-any
     const one = async (q: any) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
-    const [h, w, l, f, od] = await Promise.all([
+    const [h, w, l, f, od, ss] = await Promise.all([
       one(owned("health_daily").is("archived_at", null).order("synced_at", { ascending: false }).limit(10).select("date,synced_at")),
       one(owned("workouts").is("archived_at", null).order("updated_at", { ascending: false }).limit(1).select("date,updated_at,source")),
       one(owned("location_settings").select("last_ping_at,paused").maybeSingle()),
       one(owned("fin_imports").order("created_at", { ascending: false }).limit(1).select("created_at")),
       // deno-lint-ignore no-explicit-any
       (odCall("/status") as any).then((r: any) => { try { return JSON.parse(r.content[0].text); } catch { return null; } }, () => null),
+      one(owned("sync_status").select("service,last_ok_at,last_failed_at,last_failed_for,reason_code,reason,fail_streak,last_days,detail")),
     ]);
+    // deno-lint-ignore no-explicit-any
+    const job = (k: string) => { const s = ((ss || []) as any[]).find((x) => x.service === k); if (!s) return null;
+      const failing = s.fail_streak > 0 && (!s.last_ok_at || s.last_failed_at > s.last_ok_at);
+      return { last_ok: s.last_ok_at, last_failure: s.last_failed_at, failure_reason: failing ? s.reason_code : undefined, notice: failing ? s.reason : undefined, failures_in_a_row: s.fail_streak || 0, last_count: s.last_days, detail: s.detail || undefined }; };
     // deno-lint-ignore no-explicit-any
     const hs = (h || []) as any[], partial = hs.filter((x) => String(x.date).slice(0, 10) < berlinToday() && (!x.synced_at || new Date(x.synced_at).getTime() < PPPlaces.dayStart(addDays(String(x.date).slice(0, 10), 1)))).map((x) => String(x.date).slice(0, 10));
     return ok({
+      garmin_nightly: job("garmin") || { note: "the nightly sync has not run yet" },
+      spotify: job("spotify") || { note: "Spotify is not connected yet" },
+      timeline: job("timeline"),
       garmin: hs.length ? { last_sync: hs[0].synced_at, latest_day: String(hs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0].date).slice(0, 10), partial_days: partial.length ? partial : undefined } : null,
       hevy: w && w[0] ? { last_change: w[0].updated_at, latest_workout: w[0].date } : null,
       owntracks: l ? { last_point: l.last_ping_at || null, paused: !!l.paused } : { last_point: null, note: "not set up yet" },
@@ -7345,13 +7353,13 @@ tool("mood", {
 tool("experience", {
   description: "The experiences log that fills life force. action add: date (or date and end_date), title, type (travel, concert, event, nice = a nice thing such as an outing or a good evening, inspiration = a talk, a book, an idea), size (small, medium, big), place, people (names or ids), note; a future date or status planned marks a plan (it shows ahead and counts once it happens). edit: id plus the fields to change. archive: id (kept, never deleted). tune: half_life_days and/or boosts (travel_base, travel_per_day, travel_max, concert, event, nice, inspiration, small, medium, big). list: recent and planned.",
   inputSchema: z.object({ action: z.enum(["add", "edit", "archive", "tune", "list"]), id: z.string().optional(), date: DAY.optional(), end_date: DAY.nullable().optional(), title: z.string().min(1).max(160).optional(), type: EXP_TYPE.optional(),
-    size: z.enum(["small", "medium", "big"]).optional(), status: z.enum(["done", "planned"]).optional(), place: z.string().max(160).nullable().optional(), people: z.array(z.string()).max(20).optional(), note: z.string().max(600).nullable().optional(),
+    size: z.enum(["small", "medium", "big"]).optional(), status: z.enum(["done", "planned"]).optional(), place: z.string().max(160).nullable().optional(), people: z.array(z.string()).max(20).optional(), note: z.string().max(600).nullable().optional(), artists: z.array(z.string().min(1).max(120)).max(40).optional().describe("V2.8: the artists a concert or festival had, so Music links them"),
     half_life_days: z.number().min(3).max(180).optional(), boosts: z.record(z.number().min(0).max(100)).optional() }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
     const today = berlinToday(), now = new Date().toISOString();
     if (a.action === "list") {
-      const r = await db.from("experiences").select("id,date,end_date,title,type,size,status,place").eq("user_id", OWNER).is("archived_at", null).order("date", { ascending: false }).limit(40);
+      const r = await db.from("experiences").select("id,date,end_date,title,type,size,status,place,artists").eq("user_id", OWNER).is("archived_at", null).order("date", { ascending: false }).limit(40);
       return r.error ? fail(r.error.message) : ok({ experiences: r.data });
     }
     if (a.action === "tune") {
@@ -7367,6 +7375,7 @@ tool("experience", {
       if (!a.title || !a.type) return fail("Pass at least title and type.");
       const date = a.date || today, row: Record<string, unknown> = { user_id: OWNER, date, end_date: a.end_date || null, title: a.title.trim(), type: a.type, size: a.size || (a.type === "travel" ? "big" : a.type === "inspiration" ? "small" : "medium"),
         status: a.status || (date > today ? "planned" : "done"), place: a.place || null, people, note: a.note || null, source: "claude" };
+      if (a.artists) row.artists = a.artists.map((x: string) => x.trim()).filter(Boolean);
       const r = await db.from("experiences").insert(row).select("id").single();
       if (r.error) return fail(r.error.message);
       return ok({ ok: true, id: r.data.id, status: row.status, boost: Math.round(PPSpirit.boost(row, PPSpirit.settings(null))) });
@@ -7375,6 +7384,7 @@ tool("experience", {
     if (a.action === "archive") { const r = await db.from("experiences").update({ archived_at: now }).eq("id", a.id).eq("user_id", OWNER); return r.error ? fail(r.error.message) : ok({ ok: true, archived: a.id }); }
     const f: Record<string, unknown> = { updated_at: now };
     for (const k of ["date", "end_date", "title", "type", "size", "status", "place", "note"]) if (a[k] !== undefined) f[k] = a[k];
+    if (a.artists) f.artists = a.artists.map((x: string) => x.trim()).filter(Boolean);
     if (a.people) f.people = people;
     const r = await db.from("experiences").update(f).eq("id", a.id).eq("user_id", OWNER);
     return r.error ? fail(r.error.message) : ok({ ok: true, changed: Object.keys(f).filter((k) => k !== "updated_at") });
@@ -7392,6 +7402,57 @@ tool("explain_life_force", {
   handler: async (a: { day?: string }) => {
     const raw = await spiritRaw(), d = a.day || raw.today, set = PPSpirit.settings(raw.settings), lf = PPSpirit.lifeForce(raw.experiences, d, set);
     return ok({ day: d, sentence: PPSpirit.explain(lf), value: lf ? lf.value : null, trend: PPSpirit.lifeTrend(raw.experiences, d, set), counting: lf ? lf.parts.filter((p: { now: number }) => p.now >= 0.5).slice(0, 8) : [], settings: set });
+  },
+});
+
+// ============================ SPIRIT: MUSIC (V2.8) ============================
+// Spotify plays (music_plays: recently played every two hours, plus the uploaded history), read through music_stats
+// (the same numbers the Music page shows) and PPMusic (_shared/music.js, the same code as the page).
+// deno-lint-ignore no-explicit-any
+const PPMusic: any = (globalThis as any).PPMusic;
+async function musicPlaysBetween(fromIso: string, toIso: string, artist?: string) {
+  // deno-lint-ignore no-explicit-any
+  let out: any[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    let q = db.from("music_plays").select("played_at,track_key,track_name,artist_names,album_name,ms_played,duration_ms").eq("user_id", OWNER).is("archived_at", null).gte("played_at", fromIso).lte("played_at", toIso);
+    if (artist) q = q.contains("artist_names", [artist]);
+    const r = await q.order("played_at").range(from, from + 999);
+    if (r.error) throw new Error(r.error.message);
+    out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) break;
+  }
+  return out;
+}
+async function musicSync() {
+  const r = await db.from("sync_status").select("last_ok_at,last_failed_at,reason,fail_streak,meta").eq("user_id", OWNER).eq("service", "spotify").maybeSingle();
+  const s = r.data; if (!s) return { connected: false, note: "Spotify is not connected yet (Settings › Music)." };
+  const failing = !!(s.last_failed_at && (!s.last_ok_at || s.last_failed_at > s.last_ok_at));
+  return { connected: !!(s.meta && s.meta.connected_at), last_sync: s.last_ok_at, notice: failing ? s.reason : undefined, history_upload: s.meta ? s.meta.history_upload : undefined };
+}
+tool("get_music", {
+  description: "Music from Spotify (Spirit › Music). With no artist and no day: the top artists, tracks and albums for a period (week = this week, month, year, last7, last30, all; or from/to dates) with plays and hours, the genres, when you listen (hours of the day, weekdays) and new discoveries. day: what was played that day (Berlin time), in order, with the day's top artists. artist: that artist's history (plays per month, first and last play, top tracks) and the concerts or festivals linked to them, with the plays in the 30 days before and after. Every answer has a 'say' sentence and the sync status. A play counts from 30 seconds.",
+  inputSchema: z.object({ period: z.enum(["week", "month", "year", "last7", "last30", "all"]).optional(), from: DAY.optional(), to: DAY.optional(), day: DAY.optional(), artist: z.string().min(1).max(120).optional(), limit: z.number().int().min(1).max(50).optional() }),
+  // deno-lint-ignore no-explicit-any
+  handler: async (a: any) => {
+    const today = berlinToday(), sync = await musicSync();
+    if (a.artist) {
+      const nm = await db.from("music_artists").select("name,genres,first_played_at").eq("user_id", OWNER).ilike("name", String(a.artist).replace(/[%_]/g, "")).limit(1);
+      const name = nm.data && nm.data[0] ? nm.data[0].name : String(a.artist).trim();
+      const [plays, ex] = await Promise.all([musicPlaysBetween("2000-01-01T00:00:00Z", new Date().toISOString(), name), db.from("experiences").select("id,date,end_date,title,type,artists,archived_at").eq("user_id", OWNER).is("archived_at", null)]);
+      const out = PPMusic.artist(plays, name, ex.data || []);
+      return ok({ ...out, genres: nm.data && nm.data[0] ? nm.data[0].genres : [], say: PPMusic.say({ kind: "artist", ...out }), sync });
+    }
+    if (a.day) {
+      const t0 = new Date(new Date(a.day + "T00:00:00Z").getTime() - 3 * 3600000).toISOString(), t1 = new Date(new Date(a.day + "T23:59:59Z").getTime() + 3 * 3600000).toISOString();
+      const di = PPMusic.dayPlays(await musicPlaysBetween(t0, t1), a.day);
+      return ok({ day: a.day, summary: di.summary, top_artists: di.top, plays: di.plays.slice(0, 200).map((p: { start: string; track: string; artist: string }) => ({ at: PPPlaces.hm(p.start), track: p.track, artist: p.artist })), say: PPMusic.say({ kind: "day", label: a.day === today ? "today" : a.day, summary: di.summary, top: di.top }), sync });
+    }
+    const p = a.from || a.to ? { from: a.from || "1900-01-01", to: a.to || today, label: (a.from || "the start") + " to " + (a.to || "today") } : PPMusic.period(a.period || "month", today);
+    const r = await db.rpc("music_stats", { p_from: p.from === "0000-01-01" ? null : p.from, p_to: p.to === "9999-12-31" ? null : p.to, p_limit: a.limit || 10, p_user: OWNER });
+    if (r.error) return fail(r.error.message);
+    const st = r.data || {};
+    const summary = st.summary || { plays: 0, hours: 0 };
+    return ok({ period: p.label, from: p.from, to: p.to, summary, top_artists: st.artists || [], top_tracks: st.tracks || [], top_albums: st.albums || [], genres: st.genre_top || [], hours_of_day: st.hours, weekdays_mon_to_sun: st.weekdays, discoveries: st.discoveries || [],
+      say: PPMusic.say({ kind: "top", label: p.label, summary, artists: st.artists || [], tracks: st.tracks || [] }), sync });
   },
 });
 
@@ -7492,7 +7553,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.12.0";
+const CONNECTOR_VERSION = "2.13.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7859,6 +7920,11 @@ vtool("contact", "Log that you talked to someone, with an optional short note.",
   return "Logged that you talked to " + r.name + " today" + (a.note ? ", and saved your note" : "") + ".";
 });
 
+vtool("music", "Music from Spotify in one sentence: 'what did I listen to this week?', 'what did I play yesterday?', 'how much have I played that band?'. period: week, month, year, all; day: today, yesterday or a date; artist: a name.", z.object({ period: z.enum(["week", "month", "year", "all"]).optional(), day: z.string().max(40).optional(), artist: z.string().max(120).optional() }), async (a) => {
+  const d = a.day ? (vNorm(a.day) === "yesterday" || vNorm(a.day) === "gestern" ? ccAdd(berlinToday(), -1) : vResolveDay(a.day)) : undefined;
+  const r = vOut(await ALL_DEFS.get_music.handler({ period: a.period, day: d || undefined, artist: a.artist || undefined }));
+  return r.error ? "I couldn't read your music: " + r.error : (r.say || "No music logged.") + (r.sync && r.sync.notice ? " Note: " + r.sync.notice : "");
+});
 vtool("spirit", "How you are doing: your mood over the past week and your life force, in one or two gentle sentences. Use it for 'how am I doing?'. No journal text.", z.object({}), async () => (await spiritStatNow()).say);
 vtool("mood", "Set or correct a day's mood in a word: 'that day was tired, not sad', 'today was good'. emotion: happy, calm, sad, angry, anxious, tired or overwhelmed; feeling: low, neutral, good or very good.", z.object({ day: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional(), emotion: EMOTION_ANY.optional(), feeling: z.enum(["low", "somewhat low", "neutral", "good", "very good"]).optional() }), async (a) => {
   const amp = a.feeling ? ({ low: -2, "somewhat low": -1, neutral: 0, good: 1, "very good": 2 } as Record<string, number>)[a.feeling] : undefined;
@@ -8183,6 +8249,8 @@ const SERVER_INSTRUCTIONS = [
   "To add something said aloud, quick_add takes plain language (\"call the landlord Wed 10:00\").",
   "Archive, never delete. Health notes and notes about other people are private: summarise them, and only read details aloud when asked.",
   "Health: what the owner ate goes to log_meal (you estimate each item, with how sure you are), aches, injuries and conditions to body_note (it asks which side when unclear), weight, waist and blood pressure to log_measurement. get_body and get_food read them back.",
+  "Garmin arrives by itself every morning (a nightly sync, V2.8): you no longer read Garmin in the browser each day. Read it in the browser and send it with upsert_health only when get_sync_status (garmin_nightly) or get_today_overview (syncProblems) shows a failed sync, or when the owner asks. If the reason is 'login expired', tell the owner to run the login script again (tools/garmin_login.py).",
+  "Music (V2.8): get_music for top artists and tracks of a period, what was played on a day, or one artist's history with the concerts linked to them; experience takes artists so a concert or festival links to the artists it had. Spotify syncs every two hours by itself.",
   "For money from the banks, the owner signs in to each bank in the browser and approves 2FA; you read balances and transactions and send them with push_finance (get_finance view freshness lists what to read and how). Read-only: never click anything that moves money, and never keep a full IBAN or card number.",
   "Money: get_money_stat for the stat, get_finance views net_worth, spending, loans and investments for detail; finance_to_check and categorise for transactions the rules could not place; update_balance or log_transaction for a number the owner tells you. If a read missed an account or a month, say so rather than guessing.",
   "Time: get_time_stat for free hours this week, get_time for hours per area and the busiest weeks, get_timeline for the life timeline. The owner builds the timeline by talking: chapter and milestone add, edit or archive (store only what the owner said; a year or a month is enough when the day is unknown). A milestone can last: when the owner says a hard or good time lasted ('that low lasted until March', 'the Rome trip was the whole week') or is still going, edit that milestone with until (its last day) or ongoing: true instead of adding a second one; until: null with ongoing: false makes it a single point again. line puts a milestone on any row (meeting someone goes on people.main). A trip or moment takes the people on it as real links (milestone people, add_person, remove_person; voice milestone too): 'I was in Rome with Sam' adds Sam to that trip; never keep companions only in the note. get_person_context lists the trips together. Where someone lives: edit_person location, and their home as homePlaceId (a saved place; the pin follows it) or homeAddress (geocoded); voice person does the same. habit lists, edits, pauses or ticks habits. Durations marked default are assumptions: say so when totals depend on them.",

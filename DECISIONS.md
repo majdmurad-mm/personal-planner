@@ -3134,3 +3134,141 @@ Life map opens on the last two years (drag sideways, pinch to zoom; the row labe
 
 **Mini map on trip hover** uses the Places page's basemap (Esri canvas base and labels) for single trips and bundles,
 on hover and on tap.
+
+# V2.8: nightly Garmin sync, a Timeline upload button, Location on Numbers, Music from Spotify (6 Dec 2026)
+
+Made while running the brief straight through. Nothing here holds health values, tokens, keys, coordinates or real
+names. Backups first: full exports (local, gitignored) and the schema `backup_20261222` before any change.
+
+## Garmin
+
+**Library: `garminconnect` 0.3.21, every dependency pinned** (`tools/garmin/requirements.txt`). 0.3 dropped `garth`
+(deprecated) and logs in with Garmin's own mobile flow through `curl_cffi`; it needs Python 3.12 or newer. *Other
+options:* `garth` directly (deprecated, no fixes for Garmin's 2025–26 login changes); scraping the web app (fragile).
+
+**How to update it when Garmin changes its login** (the sync then fails with "Garmin changed something" or "the
+Garmin login expired" every morning, although the login script was run again):
+1. See the library's releases (github.com/cyberjunky/python-garminconnect) for a version that fixes it.
+2. On this computer: `python -m pip install --upgrade garminconnect` in a fresh venv, then
+   `python -m pip freeze` and copy the new versions of `garminconnect`, `curl_cffi` and anything they pull in into
+   `tools/garmin/requirements.txt` (exact `==` pins).
+3. `python tools/garmin/test_garmin_sync.py` (made-up answers; checks the mapping still fits).
+4. If the release notes mention a new token format: run `python tools/garmin_login.py` again and set the
+   `GARMIN_TOKENS` secret it prints (the planner then keeps the refreshed session itself).
+5. Commit, push, and start the workflow by hand once (Actions › Garmin sync › Run workflow).
+
+**Where it runs: GitHub Actions**, every day at 06:30 UTC (07:30 Berlin in winter, 08:30 in summer; GitHub's cron is
+UTC only), plus "Run workflow" by hand. Supabase cannot run Python, the owner's computer is not always on, and Actions
+keeps the secrets encrypted. The repository is public, so the log is public: the script prints exactly one line
+("sync ok, N days" or "sync failed: <reason>"), its error hook prints a generic line, and the Actions log and artifact
+retention is set to 1 day (the minimum).
+
+**The key: a dedicated sync key, not the service key.** Made in Settings › Health ("Make the Garmin sync key"),
+shown once in a dialog (never in a toast, URL or log), kept as the GitHub secret `PLANNER_SYNC_KEY`. Only its SHA-256
+is stored (`sync_keys`, one per owner: a new key replaces the old one at once). With it the `health-ingest` function
+writes health_daily, the Garmin sync status and the Garmin session for that owner, nothing else. Eight wrong keys from
+one address lock that address out for 15 minutes.
+
+**The Garmin session lives in the planner after the first run.** The login script saves Garmin's tokens (never the
+password) and prints how to add them as `GARMIN_TOKENS`. The job then hands back the refreshed session on every run and
+the planner keeps it in `integration_secrets` (row-level security on, no policy, no grant to the page: only the
+functions read it). *Why:* the tokens refresh themselves, and the Actions token cannot rewrite GitHub secrets. The job
+tries the planner's copy first, then the secret.
+
+**What it writes, and "hand-set values win".** The same mapping as `upsert_health` (`_shared/healthday.ts`, now used by
+both the connector and `health-ingest`): the daily numbers, sleep, the stress and Body Battery curves, and new
+`heart_rate_series` (5-minute averages, 25–250 bpm kept), `hrv_readings` (overnight, hours before midnight are
+negative) and `hrv_weekly_avg`. A re-run replaces the day's values and never doubles a row; a value the sync does not
+have is left as it is (never cleared). Hand corrections live in their own columns (`*_corrected`), which the sync
+never writes, so a correction always wins.
+
+**Backfill: once, by rule, not by date list.** On the first run the job fetches every day since 16 Oct 2026 that is
+missing a row, steps, or either curve, with a 3-second pause between days; 4 Dec is included because it has no
+curves. When a run with the backfill ends well, `sync_status.meta.backfill_done_at` is set and later runs fetch only
+yesterday and today.
+
+**Failures.** The workflow retries once after 15 minutes; only the second failure is reported (`/finish` with a plain
+reason: login expired, Garmin changed something, Garmin unreachable, the planner refused the data). The sentence is
+stored once and shown as is on every Health page, in the morning overview (`get_today_overview.syncProblems`) and in
+Settings › Health; after three failures in a row the Home tile for Health says it too. A good run clears it. The
+"Run workflow" form has a "force fail" switch that writes a test failure ("(This was a test.)") without contacting
+Garmin. Tested on 6 Dec by writing the same row directly (the key and secrets are not set yet): the Health notice and
+the Home tile showed; the row was then removed.
+
+## Timeline upload
+
+**One upload for every place:** Places and map (the old "⇩ import" button now opens it, renamed "Upload Timeline
+export"), the Places view (a button in its toolbar), Settings › Location and Numbers. File picker on phones, drop zone
+on desktops. *Why the old button was replaced:* its JSON path (`locInsertImportedPoints`) did not skip points already
+saved. The old CSV import did skip them (checked in `_Memory/tests/location_import.js`).
+
+**Reading:** in the browser only (`_shared/timeline.js`, `shared/zip.js`: zips are opened with the browser's own
+`DecompressionStream`). The file is never uploaded, stored or logged.
+
+**What counts as new.** Days before the last imported day are skipped whole. The last imported day and later, and any
+day with live points, are merged row by row: a point is the same at the same second within 1 m; a stay or trip is the
+same when it starts within 10 minutes (a stay also within 100 m). Uploading the same file twice adds nothing (tested).
+
+**After the import** the same steps as the first import: trips away are found and put on the Life timeline
+(`timeLocation`), saved and frequent places are recomputed on the next read, and the summary is kept in
+`sync_status` (service timeline) so Settings and Numbers can say "Timeline last imported: …, covers up to …".
+
+**Doubles from the old import:** on 6 Dec there was one doubled GPS point and no doubled stays or trips. `gps_pings` has
+no archive column, so the extra copy was moved to `backup_20261222.gps_pings_duplicates` (migration
+`20261222021300_v28_dupes`, rollback puts it back). OwnTracks is unchanged.
+
+## Numbers
+
+Two new groups. **Location**: "Location history" (from the first month with data, the number of days with data, the
+last import, OwnTracks on, paused or not connected; opens the map), "Saved and frequent places" (counts; opens Places),
+"Trips" (the trips found in the history; opens the Life timeline) and the upload. **Music**: plays, range, last sync.
+No coordinates on any card; counts are read on the page from the owner's own rows.
+
+## Music
+
+**Sign-in: Authorization Code with PKCE in the browser, the code exchanged by the `music-sync` function.** Scopes
+`user-read-recently-played` and `user-top-read` only. The page never sees a token: the one-time code goes to the
+function in the request body (never a URL), the function keeps the refresh token in `integration_secrets` and keeps
+a new one when Spotify sends it. The Client ID is not a secret; it is typed once in Settings › Music and stored on the
+device and in `sync_status.meta`. The redirect URI is the planner's own address. Spotify does not accept `localhost`,
+so on this computer the sign-in works from `http://127.0.0.1:8977/` only (the page says so).
+
+**Schedule: Supabase `pg_cron` every two hours** (minute 41), with the cron key the other scheduled functions use.
+Recently played keeps only the last 50 plays, so two hours is enough to miss nothing in normal listening. *Other
+options:* GitHub Actions (public logs, no need here); once a day (would lose plays on long listening days). After an
+expired sign-in the schedule waits for a new sign-in instead of failing every two hours.
+
+**Data:** `music_plays` (unique on owner, end time to the second, track: fetching or uploading again never doubles a
+play), `music_artists` (one row per artist with genres; Spotify's 2026 rules removed the batch lookups, so artists are
+looked up one at a time, 25 per run, and artists known only from an upload are found through one of their tracks, 10
+per run), `music_top` (Spotify's own top lists, short, medium and long term, once a week). A play counts from 30
+seconds. `music_stats(from, to)` computes a period in one call (security invoker; the connector passes the owner with
+the service role) so the page and the connector show the same numbers.
+
+**History upload:** the extended streaming history zip (or its JSON files), read in the browser like the Timeline
+upload; podcasts are left out; a play already saved within the track's length is skipped.
+
+**Concerts:** an experience links to an artist when its new `artists` list names them, or when it is a concert whose
+title names the artist as a word. The artist page shows each such concert with the plays in the 30 days before and
+after.
+
+**Best and hardest days** are shown only when asked ("Show"), gently worded, from the Spirit curve.
+
+**Day page:** a thin Music lane (listening sessions: plays under 10 minutes apart joined) and a "Top artists" card under
+the map. Heart rate is a thin line under the stress curve, scaled between the day's lowest and highest.
+
+## Connector 2.13.0
+
+`get_music` (top lists for a period, a day's plays, an artist's history with concerts), `experience` takes `artists`,
+`get_sync_status` returns `garmin_nightly`, `spotify` and `timeline`, `get_today_overview` returns `syncProblems`,
+`upsert_health` day takes `heartRateSeries`, `hrvReadings` and `hrvWeeklyAvg`. Voice: a `music` tool (13 voice tools).
+The instructions now say Garmin arrives by itself and Claude reads it in the browser only when the sync failed or the
+owner asks.
+
+## Tests
+
+Made-up data only. `_Memory/tests/mcptest/v28.mjs` (connector, 13 checks), `v28fn.mjs` (health-ingest, music-sync with
+a fake Spotify, PPTimeline, PPMusic, PPZip: 31 checks), `tools/garmin/test_garmin_sync.py` (9 checks); the older
+connector suites still pass (V2.7's only change: the version number). In the signed-in planner on this computer:
+Settings (Health, Music, Location), Numbers, Spirit › Music opened from `#spirit/music`, the upload dialog, the Day page
+and the forced failure on Health and Home.

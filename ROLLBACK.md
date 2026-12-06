@@ -1,3 +1,37 @@
+# Rolling back V2.8: Garmin nightly sync, Timeline upload, Location on Numbers, Music (written 6 Dec 2026, not run)
+
+`live-before-v2.8` is the live state before this round (`cebe05d`, V2.7). `v2.8-live` is what went live.
+
+## 1. The website and the connector
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.8 -- .
+git commit -m "Roll back to live-before-v2.8"
+git push origin master
+```
+
+- Pages redeploys; the connector goes back to 2.12.0 on its own (the push touches `supabase/functions/**`).
+- The functions `health-ingest` and `music-sync` stay deployed but nothing calls them once the workflow file is gone;
+  delete them in Supabase › Edge Functions if wanted. Turn off the schedule first if the music migration is kept:
+  `select cron.unschedule('music-sync');`
+- The workflow `.github/workflows/garmin-sync.yml` disappears with the rollback, so the morning job stops.
+- The V2.7 pages ignore the new columns and tables, so the website can go back without touching the database.
+
+## 2. The database (only if needed, after the website), in this order
+
+1. `supabase/migrations/rollback/20261222021300_v28_dupes.down.sql`: puts the moved duplicate GPS points back.
+2. `supabase/migrations/rollback/20261222021200_v28_music.down.sql`: stops the schedule, moves the music tables into
+   `backup_20261222`, copies `experiences.artists` there and drops the column, drops `music_stats`.
+3. `supabase/migrations/rollback/20261222021100_v28_sync.down.sql`: copies the new health columns to the backup and drops
+   them, moves `sync_status`, `sync_keys` and `integration_secrets` into the backup schema.
+4. `supabase/migrations/rollback/20261222021000_v28_backup.down.sql`: keeps the backup schema (drop it by hand later).
+
+Full exports from before the round: `backups/production-backup-2026-12-06-v28.json` (data) and
+`backups/production-schema-2026-12-06-v28.json` (schema), both local and gitignored.
+
 # Rolling back V2.7: durations, the Spirit curve, people on trips, place names, phone (written 5 Dec 2026, not run)
 
 `live-before-v2.7` is the live state before this round (`728a8dc`, V2.5). `v2.7-live` is what went live.

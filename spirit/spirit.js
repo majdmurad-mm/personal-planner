@@ -157,7 +157,7 @@
         '<line class="base" x1="' + pad + '" x2="' + (W - pad) + '" y1="' + (H - 14) + '" y2="' + (H - 14) + '"/>' + (pts ? '<polyline class="ln" points="' + pts + '"/>' : "") + pins + "</svg></div>";
     }
     function tabs() {
-      return '<div class="pp-tabs views" role="tablist" aria-label="Spirit views">' + [["year", "Mood year"], ["days", "Days"], ["exp", "Experiences"], ["lifts", "What lifts you"]].map(function (t) {
+      return '<div class="pp-tabs views" role="tablist" aria-label="Spirit views">' + [["year", "Mood year"], ["days", "Days"], ["exp", "Experiences"], ["lifts", "What lifts you"], ["music", "Music"]].map(function (t) {
         return '<button type="button" class="pp-tab" role="tab" aria-selected="' + (S.view === t[0]) + '" data-view="' + t[0] + '">' + t[1] + "</button>";
       }).join("") + '<button type="button" class="pp-btn br sm quiet hidebtn" data-act="hide" aria-pressed="' + S.hide + '">' + (S.hide ? "Show text" : "Hide text") + "</button></div>";
     }
@@ -296,13 +296,26 @@
       el.innerHTML = (S.sample ? '<div class="sample"><b>SAMPLE</b> · these days are made up.</div>' : "") +
         '<header class="top"><div><div class="pp-label">Spirit</div><h1 class="pp-title">' + esc(fmt(today, { weekday: "long", day: "numeric", month: "long" })) + '</h1></div></header>' +
         '<div class="heroes">' + heroMood(M) + heroLife(M) + "</div>" + tabs() +
-        '<main class="view" role="tabpanel">' + (S.view === "year" ? viewYear(M) : S.view === "days" ? viewDays(M) : S.view === "exp" ? viewExp(M) : viewLifts(M)) + "</main>" + sheet();
+        '<main class="view" role="tabpanel">' + (S.view === "year" ? viewYear(M) : S.view === "days" ? viewDays(M) : S.view === "exp" ? viewExp(M) : S.view === "music" ? '<div class="music-host"><p class="none">Reading your music…</p></div>' : viewLifts(M)) + "</main>" + sheet();
       if (S.view === "year") mountYear(M);
+      if (S.view === "music") mountMusic(M);
       var moved = false;
       if (S.focusDay && S.view === "days") { moved = true; var fd = root.getElementById("d-" + S.focusDay); if (fd) { fd.scrollIntoView({ block: "center" }); var mb = fd.querySelector(".moodbtn"); if (mb && !S.edit) mb.focus(); } S.focusDay = null; }
       if (S.focusExp && S.view === "exp") { moved = true; var fx = root.getElementById("x-" + S.focusExp); if (fx) { fx.scrollIntoView({ block: "center" }); var eb = fx.querySelector("[data-xe]"); if (eb) eb.focus(); } S.focusExp = null; }
       if (S.sheet) { var first = el.querySelector(".sheet input,.sheet select"); if (first) first.focus(); }
       else if (focusSel && !moved) { try { var back = el.querySelector(focusSel); if (back) back.focus(); } catch (x) { /* fine */ } }
+    }
+
+    /* V2.8: Spirit › Music (spirit/music.js, PPMusicView): top artists and tracks, genres over time, when you listen,
+       discoveries, on this day, concerts, and a gentle look at the best and hardest days of the Spirit curve. */
+    function mountMusic(M) {
+      var host = el.querySelector(".music-host"); if (!host) return;
+      var go = function () {
+        if (!window.PPMusicView) { if (o.loadMusic) o.loadMusic().then(go, function () { host.innerHTML = '<p class="none">The Music page could not load.</p>'; }); return; }
+        var full = SP.curve ? SP.curve({ moods: M.moods, moments: SP.moments(S.raw.milestones, S.raw.chapters), from: SP.add(today, -365), to: today, today: today }) : [];
+        window.PPMusicView.mount(host, { sb: o.sb, userId: o.userId, today: today, experiences: S.raw.experiences || [], curve: full, toast: say, onMusicAct: o.onMusicAct, sample: S.sample });
+      };
+      go();
     }
 
     /* ---------- writes ---------- */
@@ -430,7 +443,7 @@
 
     load().then(render, function (e) { console.warn(e); el.innerHTML = '<p class="none" style="padding:40px 24px">Spirit could not be read. Check your connection and open it again.</p>'; });
     return {
-      update: function (p) { if (p.theme) el.dataset.theme = p.theme; if (p.today) today = p.today; if (p.reload) load().then(render); else render(); },
+      update: function (p) { if (p.theme) el.dataset.theme = p.theme; if (p.today) today = p.today; if (p.view) { S.view = p.view; store.set("pp_spirit_view", S.view); } if (p.reload) load().then(render); else render(); },
       state: function () { return S; }
     };
   };

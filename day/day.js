@@ -192,6 +192,9 @@
       var pl = S.tl && S.tl.lanes.filter(function (l) { return l.key === "places"; })[0];
       S.pday = pl ? pl.day : null;
       if (S.pday && window.PPDayMap) h += '<section class="dm-card" aria-label="Map of the day"><div class="dm-head"><h2>Where you were</h2><span class="sub">' + S.pday.stays.length + (S.pday.stays.length === 1 ? " stay" : " stays") + ", " + S.pday.trips.length + (S.pday.trips.length === 1 ? " trip" : " trips") + '</span></div><div class="dm-body"><div class="dm-slot"></div>' + window.PPDayMap.listHtml(S.pday, { canLike: !!o.onLikePlace }) + "</div></section>";
+      // V2.8: the day's top artists (Spotify), under the map
+      var ml = S.tl && S.tl.lanes.filter(function (l) { return l.key === "music"; })[0];
+      if (ml && ml.music && ml.music.top.length) h += '<section class="dm-card mu-day" aria-label="Music of the day"><div class="dm-head"><h2>Top artists</h2><span class="sub">' + ml.music.summary.plays + (ml.music.summary.plays === 1 ? " play" : " plays") + " · " + esc(String(ml.music.summary.hours).replace(".", ",")) + ' h of music</span></div><ol>' + ml.music.top.map(function (a) { return "<li>" + esc(a.name) + "<small>" + a.plays + (a.plays === 1 ? " play" : " plays") + "</small></li>"; }).join("") + "</ol></section>";
       if (d.overview || d.summaries) {
         var ov = d.overview || { bullets: [], topics: [], unsorted: [] };
         h += '<section class="ov" aria-label="From our conversations"><h2><i class="ic">' + ICON.chat + "</i>From our conversations<small>saved by Claude, not in your notes</small></h2>" +
