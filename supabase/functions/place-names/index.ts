@@ -79,7 +79,7 @@ Deno.serve(async (req: Request) => {
   // V2.9.1: a service that refused this server once (403) is skipped for the rest of the call, and the call stops after
   // 90 seconds (the function's limit is near); what is left is reported as pending for the next call
   const t0 = Date.now(), skip = new Set<string>(); let timedOut = 0;
-  const overpass = async (q: string) => { let r: Response | null = null; for (const u of OVERPASS) { try { r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) }); } catch { r = null; } if (r && r.ok && /json/.test(r.headers.get("content-type") || "")) return r; if (r && r.ok) r = new Response("", { status: 502 });   // a busy server answers 200 with an HTML error page note("overpass " + (r ? r.status : "unreachable") + (u === OVERPASS[0] ? "" : " (mirror)")); } return r || new Response("", { status: 502 }); };
+  const overpass = async (q: string) => { let r: Response | null = null; for (const u of OVERPASS) { try { r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) }); } catch { r = null; } if (r && r.ok && /json/.test(r.headers.get("content-type") || "")) return r; /* a busy server answers 200 with an HTML error page */ if (r && r.ok) r = new Response("", { status: 502 }); note("overpass " + (r ? r.status : "unreachable") + (u === OVERPASS[0] ? "" : " (mirror)")); } return r || new Response("", { status: 502 }); };
   for (const [k, s] of cells) {
     if (done.has(k)) continue;
     if (Date.now() - t0 > 90000) { timedOut++; continue; }
