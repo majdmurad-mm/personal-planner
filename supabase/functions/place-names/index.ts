@@ -20,7 +20,7 @@ const PP = (globalThis as any).PPPlaces;
 const BUILD = "__BUILD_COMMIT__";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const ORIGINS = (Deno.env.get("PLACE_ORIGINS") ?? "https://majdmurad-mm.github.io,http://localhost:8977,http://127.0.0.1:8977").split(",").map((s) => s.trim()).filter(Boolean);
-const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
 const MAX_SPOTS = 25, MAX_BODY = 16 * 1024, CALLS_PER_MIN = 6, GAP_MS = 1100;
 const UA = "personal-planner-place-names/1.0 (private, single-user)";
 const calls = new Map<string, number[]>();
@@ -79,7 +79,7 @@ Deno.serve(async (req: Request) => {
   // V2.9.1: a service that refused this server once (403) is skipped for the rest of the call, and the call stops after
   // 90 seconds (the function's limit is near); what is left is reported as pending for the next call
   const t0 = Date.now(), skip = new Set<string>(); let timedOut = 0;
-  const overpass = async (q: string) => { let r: Response | null = null; for (const u of OVERPASS) { try { r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) }); } catch { r = null; } if (r && r.ok) return r; note("overpass " + (r ? r.status : "unreachable") + (u === OVERPASS[0] ? "" : " (mirror)")); } return r || new Response("", { status: 502 }); };
+  const overpass = async (q: string) => { let r: Response | null = null; for (const u of OVERPASS) { try { r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) }); } catch { r = null; } if (r && r.ok && /json/.test(r.headers.get("content-type") || "")) return r; if (r && r.ok) r = new Response("", { status: 502 });   // a busy server answers 200 with an HTML error page note("overpass " + (r ? r.status : "unreachable") + (u === OVERPASS[0] ? "" : " (mirror)")); } return r || new Response("", { status: 502 }); };
   for (const [k, s] of cells) {
     if (done.has(k)) continue;
     if (Date.now() - t0 > 90000) { timedOut++; continue; }

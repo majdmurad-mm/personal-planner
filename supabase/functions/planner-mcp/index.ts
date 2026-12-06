@@ -222,11 +222,12 @@ async function overpassAddress(query: string, limit: number): Promise<{ hits: Ge
   try {
     // V2.9.1: the main Overpass server, then a mirror (the main one can refuse a busy or unknown client)
     let r: Response | null = null, codes: string[] = [];
-    for (const u of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
+    for (const u of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
       try { r = await fetch(u, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json", "User-Agent": NOMINATIM_UA }, body: "data=" + encodeURIComponent(q) }); } catch { r = null; }
-      if (r && r.ok) break; codes.push(r ? String(r.status) : "unreachable");
+      if (r && r.ok && /json/.test(r.headers.get("content-type") || "")) break;
+      codes.push(r ? (r.ok ? "200 with an error page" : String(r.status)) : "unreachable"); r = null;
     }
-    if (!r || !r.ok) return { hits: [], why: "Overpass (overpass-api.de and a mirror) returned HTTP " + codes.join(" and ") };
+    if (!r || !r.ok) return { hits: [], why: "the Overpass servers are busy or refused (" + codes.join(", ") + ")" };
     const j = await r.json();
     // deno-lint-ignore no-explicit-any
     const hits = ((j && j.elements) || []).map((e: any) => { const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon; return { lat: Number(lat), lng: Number(lng), displayName: a.street + (a.number ? " " + a.number : "") + ", " + a.town + " (OpenStreetMap)" }; })
