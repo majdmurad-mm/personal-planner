@@ -74,7 +74,8 @@ async function owner(req: Request): Promise<string | null> {
 async function status(uid: string, patch: Record<string, any>) {
   const cur = await db.from("sync_status").select("*").eq("user_id", uid).eq("service", "garmin").maybeSingle();
   const row = { user_id: uid, service: "garmin", ...(cur.data || {}), ...patch, updated_at: new Date().toISOString() };
-  await db.from("sync_status").upsert(row, { onConflict: "user_id,service" });
+  const up = await db.from("sync_status").upsert(row, { onConflict: "user_id,service" });
+  if (up.error) console.log("sync_status not saved: " + (up.error.code || "") + " " + String(up.error.message || "").slice(0, 160));   // no values in it
   return row;
 }
 

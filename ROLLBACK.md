@@ -21,6 +21,7 @@ git push origin master
 
 Run the down files in reverse order in the SQL editor:
 
+1. `supabase/migrations/rollback/20261223022200_v291_sync_reasons.down.sql`: back to the V2.8 reason list; rows with a V2.9.1 code become "other".
 1. `supabase/migrations/rollback/20261223022100_v291_places.down.sql`: copies `location_names.osm_class` and `transit` to `backup_20261223.location_names_v291_cols`, then drops both columns.
 2. `supabase/migrations/rollback/20261223022000_v291_backup.down.sql`: only drops the backup schema. Run it last, and only once nothing in it is needed any more.
 

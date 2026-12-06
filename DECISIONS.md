@@ -3448,3 +3448,7 @@ Tests: `_Memory/tests/mcptest/v291_health.mjs` (36 unit and 9 connector checks, 
 - **First open.** The service worker's shell check compared the path with "/", but the live site lives under `/personal-planner/`, so the cached shell was never used on the live site. It now uses its own scope.
 - **Network or cache, whichever answers.** It still goes to the network first, but if the network hasn't answered after 1.2 s (the shell) or 0.9 s (a code file), the cached copy is shown and the network answer only refreshes the cache. On a good connection nothing changes.
 - **Tradeoff.** On a slow connection, the open right after a release can show the previous version once.
+
+## V2.9.1 — Found at go-live: the table refused the new reasons
+
+The first live `force_fail` run reported `no_key` correctly, but the planner still said "has not reported yet". The cause: `sync_status.reason_code` has a check that only allowed the V2.8 codes, so every write with a V2.9.1 key or token code was refused, and `health-ingest` ignored the error. The test harness has no constraints, so the tests could not catch it. Fixed by migration `20261223022200_v291_sync_reasons`, which widens the check. `health-ingest` now logs a refused write (the error code and message only, no values).
