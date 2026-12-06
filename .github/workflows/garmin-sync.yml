@@ -41,7 +41,8 @@ jobs:
           python-version: "3.12"
 
       - name: Install the pinned Garmin library
-        run: python -m pip install --quiet --disable-pip-version-check -r tools/garmin/requirements.txt > /dev/null 2>&1 || { echo "sync failed: the library could not be installed"; exit 1; }
+        run: |
+          python -m pip install --quiet --disable-pip-version-check -r tools/garmin/requirements.txt > /dev/null 2>&1 || { echo "sync failed: the library could not be installed"; exit 1; }
 
       - name: Test the failure notice
         if: ${{ inputs.force_fail }}
