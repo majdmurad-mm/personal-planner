@@ -3452,3 +3452,14 @@ Tests: `_Memory/tests/mcptest/v291_health.mjs` (36 unit and 9 connector checks, 
 ## V2.9.1 — Found at go-live: the table refused the new reasons
 
 The first live `force_fail` run reported `no_key` correctly, but the planner still said "has not reported yet". The cause: `sync_status.reason_code` has a check that only allowed the V2.8 codes, so every write with a V2.9.1 key or token code was refused, and `health-ingest` ignored the error. The test harness has no constraints, so the tests could not catch it. Fixed by migration `20261223022200_v291_sync_reasons`, which widens the check. `health-ingest` now logs a refused write (the error code and message only, no values).
+
+## V2.9.1 — Found at go-live: place naming on the server
+
+- **What went wrong.** The first live batch (`place-names {unnamed: true}`) hit Supabase's 150-second limit (HTTP 546). Nominatim and Photon refuse Supabase with 403, overpass-api.de refuses it with 406, and the two Overpass mirrors were answering with HTML error pages. One lookup hung with no timeout and held the whole call.
+- **Fixes.**
+  - Every outside lookup gives up after 15 s.
+  - A service that refused once (403) is skipped for the rest of the call.
+  - The call stops after 90 s and reports what is left as `pending`.
+  - Overpass is tried on three servers, and an answer counts only when it is JSON.
+  - The connector's `geocode_address` says which servers were busy or refused.
+- **What it means.** Without a `GEOAPIFY_KEY` there is no dependable free geocoder for the server today. The Places page still names places from the browser (V2.7), where Nominatim accepts the owner's own requests. The merge, transit and home rules work without any geocoder.
