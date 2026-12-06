@@ -1,4 +1,4 @@
-@import url("../shared/areas.css?v=5");
+@import url("../shared/areas.css?v=6");
 /* Communication page. Quiet neutrals with a slight blue bias; the accent is the People blue,
    since messages are about people. WhatsApp gets no green: green means Health in this planner. */
 :host{display:block}

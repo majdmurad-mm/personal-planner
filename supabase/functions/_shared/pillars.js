@@ -149,7 +149,48 @@
     var trend = st.last_week_done == null || done == null ? null : done > st.last_week_done ? "up" : done < st.last_week_done ? "down" : "steady";
     // V2.1: the same numbers, in the same form, as the Admin page's week counter ("done / planned"), overdue on its own line
     return Object.assign(P.stat("admin", { value: has ? done : null, display: has ? done + " / " + planned : null, label: "admin tasks done this week", trend: trend, trend_good: !trend || trend === "steady" ? null : trend === "up", as_of: st.as_of || null,
-      note: has ? (od ? od + " overdue from earlier" : "Nothing overdue") : "No admin tasks this week." }), { done: done, planned: planned, overdue: od });
+      note: od ? od + " overdue" + (has ? "" : "; no admin tasks this week") : has ? "Nothing overdue" : "No admin tasks this week." }), { done: done, planned: planned, overdue: od });
+  };
+  /* V2.9.2: one overdue rule for Home, the Admin week and the Admin stat: an open task (not repeating, not someday,
+     not archived) dated before today, whatever its pillar. Missed repeats are not counted. */
+  P.isOverdue = function (a, today) {
+    if (!a || a.archived_at || a.someday || a.done || a.recurrence) return false;
+    var d = a.date ? String(a.date).slice(0, 10) : null; return !!d && d < today;
+  };
+  /* V2.9.2: the Health score's inputs, built the same way on the page and in the connector. HS is PPHealthScore
+     (_shared/healthscore.js); rows: { today, days, workouts, meals, status, notes, actions, appointments, settings },
+     read with P.HEALTH_READS. Returns what get_health_stat needs: { result, status, period, openNotes, actions, nextAppointment }. */
+  P.HEALTH_READS = {
+    days: { table: "health_daily", select: "date,sleep_score,sleep_minutes,sleep_minutes_corrected,resting_hr,hrv_avg,body_battery_high,body_battery_now,stress_avg", back: 42 },
+    workouts: { table: "workouts", select: "id,date,started_at,duration_minutes,volume_kg", back: 40 },
+    meals: { table: "meals", select: "date,calories", back: 49 },
+    status: { table: "health_status", select: "status,start_date,end_date" },
+    notes: { table: "body_notes", select: "id,kind,state,next_checkup" },
+    actions: { table: "actions", select: "id,title,date,done,pillar,category,source" },
+    appointments: { table: "health_appointments", select: "id,date,title,kind,status" }
+  };
+  P.isHealthAction = function (a) { return !!a && (a.pillar === "health" || String(a.category || "").toLowerCase() === "health" || a.source === "health"); };
+  P.healthScoreFrom = function (HS, o) {
+    o = o || {}; var today = o.today, status = (o.status || []).slice().sort(function (a, b) { return String(b.start_date).localeCompare(String(a.start_date)); });
+    var period = status.filter(function (p) { return p.start_date <= today && (!p.end_date || p.end_date >= today); })[0] || null;
+    var open = (o.notes || []).filter(function (n) { return n.state !== "cleared"; }), st = HS.status(period, open);
+    var hActs = (o.actions || []).filter(function (a) { return !a.done && P.isHealthAction(a); }), planned = (o.appointments || []).filter(function (a) { return (a.status || "planned") === "planned"; });
+    var overdue = hActs.filter(function (a) { return a.date && a.date < today; }).length + planned.filter(function (a) { return a.date < today; }).length + open.filter(function (n) { return n.next_checkup && n.next_checkup < today; }).length;
+    var due = hActs.filter(function (a) { return a.date && a.date <= today; }).length + planned.filter(function (a) { return a.date <= today; }).length + open.filter(function (n) { return n.next_checkup && n.next_checkup <= today; }).length;
+    var result = HS.compute({ today: today, days: o.days || [], sessions: (o.workouts || []).map(function (w) { return { date: w.date, volume_kg: w.volume_kg }; }), meals: (o.meals || []).map(function (m) { return { date: m.date, kcal: m.calories }; }),
+      status: st, openNotes: open.length, recovering: open.filter(function (n) { return n.state === "recovering"; }).length, overdueActions: overdue, calorieTarget: o.settings && o.settings.calorie_target });
+    var next = planned.filter(function (a) { return a.date >= today; }).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); })[0] || null;
+    return { result: result, status: st, period: period, openNotes: open.length, actions: { open: hActs.length + planned.filter(function (a) { return a.date >= today; }).length, due: due, overdue: overdue }, nextAppointment: next ? { date: next.date, kind: next.kind } : null };
+  };
+  /* V2.9.2: the Health stat as get_character gives it: the Health score, with readiness alongside */
+  P.healthStatFull = function (HS, h, days, today) {
+    return Object.assign({}, HS.stat(h.result, P), { parts: HS.out(h.result).parts, weights: h.result.weights, missing: h.result.missing, status_word: h.status, readiness: P.healthStat(days || [], today) });
+  };
+  /* V2.9.2: the Work stat's open tasks and next deadline, from PPWork.map (the Work tree), for the page and the connector */
+  P.workOpen = function (M, today) {
+    var open = M.loose.length, next = null;
+    M.goals.forEach(function (gl) { open += gl.tasks.length; gl.projects.forEach(function (p) { open += p.open.length; if (p.deadline && p.deadline.date >= today && (!next || p.deadline.date < next.date)) next = { title: p.deadline.kind === "project due" ? p.title : p.deadline.title, date: p.deadline.date }; }); });
+    return { open: open, next: next };
   };
   /* Work (V2.1): open work tasks (the Work tree's: under projects, under goals, and the loose ones) and the next
      deadline; hours on work this week only once work hours are set. o: { open, next: { title, date } | null,
@@ -169,7 +210,7 @@
     var word = { up: "up", down: "down", steady: "steady" }, have = chars.filter(function (c) { return c.status === "ok"; }), none = chars.filter(function (c) { return c.status !== "ok"; });
     var a = have.map(function (c) {
       var v = c.pillar === "money" ? Math.round(c.value).toLocaleString("en-GB") + " euros" : c.pillar === "time" ? String(c.value).replace(/\.0$/, "") + " free hours left this week" : String(c.value);
-      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.pillar === "people" ? "close circle " + c.display : c.pillar === "spirit" ? "spirit " + c.display : c.pillar === "planner" ? "planner " + c.display : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
+      return (c.pillar === "money" ? "net worth " + v : c.pillar === "time" ? v : c.pillar === "people" ? "close circle " + c.display : c.pillar === "spirit" ? "spirit " + c.display : c.pillar === "planner" || c.pillar === "admin" ? "admin tasks done " + c.display + (c.overdue ? ", " + c.overdue + " overdue" : "") : c.name.toLowerCase() + " " + c.label + " " + v) + (c.trend ? ", " + word[c.trend] : "");
     });
     var s1 = a.length ? a.join("; ").replace(/^./, function (ch) { return ch.toUpperCase(); }) + "." : "No pillar has a value yet.";
     var noData = none.filter(function (c) { return c.status === "no_data"; }).map(function (c) { return c.name; }), coming = none.filter(function (c) { return c.status === "coming"; }).map(function (c) { return c.name; });

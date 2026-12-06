@@ -224,3 +224,7 @@ Planner V2.4. Dry run with the rollback in a rolled-back transaction first (0181
 | 20261223022000_v291_backup | 2026-12-06 | Supabase SQL editor (backup_20261223: location tables, milestones, milestone_people, experiences, day_moods, day_summaries, health_status, body_notes, actions, music_artists, sync_status) |
 | 20261223022100_v291_places | 2026-12-06 | same session (location_names.osm_class, location_names.transit) |
 | 20261223022200_v291_sync_reasons | 2026-12-06 | Supabase SQL editor, after go-live (sync_status.reason_code also allows no_key, key_malformed, key_rejected, no_tokens; found by the force_fail run) |
+| 20261224022900_v292_backup | 2026-12-06 | Supabase SQL editor (backup_20261224: life_chapters, milestones, milestone_people, goals, projects, actions, people, person_moments, body_notes, body_note_places_2d, location_names, day_summaries, planner_settings, pillars, sync_status, events) |
+| 20261224023050_v292_body_surface | 2026-12-06 | Supabase SQL editor ("Run without RLS": the backup tables turn RLS on themselves, the other is temporary). 29 muscle-surface regions; 2 skin notes moved (to muscle.thigh_inner.r and muscle.groin.r); outer regions retired; backup in backup_20261224 |
+| 20261224023100_v292_colours | 2026-12-06 | same session (life_chapters.subtype, colour check not valid, milestones.colour, planner_settings.life_row_tints) |
+| 20261224023200_v292_work_admin | 2026-12-06 | same session (projects.colour) |

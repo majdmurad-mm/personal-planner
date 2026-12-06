@@ -8,6 +8,23 @@
   var note = function (t) { return '<p class="empty">' + t + "</p>"; };
   H.charts = []; var cid = 0;
   function linePath(pts) { var d = "", pen = false; pts.forEach(function (p) { if (p[1] == null) { pen = false; return; } d += (pen ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); pen = true; }); return d; }
+  /* V2.9.2: a missing day or two must not end a line. Points are one per day ([x, y], y null = no reading): a gap
+     of up to MAX_GAP missing days is bridged with a dashed segment (path "bridge"), a longer gap breaks the line.
+     H.linePaths(pts, maxGap) → { solid, bridge } (path data). */
+  var MAX_GAP = 2;
+  function linePaths(pts, maxGap) {
+    var mg = maxGap == null ? MAX_GAP : maxGap, solid = "", bridge = "", prev = -1;
+    pts.forEach(function (q, i) {
+      if (q[1] == null) return;
+      var P = q[0].toFixed(1) + " " + q[1].toFixed(1);
+      if (prev >= 0 && i - prev === 1) solid += "L" + P;
+      else { if (prev >= 0 && i - prev - 1 <= mg) bridge += "M" + pts[prev][0].toFixed(1) + " " + pts[prev][1].toFixed(1) + "L" + P; solid += "M" + P; }
+      prev = i;
+    });
+    return { solid: solid, bridge: bridge };
+  }
+  H.linePaths = linePaths; H.MAX_GAP = MAX_GAP;
+  function lineSvg(pts, cls) { var lp = linePaths(pts); return '<path class="c-line' + (cls || "") + '" d="' + lp.solid + '"/>' + (lp.bridge ? '<path class="c-line c-bridge' + (cls || "") + '" d="' + lp.bridge + '"/>' : ""); }
   function lastIdx(v) { var i = v.length - 1; while (i >= 0 && v[i] == null) i--; return i; }
 
   H.spark = function (v, o) {
@@ -17,7 +34,7 @@
     var li = lastIdx(v), first = pts.filter(function (q) { return q[1] != null; })[0];
     var band = o.band ? '<rect x="0" y="' + y(o.band[1]).toFixed(1) + '" width="' + w + '" height="' + Math.max(2, y(o.band[0]) - y(o.band[1])).toFixed(1) + '" rx="3" class="c-band"/>' : "";
     var area = o.band || have.length !== v.length ? "" : '<path class="c-area" d="M' + first[0].toFixed(1) + " " + h + linePath(pts).replace(/M/g, "L") + "L" + pts[li][0].toFixed(1) + " " + h + 'Z"/>';
-    return '<svg class="spark' + (o.wide ? " wide" : "") + '" viewBox="0 0 ' + w + " " + h + '"' + (o.label ? ' role="img" aria-label="' + esc(o.label) + '"' : ' aria-hidden="true"') + ">" + band + area + '<path class="c-line" d="' + linePath(pts) + '"/><circle class="c-end" cx="' + pts[li][0].toFixed(1) + '" cy="' + pts[li][1].toFixed(1) + '" r="3.2"/></svg>';
+    return '<svg class="spark' + (o.wide ? " wide" : "") + '" viewBox="0 0 ' + w + " " + h + '"' + (o.label ? ' role="img" aria-label="' + esc(o.label) + '"' : ' aria-hidden="true"') + ">" + band + area + lineSvg(pts) + '<circle class="c-end" cx="' + pts[li][0].toFixed(1) + '" cy="' + pts[li][1].toFixed(1) + '" r="3.2"/></svg>';
   };
 
   /* o.periods: [{from,to,status}] drawn as shaded bands, so a sick week reads as a pause, not a slump. */
@@ -38,7 +55,7 @@
     var dots = o.dots ? vals.map(function (v, i) { return v == null ? "" : '<circle class="c-faint" cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="2.4"/>'; }).join("") : "";
     var main = o.smooth && ok(o.smooth).length >= 2 ? o.smooth : vals, pts = main.map(function (v, i) { return [x(i), v == null ? null : y(v)]; }), li = lastIdx(main);
     H.charts.push({ id: id, x: vals.map(function (_, i) { return x(i); }), w: w, labels: vals.map(function (v, i) { return dstr(dates[i]) + " · " + (v == null ? "no data" : f(v) + (o.unit ? " " + o.unit : "")) + (o.smooth && o.smooth[i] != null ? " · 7-day " + o.smooth[i].toFixed(1) : ""); }) });
-    return '<svg class="trend" id="' + id + '" viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="' + esc(o.label || "Trend") + '">' + grid + band + per + ticks + dots + '<path class="c-line' + (main !== vals ? " strong" : "") + '" d="' + linePath(pts) + '"/><circle class="c-end" cx="' + x(li).toFixed(1) + '" cy="' + y(main[li]).toFixed(1) + '" r="3.6"/><line class="c-cross" y1="' + Tp + '" y2="' + (h - Bt) + '" style="display:none"/></svg>';
+    return '<svg class="trend" id="' + id + '" viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="' + esc(o.label || "Trend") + '">' + grid + band + per + ticks + dots + lineSvg(pts, main !== vals ? " strong" : "") + '<circle class="c-end" cx="' + x(li).toFixed(1) + '" cy="' + y(main[li]).toFixed(1) + '" r="3.6"/><line class="c-cross" y1="' + Tp + '" y2="' + (h - Bt) + '" style="display:none"/></svg>';
   };
 
   H.volumeBars = function (V) {

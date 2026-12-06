@@ -30,6 +30,7 @@
   EX["rowing machine"] = EX["rowing"] = EX["row machine"] = EX["rower"] = ["lats", ["lower_back", "quads", "hamstrings", "glutes", "biceps"]];
   EX["swimming"] = EX["swim"] = ["shoulders", ["lats", "lower_back", "abs", "obliques"]];
   var EXK = Object.keys(EX);
+  H.EX = EX;   // V2.9.2: PPBody3D.recoveryPaint (Home's body) uses the same fallback
   H.STATUS = { good: { label: "Fresh", word: "Recovered", icon: "●" }, watch: { label: "Recovering", word: "Take note", icon: "◐" }, low: { label: "Worked hard", word: "Strained", icon: "▲" }, none: { label: "No data", word: "No data", icon: "○" } };
   var st = H.st = function (s) { return s == null ? "none" : s >= 70 ? "good" : s >= 45 ? "watch" : "low"; };
   var DECAY = [1, 0.7, 0.4, 0.2, 0];
@@ -37,6 +38,14 @@
   var ROT = ["Full Body A", "Full Body B", "Full Body C"];
 
   /* ---------- loading ---------- */
+  /* V2.9.2: a read without paging gets at most 1,000 rows (the server cap; .limit() above that does not lift it), so a
+     long oldest-first read lost its newest rows. make(from, to) builds the query with .range(from, to); every page is
+     read and the result has the same { data, error } shape as one query. */
+  H.allRows = function (make) {
+    var out = [];
+    var page = function (a) { return make(a, a + 999).then(function (r) { if (r.error) return out.length ? { data: out, error: null } : r; out = out.concat(r.data || []); return r.data && r.data.length === 1000 && a < 49000 ? page(a + 1000) : { data: out, error: null }; }); };
+    return page(0);
+  };
   var MISSING = { "42P01": 1, PGRST205: 1 };
   H.load = function (sb, userId, now) {
     var since = function (n) { return iso(addDays(now, -n)); }, missing = [];
@@ -45,7 +54,7 @@
     var opt = function (q) { return q.then(function (x) { return x.error ? [] : (x.data || []); }, function () { return []; }); };   // v3 tables: missing = empty
     return Promise.all([
       run("health_daily", t("health_daily").is("archived_at", null).gte("date", since(90)).order("date")),
-      run("workouts", t("workouts").is("archived_at", null).gte("date", since(365)).order("date")),
+      run("workouts", H.allRows(function (a, b) { return t("workouts").is("archived_at", null).gte("date", since(365)).order("date").order("id").range(a, b); })),
       run("exercise_muscle_map", t("exercise_muscle_map")),
       run("activities", t("activities").is("archived_at", null).gte("date", since(90)).order("date")),
       run("body_metrics", t("body_metrics").is("archived_at", null).gte("date", since(120)).order("date")),
@@ -58,7 +67,7 @@
       opt(t("health_checkins").is("archived_at", null).gte("date", since(30)).order("date")),
       opt(t("health_conditions").is("archived_at", null).order("created_at")),
       opt(t("health_milestones").is("archived_at", null)),
-      opt(t("bp_readings").is("archived_at", null).gte("date", since(365)).order("measured_at")),
+      opt(H.allRows(function (a, b) { return t("bp_readings").is("archived_at", null).gte("date", since(365)).order("measured_at").range(a, b); })),
       opt(t("actions").is("archived_at", null).eq("kind", "block")),
       opt(t("planner_settings").limit(1)),
       // the Daily log (formerly the Tracker page): custom daily variables, their values, and a day summary

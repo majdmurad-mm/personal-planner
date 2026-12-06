@@ -41,7 +41,10 @@
     root.innerHTML = '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.css || "spirit/spirit.css") + '">' +
       '<div class="sp ppui" data-theme="' + (o.theme || "light") + '"><p class="none" style="padding:40px 24px">Reading your days…</p></div>';
     var el = root.querySelector(".sp"), $ = function (s) { return el.querySelector(s); };
-    var S = { raw: null, view: store.get("pp_spirit_view") || "year", hide: store.get("pp_spirit_hide") === "1", layer: "none", year: +String(o.today).slice(0, 4), expType: "", expYear: "", edit: null, sheet: null, shown: 30, focusDay: null, focusExp: null, photos: {}, mx: null, sample: !!o.data };
+    var want0 = store.get("pp_spirit_view"); if (want0) store.set("pp_spirit_view", "");   // the address (#spirit/music) leaves it here; used once
+    /* V2.9.2: Spirit opens on one screen (Mood and Life force on the left, five area cards on the right); an area opens
+       as its own page with a way back. The planner's #spirit/music address still opens Music directly. */
+    var S = { raw: null, view: want0 || "home", hide: store.get("pp_spirit_hide") === "1", layer: "none", year: +String(o.today).slice(0, 4), expType: "", expYear: "", edit: null, sheet: null, shown: 30, focusDay: null, focusExp: null, photos: {}, mx: null, sample: !!o.data };
     var today = o.today;
     var say = function (m) { if (o.toast) o.toast(m); };
 
@@ -150,17 +153,91 @@
         '<p class="explain tx">' + esc(SP.explain(lf)) + "</p>" + lifeLine(M) +
         '<div class="acts"><button type="button" class="pp-btn br sm" data-act="add-exp">Log an experience</button><button type="button" class="pp-btn br sm quiet" data-act="tune">Tune</button></div></section>';
     }
+    /* V2.9.2: one experience on a time axis. With an end date it is a stretch from start to end (a bar in the experience
+       colour, at least 6 units wide so a short one stays visible) with its dot at the start; without one, a dot. The dot's
+       size follows how big it was (small, medium, big). Hover or focus shows the dates and who was there. */
+    function expDates(e) { var en = SP.ended(e); return en && en !== String(e.date).slice(0, 10) ? fmt(String(e.date).slice(0, 10), { day: "numeric", month: "short" }) + " – " + fmt(en, { day: "numeric", month: "short", year: "numeric" }) : fmt(String(e.date).slice(0, 10), { weekday: "short", day: "numeric", month: "short", year: "numeric" }); }
+    function expWho(e) { var nm = {}; (S.raw.people || []).forEach(function (p) { nm[p.id] = p.name; }); var w = (e.people || []).map(function (id) { return nm[id]; }).filter(Boolean); return w.length ? "with " + w.join(", ") : ""; }
+    function expMark(e, x0, x1, cy) {
+      var r = e.size === "big" ? 7 : e.size === "small" ? 3.5 : 5, span = SP.ended(e) && SP.ended(e) !== String(e.date).slice(0, 10), tip = [e.title, SP.TYPE_NAME[e.type], expDates(e), expWho(e)].filter(Boolean).join(" · ");
+      var w = Math.max(6, x1 - x0), bar = span ? '<rect class="span" x="' + (-r * 0.6).toFixed(1) + '" y="' + (-r * 0.7).toFixed(1) + '" width="' + (w + r * 0.6).toFixed(1) + '" height="' + (r * 1.4).toFixed(1) + '" rx="' + (r * 0.7).toFixed(1) + '"/>' : "";
+      return '<g class="pin t-' + esc(e.type) + (span ? " stretch" : "") + '" tabindex="0" role="button" data-exp="' + esc(e.id) + '" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '" transform="translate(' + x0.toFixed(1) + "," + cy + ')"><title>' + esc(tip) + "</title>" +
+        '<rect class="hit" x="' + (-r - 5) + '" y="' + (-r - 5) + '" width="' + ((span ? w : 0) + 2 * r + 10).toFixed(1) + '" height="' + (2 * r + 10) + '"/>' + bar + '<circle r="' + r + '"/></g>';
+    }
+    /* the Experiences page: this year (or the chosen year) on one line, the same marks as on the Life force line */
+    function expStrip() {
+      var yy = S.expYear || today.slice(0, 4), a = yy + "-01-01", z = yy + "-12-31", W = 900, H = 40, pad = 10, nd = SP.days(a, z);
+      var xs = function (d) { return pad + (W - 2 * pad) * Math.max(0, Math.min(nd, SP.days(a, d))) / nd; };
+      var list = (S.raw.experiences || []).filter(function (e) { return SP.happened(e, today) && SP.ended(e) >= a && String(e.date).slice(0, 10) <= z && (!S.expType || e.type === S.expType); });
+      var ms = MON.map(function (m, i) { var d = yy + "-" + (i < 9 ? "0" : "") + (i + 1) + "-01"; return '<span style="left:' + (xs(d) / W * 100).toFixed(2) + '%">' + m.slice(0, 3) + "</span>"; }).join("");
+      return '<div class="lwrap xstrip"><div class="months" aria-hidden="true">' + ms + '</div><svg class="lline" viewBox="0 0 ' + W + " " + H + '" role="group" aria-label="' + esc("Experiences in " + yy + ": a dot for a day, a bar for one that lasted") + '"><line class="base" x1="' + pad + '" x2="' + (W - pad) + '" y1="' + H / 2 + '" y2="' + H / 2 + '"/>' +
+        list.map(function (e) { var en = SP.ended(e) > today ? today : SP.ended(e); return expMark(e, xs(String(e.date).slice(0, 10)), xs(en), H / 2); }).join("") + "</svg></div>";
+    }
     function lifeLine(M) {
       var W = 600, H = 84, pad = 6, ser = M.series, n = ser.length, x = function (i) { return pad + (W - 2 * pad) * i / (n - 1); }, y = function (v) { return H - 14 - (H - 26) * v / 100; };
       var pts = ser.map(function (s, i) { return s.value == null ? null : x(i).toFixed(1) + "," + y(s.value).toFixed(1); }).filter(Boolean).join(" ");
       var start = ser[0].date, idx = function (d) { return SP.days(start, d); };
-      var pins = (S.raw.experiences || []).filter(function (e) { return SP.happened(e, today) && e.date >= start; }).map(function (e) {
-        var i = idx(e.date), r = e.type === "travel" ? 7 : e.type === "concert" || e.type === "event" ? 5 : 3.5;
-        return '<g class="pin t-' + e.type + '" tabindex="0" role="button" data-exp="' + e.id + '" aria-label="' + esc(e.title + ", " + SP.TYPE_NAME[e.type] + ", " + fmt(e.date)) + '" transform="translate(' + x(i).toFixed(1) + "," + (H - 7) + ')"><title>' + esc(e.title + " · " + fmt(e.date)) + '</title><circle r="' + (r + 5) + '" class="hit"/><circle r="' + r + '"/></g>';
+      var pins = (S.raw.experiences || []).filter(function (e) { return SP.happened(e, today) && SP.ended(e) >= start; }).map(function (e) {
+        return expMark(e, x(Math.max(0, idx(e.date))), x(Math.min(n - 1, idx(SP.ended(e) > today ? today : SP.ended(e)))), H - 7);
       }).join("");
       var months = ""; for (var i = 0; i < n; i++) if (ser[i].date.slice(8) === "01") months += '<span style="left:' + (x(i) / W * 100).toFixed(2) + '%">' + MON[+ser[i].date.slice(5, 7) - 1].slice(0, 3) + "</span>";
       return '<div class="lwrap"><div class="months" aria-hidden="true">' + months + '</div><svg class="lline" viewBox="0 0 ' + W + " " + H + '" role="group" aria-label="Life force over the last six months, with experiences as pins">' +
         '<line class="base" x1="' + pad + '" x2="' + (W - pad) + '" y1="' + (H - 14) + '" y2="' + (H - 14) + '"/>' + (pts ? '<polyline class="ln" points="' + pts + '"/>' : "") + pins + "</svg></div>";
+    }
+    var VIEWS = [["year", "Mood year"], ["days", "Days"], ["exp", "Experiences"], ["lifts", "What lifts you"], ["music", "Music"]];
+    function hideBtn() { return '<button type="button" class="pp-btn br sm quiet hidebtn" data-act="hide" aria-pressed="' + S.hide + '">' + (S.hide ? "Show text" : "Hide text") + "</button>"; }
+    function agoText(n) { return n <= 0 ? "today" : n === 1 ? "yesterday" : n < 14 ? n + " days ago" : n < 60 ? Math.round(n / 7) + " weeks ago" : n < 365 ? Math.round(n / 30) + " months ago" : "over a year ago"; }
+    /* the five area cards: a glance each, no scores (a word for mood, counts, names), each opens its page */
+    function areaCards(M) {
+      var R = S.raw, mon = today.slice(0, 7), y = today.slice(0, 4);
+      // Mood year: this month's average as a word, and a small line of the last twelve months (gaps where nothing was logged)
+      var mAvg = function (ym) { var v = Object.keys(M.moods).filter(function (d) { return d.slice(0, 7) === ym && d <= today; }).map(function (d) { return M.moods[d].amplitude; }).filter(function (a) { return a != null; }); return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null; };
+      var now = mAvg(mon), months = [];
+      for (var i = 11; i >= 0; i--) { var dt = new Date(Date.UTC(+y, +today.slice(5, 7) - 1 - i, 1)); months.push(mAvg(dt.toISOString().slice(0, 7))); }
+      var W = 220, H = 40, path = "", seg = false;
+      months.forEach(function (v, i2) { if (v == null) { seg = false; return; } path += (seg ? "L" : "M") + (6 + (W - 12) * i2 / 11).toFixed(1) + "," + (H / 2 - v / 2 * (H / 2 - 5)).toFixed(1); seg = true; });
+      var spark = '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="' + W + '" y1="' + H / 2 + '" y2="' + H / 2 + '"/>' + (path ? '<path d="' + path + '"/>' : "") + "</svg>";
+      // Days: days this month with a summary, and the latest one
+      var withSum = (R.summaries || []).filter(function (s2) { return !s2.archived_at && String(s2.date).slice(0, 10) <= today && (((s2.cards || []).length) || ((s2.summary || []).length)); });
+      var dm = {}; withSum.forEach(function (s2) { if (String(s2.date).slice(0, 7) === mon) dm[String(s2.date).slice(0, 10)] = 1; });
+      var last = withSum.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); })[0];
+      var lastTitle = last ? (((last.cards || []).filter(function (c) { return c.kind === "personal"; })[0] || (last.cards || [])[0] || {}).title || (last.summary || [])[0] || "") : "";
+      // Experiences: how many this year, and the latest with how long ago
+      var hap = (R.experiences || []).filter(function (e) { return SP.happened(e, today); });
+      var yr = hap.filter(function (e) { return String(e.date).slice(0, 4) === y; }).length;
+      var lx = hap.slice().sort(function (a, b) { return SP.ended(b).localeCompare(SP.ended(a)); })[0];
+      // What lifts you: the top one or two, by name only
+      var close = (R.people || []).filter(function (p) { return (p.band_pin || p.band) && (p.band_pin || p.band) <= 2; }).map(function (p) { return p.id; });
+      var names = {}; (R.people || []).forEach(function (p) { names[p.id] = p.name; });
+      var L = SP.lifts(M.moods, R.experiences, close, names);
+      var top = L.types.map(function (x) { return { d: x.diff, t: SP.TYPE_NAME[x.key] }; }).concat(L.people.map(function (x) { return { d: x.diff, t: "time with " + x.name }; })).filter(function (x) { return x.d > 0; }).sort(function (a, b) { return b.d - a.d; }).slice(0, 2);
+      var mu = S.music;
+      var card = function (v, label, big, small, extra) {
+        return '<button type="button" class="card area" data-view="' + v + '"><span class="pp-label">' + label + '</span><span class="av">' + big + "</span>" + (small ? '<span class="as">' + small + "</span>" : "") + (extra || "") + '<span class="ago" aria-hidden="true">Open →</span></button>';
+      };
+      return '<nav class="areas" aria-label="Spirit areas">' +
+        card("year", "Mood year", now == null ? '<span class="soft">No mood yet this month</span>' : esc(SP.word(now)) + ' <small>this month</small>', "", spark) +
+        card("days", "Days", Object.keys(dm).length + ' <small>' + (Object.keys(dm).length === 1 ? "day" : "days") + " with a summary in " + MON[+today.slice(5, 7) - 1] + "</small>", last ? '<span class="tx">' + esc(fmt(String(last.date).slice(0, 10))) + (lastTitle ? " · " + esc(lastTitle) : "") + "</span>" : "No summaries yet") +
+        card("exp", "Experiences", yr + " <small>this year</small>", lx ? '<span class="tx">' + esc(lx.title || SP.TYPE_NAME[lx.type] || "") + "</span> · " + agoText(SP.days(SP.ended(lx), today)) : "None logged yet") +
+        card("lifts", "What lifts you", top.length ? '<span class="tx">' + top.map(function (x) { return esc(x.t.charAt(0).toUpperCase() + x.t.slice(1)); }).join(", ") + "</span>" : '<span class="soft">Not enough yet</span>', top.length ? "a pattern, not a cause" : "needs five examples of a kind") +
+        card("music", "Music", mu && mu.artist ? '<span class="tx">' + esc(mu.artist) + "</span>" : '<span class="soft">' + (mu && mu.loading ? "Reading…" : "No plays this week") + "</span>", mu && mu.hours != null ? mu.hours + " h listened this week" : "") +
+        "</nav>";
+    }
+    /* this week's (since Monday) top artist and hours, from music_plays; made-up plays in sample mode */
+    function loadMusic() {
+      if (S.music && !S.music.stale) return;
+      var mon = SP.add(today, -((new Date(today + "T12:00:00Z").getUTCDay() + 6) % 7));
+      var sum = function (plays) {
+        var by = {}, tot = 0;
+        (plays || []).forEach(function (p) { if (p.archived_at || String(p.played_at).slice(0, 10) < mon) return; var ms = +(p.ms_played || p.duration_ms || 0); tot += ms; (p.artist_names || []).slice(0, 1).forEach(function (a) { by[a] = (by[a] || 0) + ms; }); });
+        var a = Object.keys(by).sort(function (x, z) { return by[z] - by[x]; })[0] || null;
+        S.music = { artist: a, hours: tot ? Math.round(tot / 360000) / 10 : null }; if (S.view === "home") render();
+      };
+      if (S.sample) return sum((o.data && o.data.music_plays) || []);
+      if (!o.sb) { S.music = {}; return; }
+      S.music = { loading: true };
+      o.sb.from("music_plays").select("played_at,artist_names,ms_played,duration_ms,archived_at").is("archived_at", null).gte("played_at", mon + "T00:00:00").order("played_at", { ascending: false }).limit(3000)
+        .then(function (r) { sum(r.error ? [] : r.data); }, function () { S.music = {}; if (S.view === "home") render(); });
     }
     function tabs() {
       return '<div class="pp-tabs views" role="tablist" aria-label="Spirit views">' + [["year", "Mood year"], ["days", "Days"], ["exp", "Experiences"], ["lifts", "What lifts you"], ["music", "Music"]].map(function (t) {
@@ -199,7 +276,7 @@
           for (var dd = 1; dd <= 31; dd++) { var key = yy + "-" + (mm < 9 ? "0" : "") + (mm + 1) + "-" + (dd < 10 ? "0" : "") + dd, v = dd <= dim ? src[key] : null; h += '<i' + (v != null ? ' style="--v:' + (v / 100).toFixed(2) + '"' : ' class="nv"') + "></i>"; }
           return h + "</div>";
         },
-        onDay: function (day) { if (day > today) return; S.view = "days"; S.focusDay = day; store.set("pp_spirit_view", "days"); render(); }
+        onDay: function (day) { if (day > today) return; S.view = "days"; S.focusDay = day; render(); }
       });
       S.mx.set({ data: { days: days } });
     }
@@ -247,6 +324,7 @@
       var years = Array.from(new Set(all.map(function (e) { return String(e.date).slice(0, 4); }))).sort().reverse();
       var h = '<div class="xfil"><div class="pp-tabs" role="group" aria-label="Type">' + [["", "All"]].concat(SP.TYPES.map(function (t) { return [t, SP.TYPE_NAME[t]]; })).map(function (t) { return '<button type="button" class="pp-chip" data-xt="' + t[0] + '" aria-pressed="' + (S.expType === t[0]) + '">' + (t[0] ? svg(TYPE_ICON[t[0]], "ic sm") : "") + t[1] + "</button>"; }).join("") + "</div>" +
         '<select class="sel" data-xy aria-label="Year"><option value="">All years</option>' + years.map(function (y) { return '<option' + (S.expYear === y ? " selected" : "") + ">" + y + "</option>"; }).join("") + '</select><button type="button" class="pp-btn br sm primary" data-act="add-exp">Log an experience</button></div>';
+      h += expStrip();
       if (up.length) h += '<h3 class="pp-rule">Upcoming</h3><div class="xgrid">' + up.map(expCard).join("") + "</div>";
       h += '<h3 class="pp-rule">Experiences</h3>' + (past.length ? '<div class="xgrid">' + past.map(expCard).join("") + "</div>" : '<p class="none">Nothing logged' + (S.expType || S.expYear ? " for this filter" : " yet") + ". Tell Claude “went to a concert tonight” or use Log an experience.</p>");
       return h;
@@ -300,9 +378,13 @@
       var M = model(), focusSel = root.activeElement && root.activeElement.dataset ? Object.keys(root.activeElement.dataset).map(function (k) { return "[data-" + k.replace(/[A-Z]/g, function (c) { return "-" + c.toLowerCase(); }) + '="' + root.activeElement.dataset[k] + '"]'; }).join("") : "";
       el.classList.toggle("hide", S.hide);
       el.innerHTML = (S.sample ? '<div class="sample"><b>SAMPLE</b> · these days are made up.</div>' : "") +
-        '<header class="top"><div><div class="pp-label">Spirit</div><h1 class="pp-title">' + esc(fmt(today, { weekday: "long", day: "numeric", month: "long" })) + '</h1></div></header>' +
-        '<div class="heroes">' + heroMood(M) + heroLife(M) + "</div>" + tabs() +
-        '<main class="view" role="tabpanel">' + (S.view === "year" ? viewYear(M) : S.view === "days" ? viewDays(M) : S.view === "exp" ? viewExp(M) : S.view === "music" ? '<div class="music-host"><p class="none">Reading your music…</p></div>' : viewLifts(M)) + "</main>" + sheet();
+        (S.view === "home" ?
+          '<header class="top"><div><div class="pp-label">Spirit</div><h1 class="pp-title">' + esc(fmt(today, { weekday: "long", day: "numeric", month: "long" })) + "</h1></div>" + hideBtn() + "</header>" +
+          '<div class="dash"><div class="heroes">' + heroMood(M) + heroLife(M) + "</div>" + areaCards(M) + "</div>" :
+          '<header class="top sub"><button type="button" class="pp-btn br sm" data-act="home">\u2190 Spirit</button><div><div class="pp-label">Spirit</div><h1 class="pp-title">' + esc((VIEWS.filter(function (v) { return v[0] === S.view; })[0] || ["", ""])[1]) + "</h1></div>" + hideBtn() + "</header>" +
+          '<main class="view">' + (S.view === "year" ? viewYear(M) : S.view === "days" ? viewDays(M) : S.view === "exp" ? viewExp(M) : S.view === "music" ? '<div class="music-host"><p class="none">Reading your music…</p></div>' : viewLifts(M)) + "</main>") + sheet();
+      el.setAttribute("data-v", S.view === "home" ? "home" : "page");
+      if (S.view === "home") loadMusic();
       if (S.view === "year") mountYear(M);
       if (S.view === "music") mountMusic(M);
       var moved = false;
@@ -409,14 +491,15 @@
     el.addEventListener("click", function (e) {
       var t = e.target, b = t.closest("button,[data-exp]"); if (!b) { if (t.closest("[data-shade]") && !t.closest(".sheet")) { S.sheet = null; render(); } return; }
       var d = function (k) { return b.getAttribute("data-" + k); };
-      if (d("view")) { S.view = d("view"); store.set("pp_spirit_view", S.view); S.edit = null; return render(); }
+      if (d("view")) { S.view = d("view"); S.edit = null; render(); try { el.scrollIntoView({ block: "start" }); } catch (x) { /* fine */ } var hb = el.querySelector('[data-act="home"]'); if (hb) hb.focus(); return; }
+      if (d("act") === "home") { var from = S.view; S.view = "home"; S.edit = null; render(); var back = el.querySelector('.area[data-view="' + from + '"]'); if (back) back.focus(); return; }
       if (d("act") === "hide") { S.hide = !S.hide; store.set("pp_spirit_hide", S.hide ? "1" : "0"); return render(); }
       if (d("act") === "add-exp") { S.sheet = { kind: "exp" }; return render(); }
       if (d("act") === "tune") { S.sheet = { kind: "tune" }; return render(); }
       if (d("act") === "close") { S.sheet = null; return render(); }
       if (d("act") === "defaults") { return saveTune(b.closest("form"), true); }
       if (d("act") === "older") { S.shown += 30; return render(); }
-      if (d("day") && b.classList.contains("dd")) { S.view = "days"; S.focusDay = d("day"); store.set("pp_spirit_view", "days"); return render(); }
+      if (d("day") && b.classList.contains("dd")) { S.view = "days"; S.focusDay = d("day"); return render(); }
       if (b.hasAttribute("data-exp")) { S.view = "exp"; S.focusExp = d("exp"); S.expType = ""; S.expYear = ""; return render(); }
       if (b.hasAttribute("data-edit")) { S.edit = S.edit === d("edit") || !d("edit") ? null : d("edit"); return render(); }
       if (d("amp") != null) return setMood(d("day"), { amplitude: +d("amp") });
@@ -441,6 +524,7 @@
     el.addEventListener("submit", function (e) { var f = e.target, k = f.getAttribute("data-form"); if (!k) return; e.preventDefault(); if (k === "exp") saveExp(f); else saveTune(f); });
     el.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && S.sheet) { S.sheet = null; render(); var a = el.querySelector('[data-act="add-exp"]'); if (a) a.focus(); return; }
+      if (e.key === "Escape" && !S.edit && S.view !== "home" && !(e.target.closest && e.target.closest("input,select,textarea"))) { var fromV = S.view; S.view = "home"; render(); var ab = el.querySelector('.area[data-view="' + fromV + '"]'); if (ab) ab.focus(); return; }
       if (e.key === "Escape" && S.edit) { var back = S.edit; S.edit = null; render(); var mb = el.querySelector('[data-edit="' + back + '"]'); if (mb) mb.focus(); return; }
       var pin = e.target.closest && e.target.closest("[data-exp]"); if (pin && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); S.view = "exp"; S.focusExp = pin.getAttribute("data-exp"); render(); }
       var tab = e.target.closest && e.target.closest("[role=tab]");
@@ -449,7 +533,7 @@
 
     load().then(render, function (e) { console.warn(e); el.innerHTML = '<p class="none" style="padding:40px 24px">Spirit could not be read. Check your connection and open it again.</p>'; });
     return {
-      update: function (p) { if (p.theme) el.dataset.theme = p.theme; if (p.today) today = p.today; if (p.view) { S.view = p.view; store.set("pp_spirit_view", S.view); } if (p.reload) load().then(render); else render(); },
+      update: function (p) { if (p.theme) el.dataset.theme = p.theme; if (p.today) today = p.today; if (p.view) S.view = p.view; if (p.reload) load().then(render); else render(); },
       state: function () { return S; }
     };
   };

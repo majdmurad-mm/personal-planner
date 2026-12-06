@@ -145,7 +145,7 @@
       if (!S.raw || !S.raw.isSample) { S.raw = C.sample(today); S.raw.isSample = true; S.raw.notesRaw = S.raw.notes.map(function (n) { return { date: n.date, text: n.text, linked_objects: n.people.map(function (id) { return { kind: "person", id: id }; }) }; }); }
       S.raw.photos = S.photos; return S.raw;
     }
-    S.raw = { people: o.people, actions: ctx.actions, events: ctx.events, notes: ctx.notes, notesRaw: ctx.notesRaw || [], sits: S.sits, links: S.links, profile: S.profile, history: S.history, moments: S.moments, photos: S.photos, today: today };
+    S.raw = { people: o.people, actions: ctx.actions, events: ctx.events, notes: ctx.notes, notesRaw: ctx.notesRaw || [], sits: S.sits, links: S.links, profile: S.profile, history: S.history, moments: S.moments, summaries: S.summaries || [], photos: S.photos, today: today };
     return S.raw;
   }
   function load() {
@@ -170,6 +170,8 @@
       }, function () {});
     // person moments (Data pass): private like notes, owner-only rows
     o.sb.from("person_moments").select("*").is("archived_at", null).order("date", { ascending: false }).limit(5000).then(function (r) { if (!r.error) { S.moments = r.data || []; refresh(); } }, function () {});
+    // V2.9.2 Mentions: the day summaries, read only, for cards that name someone without a stored moment that day
+    o.sb.from("day_summaries").select("id,date,cards,archived_at").is("archived_at", null).order("date", { ascending: false }).limit(1500).then(function (r) { if (!r.error) { S.summaries = r.data || []; S.mmemo = null; refresh(); } }, function () {});
     // profile notes (your view, research)
     o.sb.from("person_profile_notes").select("*").is("archived_at", null).order("noted_on", { ascending: false }).limit(5000).then(function (r) {
       if (r.error) { S.profReady = false; if (S.st && S.st.sel) panel(); return; }
@@ -222,8 +224,9 @@
 
   /* ---------- render ---------- */
   function refresh(external) {
-    S.M = C.build(rawNow());
+    S.M = C.build(rawNow()); S.mmemo = null;
     if (S.st.sel && !person(S.st.sel)) S.st.sel = null;
+    fullSync();
     var M = S.M, act = M.P.filter(function (p) { return !p.archived; }).length, n = function (f) { return M.on.filter(f).length || ""; };
     $("#sample").hidden = !S.sample;
     $("#h1").textContent = act + (act === 1 ? " person" : " people");
@@ -367,6 +370,49 @@
       return '<li><span class="tone t-' + esc(m.tone) + '"><i aria-hidden="true"></i>' + TW[m.tone] + "</span><span>" + esc(m.t) + '<small>' + C.fmtDay(m.date) + (m.contact ? " · in touch" : "") + (m.src === "day_summary" ? " · from a day summary" : m.src === "voice" ? " · by voice" : "") + "</small></span></li>";
     }).join("") + "</ul>" + (p.moments.length > 8 ? '<p class="soft">and ' + (p.moments.length - 8) + " earlier</p>" : "") + "</div>";
   }
+  /* V2.9.2 Mentions: moments, day-summary cards that name them and notes (never journal entries), newest first,
+     one shared rule (PPPeopleScore.mentions, the connector's get_person_context uses the same). Built for the open
+     person only and kept until the data changes. */
+  function mentionsFor(p) {
+    if (!S.mmemo) S.mmemo = {};
+    if (S.mmemo[p.id]) return S.mmemo[p.id];
+    var raw = S.raw || {}, ppl = (raw.people || []).map(function (r) { return { id: r.id, name: r.name, aliases: r.aliases || [], archived_at: r.archivedAt || r.archived_at || null }; });
+    if (!S.mmemo._idx) S.mmemo._idx = SC.nameIndex(ppl);
+    return (S.mmemo[p.id] = SC.mentions(p, { moments: raw.moments || [], summaries: raw.summaries || [], notes: raw.notes || [], idx: S.mmemo._idx }));
+  }
+  function mentionsHtml(p) {
+    var all = mentionsFor(p), full = S.st.full === p.id, n = full || S.st.mAll === p.id ? 200 : 8;
+    var TW = { positive: "positive", neutral: "neutral", strained: "strained", conflict: "conflict" };
+    var h = '<div class="row mentions"><div class="pp-label">Mentions' + (all.length ? " <small>" + all.length + "</small>" : "") + "</div>";
+    if (!all.length) return h + '<p class="empty">Nothing yet. When a day summary or a note names ' + esc(p.first) + ", it shows here.</p></div>";
+    h += '<ul class="mlist">' + all.slice(0, n).map(function (m) {
+      var src = m.kind === "note" ? "a note" : m.source === "voice" ? "by voice" : m.kind === "summary" || m.source === "day_summary" ? "day summary" : "moment";
+      return '<li><span class="mdate">' + C.fmtDay(m.date) + (m.date.slice(0, 4) !== String(S.raw.today).slice(0, 4) ? " " + m.date.slice(0, 4) : "") + "</span><span>" + esc(m.line) +
+        "<small>" + (m.tone && TW[m.tone] ? '<span class="tone t-' + esc(m.tone) + '"><i aria-hidden="true"></i>' + TW[m.tone] + "</span> · " : "") + src + (m.contact ? " · in touch" : "") +
+        (m.kind !== "note" ? ' · <button class="pp-link" data-day="' + esc(m.date) + '">Day page</button>' : "") + "</small></span></li>";
+    }).join("") + "</ul>";
+    if (all.length > n) h += '<button class="pp-link" data-mall="' + esc(p.id) + '">Show all ' + all.length + "</button>";
+    return h + "</div>";
+  }
+  /* V2.9.2: a person as a full page (#people/<id>); back returns to the map with the card still open */
+  function fullHash() { var m = /^#\/?people\/([^\/?&]+)/.exec(location.hash || ""); return m ? decodeURIComponent(m[1]) : null; }
+  function fullSync() {
+    var want = fullHash(), id = want && person(want) ? want : null;
+    if (id !== S.st.full) { S.st.full = id; if (id) { S.st.sel = id; S.open = null; } }
+    if (S.st.full) S.pp.setAttribute("data-full", ""); else S.pp.removeAttribute("data-full");
+  }
+  function fullOpen(id) {
+    if (!person(id)) return;
+    history.pushState({ ppPeopleFull: 1 }, "", location.pathname + location.search + "#people/" + encodeURIComponent(id));
+    fullSync(); panel(); try { S.pp.scrollIntoView({ block: "start" }); } catch (e) { /* fine */ }
+    var b = $("#fullBack"); if (b) b.focus();
+  }
+  function fullClose() {
+    if (history.state && history.state.ppPeopleFull) { history.back(); return; }   // the popstate below shows the map again
+    history.replaceState(null, "", location.pathname + location.search + "#people");
+    afterHash();
+  }
+  function afterHash() { if (!S.root || !S.M) return; var was = S.st.full; fullSync(); panel(); if (was && !S.st.full) { body(true); refocus(was); } }
   /* V2.4: the change history (planner changes kept apart from moments), collapsed */
   function changesHtml(p) {
     var ch = p.changes || []; if (!ch.length) return "";
@@ -384,7 +430,8 @@
   function panel() {
     var p = person(S.st.sel), rail = $("#rail"); rail.classList.toggle("person", !!p); if (!p) { $("#panel").innerHTML = ""; return; }
     var first = p.name.split(" ")[0], s = p.sits[0], by = function (x) { return (x.by === "claude" ? "via Claude" : "written by you") + " · " + C.fmtDay(x.date); },
-      h = '<button class="pp-btn br sm back" id="back">' + (S.st.narrow ? "Close" : "Back to signals") + '</button><div class="who">' + av(p, "big") + "<div><h3>" + esc(p.name) + "</h3>" + (p.job ? '<p class="job">' + esc(p.job) + "</p>" : "") + "<p>" + esc([p.rel, p.gLabel, p.loc].filter(Boolean).join(" · ")) + "</p>" +
+      full = S.st.full === p.id,
+      h = (full ? '<button class="pp-btn br sm back" id="fullBack">\u2190 Back to the map</button>' : '<div class="cardtop"><button class="pp-btn br sm back" id="back">' + (S.st.narrow ? "Close" : "Back to signals") + '</button><a class="pp-link fullopen" id="fullOpen" href="#people/' + esc(p.id) + '">Open as full page</a></div>') + '<div class="who">' + av(p, "big") + "<div><h3>" + esc(p.name) + "</h3>" + (p.job ? '<p class="job">' + esc(p.job) + "</p>" : "") + "<p>" + esc([p.rel, p.gLabel, p.loc].filter(Boolean).join(" · ")) + "</p>" +
         '<div class="acts"><button class="pp-link" id="photoAdd">' + (p.photoPath || p.photo ? "Change photo" : "Add photo") + "</button>" + (p.photoPath || p.photo ? '<button class="pp-link" id="photoDel">Remove photo</button>' : "") + "</div></div></div>";
     if (p.yearMet) h += '<p class="how">In your life since ' + esc(p.yearMet) + "</p>";
     if (p.archived) h += '<p class="state">Archived. Hidden from the map and the rest of the planner; nothing was deleted.</p>';
@@ -395,7 +442,7 @@
     if (S.open === "sit") h += '<textarea id="sitText" aria-label="How things are with ' + esc(first) + '" placeholder="How are things with ' + esc(first) + ' right now?"></textarea><div class="acts"><button class="pp-btn br primary sm" id="sitSave">Save note</button><button class="pp-btn br sm" data-open="">Cancel</button></div>';
     else h += (s ? "<p>" + esc(s.t) + '</p><span class="by">' + by(s) + '<button class="pp-link" data-hide="' + s.id + '">Hide</button></span>' : '<p class="empty">Nothing written yet. Write a line here, or tell Claude how things are with ' + esc(first) + ".</p>") + '<div class="acts"><button class="pp-btn br sm" data-open="sit">' + (s ? "Write an update" : "Write a note") + "</button></div>";
     if (p.sits.length > 1) h += '<details class="hist"><summary>Earlier notes (' + (p.sits.length - 1) + ")</summary><ul>" + p.sits.slice(1).map(function (x) { return "<li>" + esc(x.t) + '<span class="by">' + by(x) + '<button class="pp-link" data-hide="' + x.id + '">Hide</button></span></li>'; }).join("") + "</ul></details>";
-    h += momentsHtml(p) + changesHtml(p);
+    h += mentionsHtml(p) + changesHtml(p);
     h += profileHtml(p, first);
     h += '</div><div class="chips">' + chip("quality", "Tie · " + QL[p.quality]) + chip("energy", p.energy === "neutral" ? "Energy" : (p.energy === "nourishing" ? "← " : "→ ") + EN[p.energy]) + chip("rhythm", p.rhythm ? "Rhythm · " + C.rhythmText(p.rhythm) : "No rhythm") + (p.rel === "Family" || p.rel === "Partner" || p.kinRole ? chip("kin", p.kinRole ? C.KIN[p.kinRole] + (p.kinSide ? " · " + C.SIDE[p.kinSide].toLowerCase() : "") : "Family role") : "") + "</div>" +
       opts("quality", "What kind of tie", Object.keys(QL).map(function (q) { return [q, QL[q]]; }), p.qualitySet ? p.quality : "") +
@@ -415,7 +462,6 @@
     var up = p.up.filter(function (u) { return !u.bday; });
     if (up.length) h += '<div class="row"><div class="pp-label">Upcoming</div>' + up.map(function (u) { return "<p>" + esc(u.t) + ' <span class="soft">· ' + C.fmtDay(u.date) + "</span></p>"; }).join("") + "</div>";
     h += '<div class="row"><div class="pp-label">Birthday<button class="pp-link" data-open="bday">' + (p.bdayText ? "Change" : "Add") + "</button></div>" + (S.open === "bday" ? '<div class="acts"><select class="field" id="bM" aria-label="Month">' + C.MON.map(function (m, i) { return '<option value="' + (i + 1) + '"' + (p.bm === i + 1 ? " selected" : "") + ">" + m + "</option>"; }).join("") + '</select><input class="field" id="bD" type="number" min="1" max="31" style="width:72px" aria-label="Day" value="' + (p.bd || "") + '"><button class="pp-btn br primary sm" id="bSave">Save</button>' + (p.bdayText ? '<button class="pp-btn br sm" id="bClear">Remove</button>' : "") + "</div>" : "<p>" + (p.bdayText ? esc(p.bdayText) + (p.bday != null && p.bday <= 30 ? ' <span class="soft">· ' + C.inDays(p.bday) + "</span>" : "") : '<span class="soft">Not noted. Tell Claude, or add it here.</span>') + "</p>") + "</div>";
-    if (p.mentions.length) h += '<div class="row"><div class="pp-label">Mentions in your notes</div>' + p.mentions.slice(0, 5).map(function (m) { return '<p class="mention"><b>' + C.fmtDay(m.date) + "</b> · " + esc(m.t.length > 110 ? m.t.slice(0, 108) + "…" : m.t) + "</p>"; }).join("") + "</div>";
     h += '<div class="row"><div class="pp-label">Their people<button class="pp-link" data-open="link">Link someone</button></div>' + (p.links.length ? '<div class="kin">' + p.links.map(function (l) { var k = person(l.id); return k ? '<span class="k"><button data-id="' + k.id + '">' + av(k) + esc(k.name) + '</button><button class="x" data-unlink="' + l.linkId + '" aria-label="Remove the link to ' + esc(k.name) + '">×</button></span>' : ""; }).join("") + "</div>" : '<p class="empty">No one linked yet.</p>') +
       (S.open === "link" ? '<div class="acts"><input class="field" id="linkName" list="linkNames" placeholder="Type a name" aria-label="Person to link"><datalist id="linkNames">' + S.M.P.filter(function (x) { return x.id !== p.id && !x.archived; }).map(function (x) { return '<option value="' + esc(x.name) + '">'; }).join("") + '</datalist><button class="pp-btn br primary sm" id="linkAdd">Link</button></div>' : "") + "</div>";
     if (p.notes) h += '<div class="row"><div class="pp-label">Notes</div><p class="notes">' + esc(p.notes) + "</p></div>";
@@ -424,6 +470,10 @@
     var f = S.open === "sit" ? $("#sitText") : S.open === "link" ? $("#linkName") : S.open === "about" ? $("#pJob") : S.open === "op" ? $("#opText") : S.open === "res" ? $("#resText") : null; if (f) f.focus();
   }
   function select(id) {
+    if (S.st.full) {   // on a full page: another person opens as their own page; closing goes back to the map
+      if (!id) return fullClose();
+      if (id !== S.st.full) { history.replaceState(history.state, "", location.pathname + location.search + "#people/" + encodeURIComponent(id)); S.st.full = null; fullSync(); S.st.mAll = null; panel(); try { S.pp.scrollIntoView({ block: "start" }); } catch (e) { /* fine */ } return; }
+    }
     S.st.sel = id || null; S.open = null; panel(); if (id) { $("#rail").scrollTop = 0; } body();
     if (id && S.st.narrow) { var b = $("#back"); if (b) b.focus(); }
   }
@@ -603,6 +653,7 @@
 
   function onClick(e) {
     var t = e.target, b = t.closest("button"); if (Z.moved && t.closest("#sky")) { Z.moved = false; return; }
+    var fo0 = t.closest("#fullOpen"); if (fo0) { e.preventDefault(); return fullOpen(S.st.sel); }
     if (b && b.id === "famBtn") { S.famOpen = true; $("#fam").hidden = false; famDraw(); var fc = $("#famClose"); if (fc) fc.focus(); return; }
     if ((b && b.id === "famClose") || t.id === "fam") { S.famOpen = false; $("#fam").hidden = true; var fb = $("#famBtn"); if (fb) fb.focus(); return; }
     if (t.closest("#fam")) return;
@@ -626,6 +677,9 @@
     if (b.id === "showAll") { S.st.all = !S.st.all; Z.box.sky = null; return body(true); }
     if (b.id === "pill") { var on = S.pp.classList.toggle("pulse-open"); b.setAttribute("aria-expanded", on); return pulse(); }
     if (b.id === "back") { var was = S.st.sel; select(null); return refocus(was); }
+    if (b.id === "fullBack") return fullClose();
+    if (d("data-day")) { var dd = d("data-day"); if (window.openDay) return window.openDay(dd, { section: "people" }); location.hash = "#day/" + dd; return; }
+    if (d("data-mall")) { S.st.mAll = d("data-mall"); return panel(); }
     if (d("data-sapply")) return applySuggest(d("data-sapply"));
     if (d("data-sdismiss")) return dismissSuggest(d("data-sdismiss"));
     if (d("data-whopick")) { var wp = d("data-whopick").split(":"); return resolveMoment(wp[0], wp[1]); }
@@ -687,6 +741,7 @@
         }).observe(S.pp);
       }
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (S.M) body(true); });
+      window.addEventListener("popstate", afterHash); window.addEventListener("hashchange", afterHash);
     }
     refresh(true); load(); photos();
   }

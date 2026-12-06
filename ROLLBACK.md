@@ -1,3 +1,31 @@
+# Rolling back V2.9.2: page edits from the review (written 6 Dec 2026, not run)
+
+`live-before-v2.9.2` (`c5d5088`) is the live state before this round. `v2.9.2-live` is what went live.
+
+## 1. The website and the connector
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.9.2 -- .
+git commit -m "Roll back to live-before-v2.9.2"
+git push origin master
+```
+
+- The push redeploys Pages and the functions: the connector goes back to 2.14.0, and `health-ingest` and `place-names` go back to V2.9.1.
+- The V2.9.1 code reads none of the new columns, so the database can stay as it is.
+- V2.9.1 code still has the browser place-name fallback (coordinates in a lookup URL). After a rollback, keep that in mind.
+
+## 2. The database (only if needed)
+
+Run the down files in reverse order in the SQL editor:
+
+1. `supabase/migrations/rollback/20261224023200_v292_work_admin.down.sql`: copies any project colours to `backup_20261224.v292_project_colours_undo`, then drops `projects.colour`.
+2. `supabase/migrations/rollback/20261224023100_v292_colours.down.sql`: copies chapter subtypes and colours, milestone colours and row tints to `backup_20261224`, then drops `life_chapters.subtype`, `milestones.colour` and `planner_settings.life_row_tints` (`life_chapters.colour` is older and stays).
+3. `supabase/migrations/rollback/20261224023050_v292_body_surface.down.sql`: the two moved skin notes go back to their outer regions from `backup_20261224.body_notes_v292_surface`, the outer regions come back, and the 29 new muscle-surface regions are retired (kept).
+4. `supabase/migrations/rollback/20261224022900_v292_backup.down.sql`: keeps the backup schema (it only reports). Drop `backup_20261224` by hand once nothing in it is needed.
+
 # Rolling back V2.9.1: the closing release (written 6 Dec 2026, not run)
 
 `live-before-v2.9.1` (`43e566c`) is the live state before this round. `v2.9.1-live` is what went live.

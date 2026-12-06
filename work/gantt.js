@@ -32,12 +32,13 @@
     model.goals.forEach(function (g) {
       var col = colour(g), projs = g.projects.concat(g.done), body = "";
       projs.forEach(function (p) {
-        if (!p.due) { undated.push({ p: p, g: g, col: col }); return; }
+        if (!p.due) { undated.push({ p: p, g: g, col: colour.project ? colour.project(p, g) : col }); return; }
         var s = p.start && p.start <= p.due ? ms(p.start) : ms(p.due), e = ms(p.due) + 864e5;
         var inWin = e > W.a && s < W.b, marks = (p.marks || []).filter(function (m) { var t = ms(m.date); return t >= W.a && t < W.b; });
         if (!inWin && !marks.length) return;
         var x0 = pc(s), x1 = pc(e), lab = p.title + ", " + ST[p.status] + ", " + (p.start ? "from " + dmy(p.start) + " " : "") + "due " + dmy(p.due);
-        var bar = inWin ? '<button type="button" class="gt-bar st-' + p.status + (s < W.a ? " cut-l" : "") + (e > W.b ? " cut-r" : "") + '" style="left:' + x0.toFixed(2) + "%;width:" + Math.max(0.8, x1 - x0).toFixed(2) + "%;--g:" + col + '" data-gt-project="' + esc(p.id) + '" aria-label="' + esc(lab) + '" title="' + esc(lab) + '"><span>' + esc(p.title) + "</span></button>" : "";
+        var pcol = colour.project ? colour.project(p, g) : col;   // V2.9.2: each project's own shade, as in the tree
+        var bar = inWin ? '<button type="button" class="gt-bar st-' + p.status + (s < W.a ? " cut-l" : "") + (e > W.b ? " cut-r" : "") + '" style="left:' + x0.toFixed(2) + "%;width:" + Math.max(0.8, x1 - x0).toFixed(2) + "%;--g:" + pcol + (window.PPColour && /^#/.test(pcol) ? ";--gt:" + window.PPColour.readableText(pcol) : "") + '" data-gt-project="' + esc(p.id) + '" aria-label="' + esc(lab) + '" title="' + esc(lab) + '"><span>' + esc(p.title) + "</span></button>" : "";
         var mk = marks.map(function (m) {
           var t = ms(m.date), ml = (m.kind === "milestone" ? "Milestone: " : "Deadline: ") + m.title + ", " + dmy(m.date) + (m.done ? ", done" : "");
           return '<button type="button" class="gt-mk ' + (m.kind === "milestone" ? "ms" : "dl") + (m.done ? " done" : "") + '" style="left:' + pc(t).toFixed(2) + '%" ' + (m.kind === "deadline" ? 'data-gt-task="' + esc(m.id) + '"' : 'data-gt-project="' + esc(p.id) + '"') + ' aria-label="' + esc(ml) + '" title="' + esc(ml) + '"><i aria-hidden="true"></i></button>';

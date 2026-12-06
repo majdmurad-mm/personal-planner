@@ -23,7 +23,7 @@
     var S = { raw: null, view: o.project ? "project" : "overview", id: o.project || null, tab: o.tab || "overview", msg: "", edit: false, fields: false, finder: null, unblur: false, err: "", toast: null, picker: false };
     var ui = o.uiBase || "shared/ui/", q = o.ver ? "?v=" + o.ver : "", map = null;
     if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + q; document.head.appendChild(fl); }
-    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.css || "work/work.css") + '"><div class="wk ppui" data-theme="' + theme + '"><div class="wrap"><p class="none" style="padding:40px 0">Reading your work…</p></div></div><div class="wk-toast" role="status" hidden></div>';
+    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.treeCss || "shared/tree.css") + '"><link rel="stylesheet" href="' + esc(o.css || "work/work.css") + '"><div class="wk ppui" data-theme="' + theme + '"><div class="wrap"><p class="none" style="padding:40px 0">Reading your work…</p></div></div><div class="wk-toast" role="status" hidden></div>';
     var wk = root.querySelector(".wk"), $ = function (q) { return root.querySelector(q); };
     var call = function (name) { var a = [].slice.call(arguments, 1); return Promise.resolve(o[name] ? o[name].apply(null, a) : null); };
 
@@ -35,7 +35,7 @@
       var money = m ? '<b class="' + (m.earned == null || S.unblur ? "" : "blur") + '"' + (m.earned == null ? "" : ' data-blur="1" tabindex="0" role="button" aria-label="Income hidden: show"') + ">" + esc(m.earned == null ? "—" : Math.round(m.earned).toLocaleString("de-DE") + " €") + "</b><small>" + (m.open_invoices.length ? m.open_invoices.length + (m.open_invoices.length === 1 ? " open invoice" : " open invoices") + (m.open_invoices[0].due_on ? ", next " + (m.open_invoices[0].due_about ? "~" : "") + esc(dm(m.open_invoices[0].due_on)) : "") : "no open invoice") + "</small>" : '<b>—</b>';
       return '<header class="wk-strip"><h1 class="wk-t" tabindex="-1">Work</h1>' + '<div class="pp-tabs wk-views" role="group" aria-label="View"><button type="button" class="pp-tab" data-wview="tree" aria-pressed="' + (S.wview !== "timeline") + '">Tree</button><button type="button" class="pp-tab" data-wview="timeline" aria-pressed="' + (S.wview === "timeline") + '">Timeline</button></div>' + '<div class="wk-s"><span class="lab">Hours on work this week</span>' + hours + '</div><div class="wk-s wk-dl"><span class="lab">Deadlines, next 14 days</span><div class="wk-chips">' + chips + '</div></div><div class="wk-s"><span class="lab">' + esc((ov.sides[1] && ov.sides[1].name) || "Side work") + ' income · from Money</span>' + money + '</div><button type="button" class="pp-btn br sm" data-act="new-project" data-side="">+ Project</button></header>' +
         (S.form ? formHTML() : "") +
-        '<div id="wmap" class="wk-map' + (S.wview === "timeline" ? " is-gantt" : "") + '"></div>';
+        '<div id="wmap" class="wk-map' + (S.wview === "timeline" ? " is-gantt" : "") + '"></div>' + (S.wview === "timeline" ? "" : '<div class="wk-loosewrap"></div>');
     }
     function overview() {
       var ov = W.overview(S.raw, S.raw.today, S.raw.hoursWeek), T = S.raw.today;
@@ -69,10 +69,10 @@
       var M = W.project(S.raw, S.id, S.raw.today); if (!M) return '<p class="none">That project is not here any more. <button class="link" data-act="back">Back to Work</button></p>';
       var H = M.header;
       var I = window.PPWorkIcons, praw = (S.raw.projects || []).filter(function (x) { return x.id === H.id; })[0] || {}, graw = H.goal ? (S.raw.goals || []).filter(function (x) { return x.id === H.goal.id; })[0] : null;
-      var gi = graw ? W.map(S.raw, S.raw.today).goals.map(function (x) { return x.id; }).indexOf(graw.id) : 0, gcol = graw ? I.colourOf(graw, Math.max(0, gi)) : "var(--ui-accent)", gcolT = graw && theme === "dark" ? I.darkOf(gcol) : gcol;
+      var gi = graw ? W.map(S.raw, S.raw.today).goals.map(function (x) { return x.id; }).indexOf(graw.id) : 0, gcol = W.colours(S.raw).projects[H.id] || (graw ? I.colourOf(graw, Math.max(0, gi)) : "var(--ui-accent)"), gcolT = gcol;   // V2.9.2: the project's own shade
       // an admin project (Planner pillar, 3 Dec) opens in the same template, in Planner purple, with a way back to the Planner
       S.isPlanner = /^(admin|planner)$/.test(praw.pillar || "") || (!praw.pillar && !!graw && /^(admin|planner)$/.test(graw.pillar || "")); if (S.isPlanner) gcolT = "var(--area-admin)";
-      var head = '<header class="phead wk-ph" style="--g:' + gcolT + '"><span class="wk-band" aria-hidden="true"></span><button class="pp-btn br sm back" data-act="' + (S.isPlanner ? "back-planner" : "back") + '">' + (S.isPlanner ? "Planner" : "Work") + '</button><div class="wk-phrow"><button type="button" class="wk-picon" data-act="picker" aria-expanded="' + S.picker + '" aria-label="Change the project icon" title="Change the project icon">' + I.projectIcon(praw, S.raw.iconUrls) + '</button>' + (S.picker ? I.picker("project", H.id, praw.map_icon) : "") + '<div class="ptitle"><p class="eyebrow ar">' + (graw ? '<span class="wk-gb">' + I.badge(graw, S.raw.iconUrls) + "</span>" : "") + esc(H.side_name ? "Work · " + (H.goal ? H.goal.title : H.side_name) : PILLAR_NAME[H.pillar] || "Project") + '</p><h1 tabindex="-1">' + esc(H.title) + '</h1><p class="subt">' + status(H.status) +
+      var head = '<header class="phead wk-ph" style="--g:' + gcolT + '"><span class="wk-band" aria-hidden="true"></span><button class="pp-btn br sm back" data-act="' + (S.isPlanner ? "back-planner" : "back") + '">' + (S.isPlanner ? "Admin" : "Work") + '</button><div class="wk-phrow"><button type="button" class="wk-picon" data-act="picker" aria-expanded="' + S.picker + '" aria-label="Change the project icon" title="Change the project icon">' + I.projectIcon(praw, S.raw.iconUrls) + '</button>' + (S.picker ? I.picker("project", H.id, praw.map_icon) : "") + '<div class="ptitle"><p class="eyebrow ar">' + (graw ? '<span class="wk-gb">' + I.badge(graw, S.raw.iconUrls) + "</span>" : "") + esc(H.side_name ? "Work · " + (H.goal ? H.goal.title : H.side_name) : PILLAR_NAME[H.pillar] || "Project") + '</p><h1 tabindex="-1">' + esc(H.title) + '</h1><p class="subt">' + status(H.status) +
         "<span>" + (H.start_date || H.end_date ? esc(dmy(H.start_date)) + " – " + esc(H.end_date ? dmy(H.end_date) : "open") : "No dates set") + "</span>" + (H.due ? "<span>due " + esc(dmy(H.due)) + "</span>" : "") +
         (H.second_pillars.length ? '<span class="also">also feeds ' + H.second_pillars.map(chip).join("") + "</span>" : "") + (H.goal ? '<span>goal: <button class="link" data-goal="' + esc(H.goal.id) + '">' + esc(H.goal.title) + "</button></span>" : "") + '</p></div><div class="acts"><button class="pp-btn br" data-act="edit">Edit</button></div></div></header>';
       var info = '<section class="info" aria-label="Info bar">' + M.info.map(function (f) { return '<div class="f" data-f="' + esc(f.key) + '"><span class="lab">' + esc(f.label) + '</span><b class="' + (f.blur && f.value != null && !S.unblur ? "blur" : "") + '"' + (f.blur && f.value != null ? ' data-blur="1"' : "") + ">" + esc(f.display) + "</b>" + (f.note || f.date ? "<small>" + esc((f.date ? dm(f.date) + " · " : "") + (f.note || "")) + "</small>" : "") + "</div>"; }).join("") +
@@ -99,7 +99,7 @@
     function goalPage() {
       var Mp = W.map(S.raw, S.raw.today), g = Mp.goals.filter(function (x) { return x.id === S.id; })[0], graw = (S.raw.goals || []).filter(function (x) { return x.id === S.id; })[0];
       if (!g || !graw) return '<p class="none">That goal is not here any more. <button class="link" data-act="back">Back to Work</button></p>';
-      var I = window.PPWorkIcons, T = S.raw.today, col = I.colourOf(graw, Math.max(0, g.index)), colT = theme === "dark" ? I.darkOf(col) : col;
+      var I = window.PPWorkIcons, T = S.raw.today, col = W.colours(S.raw).goals[graw.id] || I.colourOf(graw, Math.max(0, g.index)), colT = col;   // V2.9.2: the goal's shade, as in the tree
       var all = g.projects.concat(g.done), openN = g.tasks.length + g.projects.reduce(function (s, p) { return s + p.open.length; }, 0);
       var doneN = g.doneTasks + all.reduce(function (s, p) { return s + p.doneTasks.length; }, 0), total = openN + doneN, pct = total ? Math.round(100 * doneN / total) : null;
       var late = g.tasks.concat([].concat.apply([], g.projects.map(function (p) { return p.open; }))).filter(function (t) { return t.overdue; }).length;
@@ -188,7 +188,7 @@
       if (!S.raw) { wk.innerHTML = '<div class="wrap">' + (S.err ? '<section class="card"><h2>Work could not be read</h2><p class="none">' + esc(S.err) + '</p><button class="btn" data-act="reload">Try again</button></section>' : '<p class="none" style="padding:40px 0">Reading your work…</p>') + "</div>"; return; }
       var isPage = S.view === "project" || S.view === "goal";
       if (!isPage && keepMap && S.wview === "timeline" && root.querySelector("#wmap")) { var st0 = root.querySelector(".wk-strip"); if (st0) st0.outerHTML = mapPage().split('<div id="wmap"')[0]; drawGantt(); return; }
-      if (!isPage && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); return; }
+      if (!isPage && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(treeModel(), theme); var lw = root.querySelector(".wk-loosewrap"); if (lw) lw.innerHTML = looseHTML(); return; }
       if (map) { map.destroy(); map = null; }
       wk.classList.toggle("onmap", !isPage);
       S.isPlanner = false;
@@ -200,16 +200,33 @@
     function drawGantt() {
       var el = root.querySelector("#wmap"); if (!el || !window.PPWorkGantt) return;
       if (!S.gwin) { var t = S.raw.today; S.gwin = { mode: "quarter", y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; }
-      var I = window.PPWorkIcons, col = function (g) { var c = I.colourOf(g, g.index); return theme === "dark" ? I.darkOf(c) : c; };
+      var CL = W.colours(S.raw), col = function (g) { return CL.goals[g.id] || W.PILLAR_BASE.work; };   // V2.9.2: the same colours as the tree (voice changes too)
+      col.project = function (p, g) { return CL.projects[p.id] || col(g); };
       el.style.height = "auto"; el.innerHTML = window.PPWorkGantt.html(W.map(S.raw, S.raw.today), S.gwin, S.raw.today, col);
     }
-    function fitMap() { var m = root.querySelector("#wmap"); if (!m || m.classList.contains("is-gantt")) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY), outer = 0;
+    function fitMap() { var m = root.querySelector("#wmap"); if (!m || m.classList.contains("is-gantt") || m.classList.contains("is-tree")) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY), outer = 0;
       for (var e = host; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { var cs = getComputedStyle(e); outer += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.marginBottom) || 0); }   /* the app around the page: one screen, no page scroll */
       var wrapPad = parseFloat(getComputedStyle(root.querySelector(".wrap") || m).paddingBottom) || 0;
       m.style.height = Math.max(300, (document.documentElement.clientHeight || window.innerHeight) - top - outer - wrapPad - 8) + "px"; }
     window.addEventListener("resize", fitMap);
     [].forEach.call(root.querySelectorAll("link"), function (l) { l.addEventListener("load", function () { fitMap(); }); });
+    /* V2.9.2: the Work tree is the shared tree (shared/tree.js): goals as very big cards, projects medium, tasks as
+       lines that drop down under a tapped project (tickable, "+ task"). Loose Work tasks are listed under it. */
+    function treeModel() { return W.tree(S.raw, S.raw.today, { pillars: ["work"], sort: "work", second: false }); }
+    function looseHTML() {
+      var lo = W.map(S.raw, S.raw.today).loose; if (!lo.length) return "";
+      return '<details class="wk-loose"><summary>Loose Work tasks · ' + lo.length + '</summary><ul class="rows">' + lo.map(function (t) { return '<li><button data-task="' + esc(t.id) + '"><time>' + esc(t.date ? wdm(t.date) : "no date") + "</time><span><b>" + esc(t.title) + "</b><small>no project</small></span>" + (t.overdue ? '<em class="late">overdue</em>' : "") + "</button></li>"; }).join("") + "</ul></details>";
+    }
     function mountMap() {
+      var host0 = root.querySelector("#wmap"); host0.classList.add("is-tree"); host0.style.height = "auto";
+      map = window.PPTree.mount(host0, { mode: "flow", theme: theme, storeKey: "pp_tree_work", nextTask: false, empty: "No Work goals yet.",
+        onOpenProject: function (id) { go("project", id); }, onOpenGoal: function (id) { go("goal", id); }, onOpenTask: function (id) { call("onOpenTask", id); },
+        onTick: function (id, done) { return refresh(call("onSaveTask", id, { status: done ? "done" : "open" }), done ? "Done." : "Open again.", true); },
+        onAddTask: function (to, title) { return refresh(to.kind === "goal" ? call("onAddGoalTask", to.id, { title: title }) : call("onAddTask", to.id, { title: title }), "Added to Things."); } });
+      map.set(treeModel(), theme);
+      var lw = root.querySelector(".wk-loosewrap"); if (lw) lw.innerHTML = looseHTML();
+    }
+    function mountOldMap() {   // the V2.1 column tree (work/map.js), kept for reference; not mounted since V2.9.2
       fitMap(); requestAnimationFrame(fitMap);
       map = window.PPWorkMap.mount(root.querySelector("#wmap"), { theme: theme,
         onOpenProject: function (id) { go("project", id); }, onOpenGoal: function (id) { go("goal", id); }, onOpenTask: function (id) { call("onOpenTask", id); },
@@ -236,7 +253,7 @@
       var b = e.target.closest("[data-blur]"); if (b && !S.unblur) { S.unblur = true; [].forEach.call(root.querySelectorAll(".blur"), function (x) { x.classList.remove("blur"); }); e.preventDefault(); e.stopPropagation(); return; }
       var t = e.target.closest("button"); if (!t) return; var d = t.dataset;
       if (d.project) return go("project", d.project);
-      if (d.fly) { if (map) map.fly(d.fly); else go("project", d.fly); return; }
+      if (d.fly) { go("project", d.fly); return; }
       if (d.wview) { if (S.wview === d.wview || (d.wview === "tree" && !S.wview)) return; S.wview = d.wview; render(); var vb = root.querySelector('[data-wview="' + d.wview + '"]'); if (vb) vb.focus(); return; }
       if (d.gtProject) return go("project", d.gtProject);
       if (d.gtTask) return void call("onOpenTask", d.gtTask);
@@ -286,7 +303,7 @@
     });
     load();
     return {
-      update: function (d) { d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; render(); if (map && S.raw) map.set(W.map(S.raw, S.raw.today), S.raw.iconUrls, theme); } if (d.project !== undefined) { if (d.project) go("project", d.project, d.tab); else go("overview"); } if (d.refresh) load(); },
+      update: function (d) { d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; render(); if (map && S.raw) map.set(treeModel(), theme); } if (d.project !== undefined) { if (d.project) go("project", d.project, d.tab); else go("overview"); } if (d.refresh) load(); },
       state: function () { return { view: S.view, id: S.id, tab: S.tab, hasRaw: !!S.raw, map: map ? map.state() : null }; }, map: function () { return map; }
     };
   };

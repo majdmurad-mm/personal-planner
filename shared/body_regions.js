@@ -3,7 +3,8 @@
    edit the list here, then regenerate and add a new migration for the change.
 
    Region id = "<layer>.<part>" plus ".l" / ".r" for a side (the body's own left and right).
-   Layers: muscle, skeleton, organ, outer. One extra region, "any.whole_body", is for notes that belong to no
+   Layers: muscle, skeleton, organ. (V2.9.2: the outer/skin layer is archived in tools/anatomy/archive/outer_layer.js;
+   the muscle layer is the body's surface, and the surface regions at the end of the muscle list hold skin-level notes.) One extra region, "any.whole_body", is for notes that belong to no
    single place (a fever, a cold); the figure shows it as a chip beside the body, not on it.
    view: where the region is drawn: f = front, b = back, fb = both.
    muscle parts use the same keys as the Hevy muscle map (MUSCLE_KEYS in planner-mcp), so load and strength
@@ -18,6 +19,14 @@
       ["abs", 0, "f", "Abs", "البطن"], ["obliques", 1, "f", "Obliques", "الخواصر"], ["glutes", 1, "b", "Glutes", "الأرداف"],
       ["quads", 1, "f", "Quads", "الفخذ الأمامي"], ["hamstrings", 1, "b", "Hamstrings", "الفخذ الخلفي"], ["adductors", 1, "f", "Adductors", "العضلات المقربة"],
       ["calves", 1, "b", "Calves", "السمانة"], ["neck", 0, "fb", "Neck", "الرقبة"],
+      // V2.9.2: surface regions, so skin-level notes ("upper inner right thigh", "right groin") sit on the muscle surface
+      ["head", 0, "fb", "Head (scalp)", "فروة الرأس"], ["face", 0, "f", "Face", "الوجه"], ["upper_back", 0, "b", "Upper back", "أعلى الظهر"],
+      ["upper_arm", 1, "fb", "Upper arm, outside", "العضد"], ["elbow", 1, "b", "Elbow, back", "المرفق"], ["hand", 1, "fb", "Hand", "اليد"],
+      ["hip", 1, "fb", "Hip, outside", "جانب الورك"], ["groin", 1, "f", "Groin", "الأربية"],
+      ["thigh_front", 1, "f", "Thigh, front", "مقدمة الفخذ"], ["thigh_inner", 1, "f", "Thigh, inner", "باطن الفخذ"],
+      ["thigh_outer", 1, "fb", "Thigh, outer", "جانب الفخذ"], ["thigh_back", 1, "b", "Thigh, back", "خلف الفخذ"],
+      ["knee", 1, "f", "Knee, front", "مقدمة الركبة"], ["shin", 1, "f", "Shin, front", "مقدمة الساق"], ["ankle", 1, "fb", "Ankle, front", "مقدمة الكاحل"],
+      ["foot", 1, "fb", "Foot, top", "ظهر القدم"],
     ],
     skeleton: [
       ["skull", 0, "fb", "Skull", "الجمجمة"], ["jaw", 0, "f", "Jaw", "الفك"],
@@ -49,14 +58,7 @@
       ["kidneys", 1, "b", "Kidneys", "الكليتان"], ["intestines", 0, "f", "Intestines", "الأمعاء"], ["bladder", 0, "f", "Bladder", "المثانة"],
       ["reproductive", 0, "f", "Reproductive organs", "الأعضاء التناسلية"], ["blood", 0, "f", "Blood and vessels", "الدم والأوعية"], ["skin", 0, "fb", "Skin (whole)", "الجلد"],
     ],
-    outer: [
-      ["scalp", 0, "fb", "Scalp", "فروة الرأس"], ["face", 0, "f", "Face", "الوجه"], ["neck", 0, "fb", "Neck", "الرقبة"],
-      ["chest", 0, "f", "Chest", "الصدر"], ["belly", 0, "f", "Belly", "البطن"], ["upper_back", 0, "b", "Upper back", "أعلى الظهر"], ["lower_back", 0, "b", "Lower back", "أسفل الظهر"],
-      ["shoulder", 1, "fb", "Shoulder", "الكتف"], ["upper_arm", 1, "fb", "Upper arm", "العضد"], ["elbow", 1, "fb", "Elbow", "المرفق"], ["forearm", 1, "fb", "Forearm", "الساعد"],
-      ["hand", 1, "fb", "Hand", "اليد"], ["hip", 1, "fb", "Hip", "الورك"], ["groin", 0, "f", "Groin", "الأربية"], ["buttock", 1, "b", "Buttock", "الأرداف"],
-      ["thigh", 1, "fb", "Thigh", "الفخذ"], ["knee", 1, "fb", "Knee", "الركبة"], ["shin", 1, "fb", "Shin and calf", "الساق"], ["ankle", 1, "fb", "Ankle", "الكاحل"],
-      ["foot", 1, "fb", "Foot", "القدم"],
-    ],
+    // outer: archived in V2.9.2 (tools/anatomy/archive/outer_layer.js); its regions are retired in the database
   };
   var SIDE = { l: ["left", "اليسرى"], r: ["right", "اليمنى"] };
   var list = [{ id: "any.whole_body", layer: "any", part: "whole_body", side: null, view: "fb", en: "Whole body", ar: "الجسم كله" }];
@@ -67,7 +69,15 @@
       else ["l", "r"].forEach(function (s) { list.push(Object.assign({ id: layer + "." + p[0] + "." + s, side: s, en: p[3] + ", " + SIDE[s][0], ar: p[4] + " " + SIDE[s][1] }, base)); });
     });
   });
-  var R = { LAYERS: ["muscle", "skeleton", "organ", "outer"], list: list, byId: {} };
+  var R = { LAYERS: ["muscle", "skeleton", "organ"], list: list, byId: {} };
+  /* V2.9.2: the surface regions (skin-level notes) and the direction their surface faces: front, back, medial (toward
+     the body's midline), lateral (away from it) or up. Muscle groups have one too, so any muscle note's pin sits on the
+     outside of the muscle layer. */
+  R.SURFACE = ["head", "face", "upper_back", "upper_arm", "elbow", "hand", "hip", "groin", "thigh_front", "thigh_inner", "thigh_outer", "thigh_back", "knee", "shin", "ankle", "foot"];
+  R.FACING = { head: "up", face: "front", upper_back: "back", upper_arm: "lateral", elbow: "back", hand: "front", hip: "lateral", groin: "front",
+    thigh_front: "front", thigh_inner: "medial", thigh_outer: "lateral", thigh_back: "back", knee: "front", shin: "front", ankle: "front", foot: "up",
+    chest: "front", shoulders: "lateral", rear: "back", traps: "back", lats: "back", lower_back: "back", biceps: "front", triceps: "back", forearms: "front",
+    abs: "front", obliques: "lateral", glutes: "back", quads: "front", hamstrings: "back", adductors: "medial", calves: "back", neck: "front" };
   list.forEach(function (r) { R.byId[r.id] = r; });
   R.has = function (id) { return !!R.byId[id]; };
   R.label = function (id, lang) { var r = R.byId[id]; return r ? (lang === "ar" ? r.ar : r.en) : id; };

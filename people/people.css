@@ -281,3 +281,20 @@ svg.dimq .nd:not(.miss) .nm.hov{display:block}
 .cl-now span{font-size:14px;color:var(--ui-muted)}
 .cl-calc{display:grid;gap:4px;margin-top:4px}
 .cl-calc .conn{margin-top:0}
+
+/* ---------- V2.9.2: Mentions, and a person as a full page (#people/<id>) ---------- */
+.cardtop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.cardtop .back{margin-bottom:0}
+.fullopen{font-size:13px;white-space:nowrap}
+.mentions .mlist li{grid-template-columns:64px 1fr}
+.mentions .mdate{font:500 12px/1.5 var(--ui-mono);color:var(--ui-muted);white-space:nowrap}
+.mentions .mlist small .tone{display:inline-flex;gap:4px;align-items:center}
+.mentions .mlist small .pp-link{font-size:12px;padding:0}
+.pp[data-full] .top .views,.pp[data-full] #new,.pp[data-full] .filters,.pp[data-full] .pill,.pp[data-full] .chart,.pp[data-full] .tbl,.pp[data-full] .rail .pulse{display:none!important}
+.pp[data-full] .stage{position:static;min-height:0;padding:0 20px 32px}
+.pp[data-full] .rail,.pp[data-narrow][data-full] .rail,.pp[data-narrow][data-full] .rail.person{display:block;position:static;width:auto;max-width:880px;max-height:none;margin:0 auto;inset:auto;overflow:visible;border-radius:var(--ui-radius);border-bottom:1px solid var(--ui-line);z-index:auto}
+.pp[data-full] .rail .panel{display:block;padding:20px 24px 28px}
+.pp[data-full] .who h3{font-size:24px}
+.pp[data-narrow][data-full] .stage{padding:0 12px 24px}
+.pp[data-narrow][data-full] .rail .panel{padding:16px}
+.pp[data-full]{overflow:visible}

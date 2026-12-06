@@ -1,14 +1,14 @@
-/* Planner page on the shared look (tokens.css + components.css first). Purple accent with a purple glow on active
+/* Planner page on the shared look (tokens.css + components.css first). Admin yellow accent (V2.9.2, was purple) with a soft glow on active
    things. Cards take their pillar colour from --p-*; every card also names its pillar (and project), so colour is
    never the only cue. The week fits the width from 1280 px up without scrolling sideways; the page scrolls down. */
 :host{display:block}
 .pl.ppui{
-  --ui-accent:#6331A0;--ui-accent-ink:#F4F1EB;--ui-accent-soft:#E6DDEC;--ui-glow:rgba(99,49,160,.30);--ui-fill:#6331A0;--ui-fill-ink:#F4F1EB;--glow-c:#6331A0;
-  --p-health:#00793D;--p-money:#8F7400;--p-time:#C26A0A;--p-work:#B4500A;--p-people:#007AC5;--p-spirit:#4A4640;--p-admin:#6331A0;--p-planner:var(--p-admin);--p-skills:#6331A0;--p-none:#77756D;--p-bad:#C62F1E;
+  --ui-accent:#7A6512;--ui-accent-ink:#1F1A14;--ui-accent-soft:#F3EED3;--ui-glow:rgba(199,174,58,.38);--ui-fill:#C7AE3A;--ui-fill-ink:#1F1A14;--glow-c:#C7AE3A;
+  --p-health:#00793D;--p-money:var(--pillar-money,#B08300);--p-time:#C26A0A;--p-work:#B4500A;--p-people:#007AC5;--p-spirit:#4A4640;--p-admin:var(--pillar-admin,var(--area-admin,#C7AE3A));--p-planner:var(--p-admin);--p-skills:#6331A0;--p-none:#77756D;--p-bad:#C62F1E;
   min-height:100vh;min-height:100dvh;background:var(--ui-paper);padding:0 0 48px}
 .pl.ppui[data-theme=dark]{
-  --ui-accent:#B691D4;--ui-accent-ink:#16191D;--ui-accent-soft:#33283B;--ui-glow:rgba(182,145,212,.34);--ui-fill:#7A4BB0;--ui-fill-ink:#F4F1EB;--glow-c:#B691D4;
-  --p-health:#5CCB89;--p-money:#E0B92C;--p-time:#F2A24A;--p-work:#E4744B;--p-people:#63B9FE;--p-spirit:#F4F1EA;--p-admin:#B691D4;--p-planner:var(--p-admin);--p-skills:#B691D4;--p-none:#8F949B;--p-bad:#F0634F}
+  --ui-accent:#F0DD8A;--ui-accent-ink:#16191D;--ui-accent-soft:#45422C;--ui-glow:rgba(240,221,138,.30);--ui-fill:#C7AE3A;--ui-fill-ink:#16191D;--glow-c:#F0DD8A;
+  --p-health:#5CCB89;--p-money:var(--pillar-money,#E9B52C);--p-time:#F2A24A;--p-work:#E4744B;--p-people:#63B9FE;--p-spirit:#F4F1EA;--p-admin:var(--pillar-admin,var(--area-admin,#F0DD8A));--p-planner:var(--p-admin);--p-skills:#B691D4;--p-none:#8F949B;--p-bad:#F0634F}
 button,input{font:inherit;color:inherit}
 h1,h2,p,dl,dd{margin:0}
 [hidden]{display:none!important}
@@ -126,3 +126,38 @@ button.tt:hover{text-decoration:underline;text-underline-offset:2px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.col.today{transform:none}}
 .cd.blk .tt{text-decoration:none!important;font-weight:500}.cd.blk .sub{display:none}
+
+/* V2.9.2: Week | Projects | Everything; the week board (about 70 %) with the red Carried over strip above it, and
+   Unscheduled on the right (about 30 %), grouped by project. */
+.vsw{margin-left:auto}
+.range .big.vt{font-size:44px}
+.wkgrid{display:grid;grid-template-columns:minmax(0,7fr) minmax(250px,3fr);gap:14px;padding:10px 24px 0;align-items:start}
+.wkleft{min-width:0;display:grid;gap:10px}
+.carry{border:1px solid color-mix(in srgb,var(--p-bad) 55%,var(--ui-line));border-left:5px solid var(--p-bad);border-radius:var(--ui-radius);background:color-mix(in srgb,var(--p-bad) 7%,var(--ui-card));padding:8px 10px}
+.carry header,.unsch header{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.carry h2,.unsch h2{font:600 15px var(--ui-sans)}.carry h2{color:var(--p-bad)}
+.cnt{font:500 13px var(--ui-mono);color:var(--ui-muted)}.cn{font-size:12.5px;color:var(--ui-muted)}
+.ql{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.carry .ql{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.qr{display:flex;flex-direction:column;gap:5px;padding:7px 9px;border-radius:8px;background:var(--ui-card);border:1px solid var(--ui-line);border-left:4px solid var(--pc,var(--p-none));cursor:grab}
+.qr.od{border-left-color:var(--p-bad)}
+.qh{display:flex;flex-direction:column;gap:1px;min-width:0}
+.qh .tt{text-align:left;background:none;border:0;padding:0;font-weight:600;font-size:13.5px;cursor:pointer;overflow-wrap:anywhere}
+.qh .tt:hover{text-decoration:underline}
+.qs{font-size:12px;color:var(--ui-muted)}
+.qt{display:flex;flex-wrap:wrap;gap:4px}
+.qb{font:500 12px var(--ui-sans);padding:3px 8px;border-radius:999px;border:1px solid var(--ui-line-strong);background:var(--surface-2,var(--ui-card));cursor:pointer;position:relative;color:var(--ui-ink)}
+.qb:hover{border-color:var(--ui-accent);background:var(--ui-accent-soft)}
+.qpick{display:inline-flex;align-items:center;overflow:hidden}
+.qpick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.unsch{position:sticky;top:8px;display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--frame-line,var(--ui-line));border-radius:var(--ui-radius);background:var(--surface-well,var(--ui-sunk));max-height:calc(100vh - 40px);overflow:auto}
+.unsch.over{box-shadow:0 0 0 2px var(--ui-accent),0 0 14px var(--ui-glow)}
+.ug h3{font:600 12px var(--ui-mono);text-transform:uppercase;letter-spacing:.05em;color:var(--ui-muted);margin:8px 0 0}.ug h3 i{font-style:normal;opacity:.8}
+.ptree{padding:6px 0 0}
+.evwrap{padding:6px 24px 0}.evtree{min-height:440px}
+@media (max-width:760px){
+  .wkgrid{grid-template-columns:1fr;padding:10px 16px 0}
+  .carry,.unsch{margin:10px 16px 0}.unsch{position:static;max-height:none}
+  .carry .ql{grid-template-columns:1fr}
+  .vsw{margin-left:0;width:100%}.evwrap{padding:6px 12px 0}
+}

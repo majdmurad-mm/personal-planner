@@ -8,6 +8,8 @@
 // (street or venue, area, city, country; no house numbers) is cached for that user. Reply: { names: [rows], looked, cached }.
 // - No valid token: 401. Wrong method: 405. Too large: 413. More than 6 calls a minute per user: 429.
 // - Logs never contain coordinates, names or tokens: only counts and status words.
+// V2.9.2 add-on: Nominatim and Photon are no longer used (their lookups carry coordinates in the URL): Overpass by POST
+// first, Geoapify last. The notes below are history.
 // V2.9.1: when Nominatim and Photon refuse this server (HTTP 403, as they do for Supabase's cloud addresses), OpenStreetMap's
 // Overpass API answers (no key; PPPlaces.overpassQuery / fromOverpass): the nearest named venue or street, the district
 // and city, and whether the spot is a passing point (motorway, trunk road, rail line, tunnel), saved as transit.
@@ -25,7 +27,7 @@ const MAX_SPOTS = 25, MAX_BODY = 16 * 1024, CALLS_PER_MIN = 6, GAP_MS = 1100;
 const UA = "personal-planner-place-names/1.0 (private, single-user)";
 const calls = new Map<string, number[]>();
 // Both free OpenStreetMap geocoders refuse Supabase's cloud addresses (HTTP 403). With a GEOAPIFY_KEY secret the lookups
-// work here; without it the reply says blocked: true and the page looks the names up from the owner's browser instead.
+// work here. V2.9.2: the page no longer looks names up from the browser; unnamed places wait for the next server run or a voice correction.
 const GEOAPIFY = Deno.env.get("GEOAPIFY_KEY") || "";
 // deno-lint-ignore no-explicit-any
 function fromGeoapify(lat: number, lng: number, j: any) { const a = (j && j.results && j.results[0]) || {}; return { key: PP.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: a.name && a.result_type === "amenity" ? a.name : a.street || a.suburb || a.name || null, area: a.suburb || a.district || null, city: a.city || a.town || a.village || a.county || null, country: a.country || null, country_code: a.country_code ? String(a.country_code).toUpperCase() : null }; }
@@ -88,14 +90,13 @@ Deno.serve(async (req: Request) => {
     if (looked) await sleep(GAP_MS);
     looked++;
     try {
-      // Nominatim first; when it refuses this server (403) or is busy, Photon (also OpenStreetMap data, no key)
-      const refused = new Response("", { status: 403 });
-      let res = skip.has("nominatim") ? refused : await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(15000) }), via = "nominatim";
-      if (!res.ok) { if (res.status === 403) skip.add("nominatim"); note("nominatim " + res.status); res = skip.has("photon") ? refused : await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(15000) }); via = "photon"; }
-      if (!res.ok) { if (res.status === 403) skip.add("photon"); note("photon " + res.status); res = await overpass(PP.overpassQuery(s.lat, s.lng)); via = "overpass"; }
+      // V2.9.2 add-on: Overpass only, by POST (the coordinates travel in the request body, never in a URL). Nominatim
+      // and Photon are no longer asked: their reverse lookups put the coordinates in the URL. Geoapify (when its key is
+      // set) is the owner's explicit choice and stays the last resort.
+      let res = await overpass(PP.overpassQuery(s.lat, s.lng)), via = "overpass";
       if (!res.ok && GEOAPIFY) { note("overpass " + res.status); res = await fetch("https://api.geoapify.com/v1/geocode/reverse?format=json&lat=" + (+s.lat).toFixed(4) + "&lon=" + (+s.lng).toFixed(4) + "&apiKey=" + encodeURIComponent(GEOAPIFY), { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }); via = "geoapify"; }
       if (!res.ok) { note(via + " " + res.status); failed++; if (res.status === 429) break; continue; }
-      const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : via === "overpass" ? PP.fromOverpass(s.lat, s.lng, j) : via === "geoapify" ? fromGeoapify(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
+      const j = await res.json(), row = { ...(via === "overpass" ? PP.fromOverpass(s.lat, s.lng, j) : fromGeoapify(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
       note("named by " + via);
       const up = await db.from("location_names").upsert(row, { onConflict: "user_id,key" });
       if (up.error) { note("cache write " + (up.error.code || "error")); failed++; continue; }

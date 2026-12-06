@@ -43,6 +43,7 @@ import "../_shared/places.js"; // sets globalThis.PPPlaces: stays, trips and day
 import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
 import "../_shared/music.js"; // V2.8: sets globalThis.PPMusic: top lists, a day's plays and an artist's history (the Music page uses the same code)
 import "../_shared/healthscore.js"; // V2.9.1: sets globalThis.PPHealthScore: the Health score, its four parts and muscle recovery (the Health page and Home use the same code)
+import "../_shared/colour.js"; // V2.9.2: sets globalThis.PPColour: colour names and hex, shades, tints (the pages use the same code)
 import "../_shared/home.js"; // V2.9.1: sets globalThis.PPHomeBrief: Home's three answers (how am I, what needs me, the week by pillar); the Home page uses the same code
 import { healthDayFields } from "../_shared/healthday.ts"; // V2.8: one Garmin day -> health_daily, shared with the nightly sync (health-ingest)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
@@ -412,17 +413,34 @@ const PROJECT_EXTRA = {
   key_links: z.array(z.object({ label: z.string().max(80).optional(), url: z.string().url().max(500) })).max(20).optional(),
   info_fields: z.array(z.enum(["status", "client", "hours", "money", "progress"])).max(5).optional().describe("which small fields the project's info bar shows (money is never shown for Google work)"),
   icon: z.string().max(40).nullable().optional().describe("the project's icon on the Work map, a key: ticket, signal, mapsect, merge, enter, citygrid, browser, parcel, layers, briefcase, flag, chart, doc, code, people, globe, gear, star, box, pen (null: the default icon)"),
+  colour: z.string().max(40).nullable().optional().describe("V2.9.2: the project's colour in the trees and the Work timeline: a colour name (orange, terracotta, gold …), #RRGGBB, or darker / lighter (one step from its colour now); null or \"automatic\" goes back to its automatic shade of the goal's colour"),
 };
 // The Work map's icon keys (work/icons.js draws them; an uploaded image is set on the page).
 const WORK_ICON_KEYS = ["ticket", "signal", "mapsect", "merge", "enter", "citygrid", "browser", "parcel", "layers", "briefcase", "flag", "chart", "doc", "code", "people", "globe", "gear", "star", "box", "pen", "ardform"];
 const GOAL_MAP_FIELDS = {
   icon: z.string().max(40).nullable().optional().describe("the goal's badge on the Work map: an icon key (as for projects, or ardform), null for an automatic monogram"),
-  colour: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #RRGGBB").nullable().optional().describe("the goal's identity colour on the Work map (its projects and task cards share it); an orange-family colour"),
+  colour: z.string().max(40).nullable().optional().describe("the goal's colour in the trees (Work, Admin, Everything); its projects take shades close to it. A colour name (orange, terracotta, gold …), #RRGGBB, or darker / lighter (one step from its colour now); null or \"automatic\" goes back to its automatic shade of the pillar's colour"),
 };
+// V2.9.2: a colour said in words, for a goal or a project, against its colour now (stored, else its computed shade).
+// deno-lint-ignore no-explicit-any
+async function colourFor(kind: "goal" | "project", id: string | null, spec: any): Promise<{ hex?: string | null; said?: string; error?: string }> {
+  // deno-lint-ignore no-explicit-any
+  const W: any = (globalThis as any).PPWork;
+  if (spec === null || spec === "") return { hex: null, said: "the automatic shade" };
+  let current: string | null = null;
+  if (id && /^(much\s+|a bit\s+|slightly\s+|a little\s+)?(a\s+)?(darker|deeper|lighter|paler|brighter)/i.test(String(spec).trim())) {
+    // deno-lint-ignore no-explicit-any
+    const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
+    const [goals, projects] = await Promise.all([rows(db.from("goals").select("id,title,category,pillar,side,colour,created_at,archived_at").eq("user_id", OWNER)), rows(db.from("projects").select("id,title,goal_id,categories,pillar,side,colour,created_at,archived_at").eq("user_id", OWNER).is("archived_at", null))]);
+    current = W.colourOf({ goals, projects, actions: [] }, kind, id);
+  }
+  return W.resolveColour(spec, current);
+}
 // Clean the template fields of a project before they are written. Returns the patch and notes for the caller.
 // deno-lint-ignore no-explicit-any
 function projectPatch(a: any, side: string | null): { p: Record<string, unknown>; notes: string[] } {
   const p: Record<string, unknown> = {}, notes: string[] = [];
+  if (a.colour !== undefined) { if (a._colour) { if (a._colour.error) notes.push(a._colour.error); else p.colour = a._colour.hex; } else { const r = (globalThis as any).PPWork.resolveColour(a.colour, null); if (r.error) notes.push(r.error); else p.colour = r.hex; } }
   for (const k of ["side", "status", "start_date", "end_date", "client", "aim", "summary", "key_links", "info_fields"]) if (a[k] !== undefined) p[k] = a[k];
   if (a.icon !== undefined) { if (a.icon === null || a.icon === "") p.map_icon = null; else if (WORK_ICON_KEYS.includes(a.icon)) p.map_icon = a.icon; else notes.push("unknown icon \"" + a.icon + "\"; keys: " + WORK_ICON_KEYS.join(", ")); }
   const s = p.side !== undefined ? p.side : side;
@@ -515,18 +533,20 @@ async function homeBrief(c: { date: string; evs: any[]; due: any[]; overdue: any
   // deno-lint-ignore no-explicit-any
   const rows = async (q: any) => { try { const r = await q; return r.error ? [] : (r.data || []); } catch { return []; } };
   const mon = B.monday(today), from = B.addDays(mon, -7 * B.WEEKS), yday = B.addDays(today, -1) + "T00:00:00";
-  const [sRaw, tRaw, spend, moments, pillars, props, mail, summaries, newExp, newTrips, newArtists, hs] = await Promise.all([
+  const [sRaw, tRaw, spend, moments, pillars, props, mail, summaries, newExp, newTrips, newArtists, hs, stats] = await Promise.all([
     spiritRaw(60).catch(() => null), timeRaw().catch(() => null),
     rows(owned("fin_transactions").select("date,amount,kind,internal,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
     rows(owned("person_moments").select("date,person_id,is_contact,kind,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
     pillarRows().catch(() => PPPillars.LIST),
     rows(owned("agent_proposals").select("id,status").eq("status", "pending")),
-    rows(owned("comm_accounts").select("id,status,last_error,archived_at").is("archived_at", null)),
+    rows(owned("comm_accounts").select("id,provider,address,label,status,last_error,archived_at").is("archived_at", null)),
     rows(owned("day_summaries").select("date,cards,archived_at").is("archived_at", null).eq("date", today)),
-    rows(owned("experiences").select("id,title,created_at,archived_at").is("archived_at", null).gte("created_at", yday)),
-    rows(owned("milestones").select("id,title,kind,created_at,archived_at").is("archived_at", null).gte("created_at", yday)),
+    // V2.9.2: since yesterday goes by the date a thing happened, not the date its record was saved
+    rows(owned("experiences").select("id,title,date,status,created_at,archived_at").is("archived_at", null).gte("date", B.addDays(today, -1)).lte("date", today)),
+    rows(owned("milestones").select("id,title,kind,date,created_at,archived_at").is("archived_at", null).gte("date", B.addDays(today, -1)).lte("date", today)),
     rows(owned("music_artists").select("name,first_played_at").gte("first_played_at", yday).limit(5)),
     healthScoreNow().catch(() => null),
+    pillarStatsNow().catch(() => ({})),
   ]);
   // 1. how am I
   let mood = null, curveWord = null;
@@ -540,26 +560,29 @@ async function homeBrief(c: { date: string; evs: any[]; due: any[]; overdue: any
   ];
   const ts = tRaw ? PPTime.settings(tRaw.settings) : null, wd = new Date(today + "T12:00:00Z").getUTCDay() || 7;
   const work = ts && ts.workSet && ts.workDays.includes(wd) ? { start: PPTime.hhmm(ts.workStart), end: PPTime.hhmm(ts.workEnd) } : null;
-  const waiting: string[] = [];
+  // deno-lint-ignore no-explicit-any
+  const waiting: any[] = [];
   if (props.length) waiting.push(props.length + (props.length === 1 ? " suggestion to approve" : " suggestions to approve"));
   // deno-lint-ignore no-explicit-any
   const badMail = (mail as any[]).filter((m) => m.status === "error" || (m.last_error && m.status !== "ok" && m.status !== "connected"));
-  if (badMail.length) waiting.push(badMail.length === 1 ? "a mail account did not sync" : badMail.length + " mail accounts did not sync");
+  // V2.9.2: each failing mail account by name, with where it is fixed (Communication)
+  // deno-lint-ignore no-explicit-any
+  (badMail as any[]).forEach((m) => waiting.push({ text: "the mail account " + (m.label || m.address || m.provider || "without a name") + " did not sync", go: "comm", label: "Fix in Communication" }));
   const syncLine = B.syncProblem(c.sync);
   // deno-lint-ignore no-explicit-any
   (c.sync || []).forEach((s: any) => { if (B.failing(s) && !/^(garmin|spotify)$/.test(s.service) && !/bank|fin|gocardless|enable/i.test(s.service)) waiting.push("the " + s.service + " sync failed"); });
   const needs = B.needsMe({ today, nowMin: today === now.today ? now.nowMin : null, occs, overdue: c.overdue.map((a) => ({ id: a.id, title: a.title, date: a.date, priority: a.priority, pillar: P.of(a) })), work, waiting, main: c.main ? { id: c.main.id, title: c.main.title } : null });
   // 3. the week by pillar
-  const week = B.week({ today, pillars, raw: { workouts: tRaw ? tRaw.workouts : [], spend, moments, experiences: sRaw ? sRaw.experiences : [], actions: tRaw ? tRaw.actions : [], projects: tRaw ? tRaw.projects : [], goals: tRaw ? tRaw.goals : [], T: tRaw }, T: PPTime });
+  const week = B.week({ today, pillars, stats, raw: { workouts: tRaw ? tRaw.workouts : [], spend, moments, experiences: sRaw ? sRaw.experiences : [], actions: tRaw ? tRaw.actions : [], projects: tRaw ? tRaw.projects : [], goals: tRaw ? tRaw.goals : [], T: tRaw }, T: PPTime });
   // since yesterday, at most one line
   const since = B.sinceYesterday([
     // deno-lint-ignore no-explicit-any
-    ...(newExp as any[]).map((e) => ({ kind: "experience", text: "a new experience, " + e.title, at: e.created_at })),
+    ...(newExp as any[]).filter((e) => e.status !== "planned").map((e) => ({ kind: "experience", text: "a new experience, " + e.title, at: e.date })),
     // deno-lint-ignore no-explicit-any
-    ...(newTrips as any[]).filter((m) => /trip|travel/i.test(String(m.kind || ""))).map((m) => ({ kind: "trip", text: "a trip found, " + m.title, at: m.created_at })),
+    ...(newTrips as any[]).filter((m) => /trip|travel/i.test(String(m.kind || ""))).map((m) => ({ kind: "trip", text: "a trip, " + m.title, at: m.date })),
     // deno-lint-ignore no-explicit-any
-    ...(newArtists as any[]).map((a) => ({ kind: "music", text: "new music, " + a.name, at: a.first_played_at })),
-  ]);
+    ...(newArtists as any[]).map((a) => ({ kind: "music", text: "new music, " + a.name, at: a.first_played_at ? new Date(a.first_played_at).toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" }) : null })),
+  ], today);
   const nudge = today === now.today ? B.summaryNudge({ nowMin: now.nowMin, summaries }) : null;
   const brief = { how_am_i: how, needs_me: needs, week, since_yesterday: since, sync_problem: syncLine, summary_nudge: nudge };
   return { ...brief, say: B.say(brief) };
@@ -1159,9 +1182,14 @@ async function placeNames(spots: any[], places: any[], max = 6) {
   for (let i = 0; i < need.length; i++) {
     try {
       if (i) await new Promise((z) => setTimeout(z, 1100));
-      const res = await fetch(PPPlaces.reverseUrl(need[i].lat, need[i].lng), { headers: { "Accept": "application/json", "User-Agent": NOMINATIM_UA } });
-      if (!res.ok) continue;
-      const row = { ...PPPlaces.fromNominatim(need[i].lat, need[i].lng, await res.json()), user_id: OWNER };
+      // V2.9.2 add-on: Overpass by POST (coordinates in the body, never in a URL); Nominatim is no longer asked
+      let res: Response | null = null;
+      for (const u of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
+        try { res = await fetch(u, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json", "User-Agent": NOMINATIM_UA }, body: "data=" + encodeURIComponent(PPPlaces.overpassQuery(need[i].lat, need[i].lng)), signal: AbortSignal.timeout(15000) }); } catch { res = null; }
+        if (res && res.ok && /json/.test(res.headers.get("content-type") || "")) break; res = null;
+      }
+      if (!res) continue;
+      const row = { ...PPPlaces.fromOverpass(need[i].lat, need[i].lng, await res.json()), user_id: OWNER };
       const up = await db.from("location_names").upsert(row, { onConflict: "user_id,key" });
       if (!up.error) map[row.key] = row;
     } catch { /* a failed lookup leaves "Unknown place" */ }
@@ -2537,6 +2565,7 @@ tool("create_goal", {
   }),
   handler: async (args: { title: string; priority: string; area: string; due?: string; ongoing?: boolean; score_mode?: string; score?: number | null; secondary_areas?: string[]; icon?: string | null; colour?: string | null }) => {
     if (args.icon && !WORK_ICON_KEYS.includes(args.icon)) return fail("unknown icon; keys: " + WORK_ICON_KEYS.join(", "));
+    if (args.colour !== undefined) { const c = await colourFor("goal", null, args.colour); if (c.error) return fail(c.error); args.colour = c.hex ?? null; }
     const ongoing = !!args.ongoing, mode = args.score_mode || (args.score != null ? "manual" : undefined);
     const { data, error } = await safeWrite((p) => db.from("goals").insert(p).select().single(), {
       user_id: OWNER, title: args.title, priority: args.priority, category: args.area,
@@ -2575,7 +2604,8 @@ tool("edit_goal", {
       args.id = near[0].id;
     }
     if (args.icon !== undefined) { if (args.icon && !WORK_ICON_KEYS.includes(args.icon)) return fail("unknown icon; keys: " + WORK_ICON_KEYS.join(", ")); patch.map_icon = args.icon || null; }
-    if (args.colour !== undefined) patch.colour = args.colour || null;
+    let colourSaid: string | undefined;
+    if (args.colour !== undefined) { const c = await colourFor("goal", args.id, args.colour); if (c.error) return fail(c.error); patch.colour = c.hex ?? null; colourSaid = c.said; }
     if (args.title !== undefined) patch.title = args.title;
     if (args.priority !== undefined) patch.priority = args.priority;
     if (args.area !== undefined) patch.category = args.area;
@@ -2593,7 +2623,7 @@ tool("edit_goal", {
     const { error } = await safeWrite((p) => db.from("goals").update(p).eq("id", args.id).eq("user_id", OWNER), patch);
     if (error) return fail(error.message);
     if (args.score_mode && args.score_mode !== "manual") await refreshGoalScores();
-    return ok({ ok: true, id: args.id, ...(patch.due !== undefined ? { due: patch.due, ongoing: patch.ongoing ?? undefined } : {}) });
+    return ok({ ok: true, id: args.id, ...(patch.due !== undefined ? { due: patch.due, ongoing: patch.ongoing ?? undefined } : {}), ...(patch.colour !== undefined ? { colour: patch.colour, colour_said: colourSaid, colour_note: patch.colour ? undefined : "back to its automatic shade" } : {}) });
   },
 });
 
@@ -3492,7 +3522,7 @@ tool("save_person_research", {
 
 tool("get_person_context", {
   description:
-    "Everything the planner knows about one person, in one call: V2.7 tripsTogether (newest first, so 'when did I last travel with Sam?' is lastTripTogether), experiencesShared, profile, where they stand (circle, quality, energy, rhythm), last contact, the current situation note and recent history, who they are linked to, open actions and upcoming events linked to them, and recent notes that mention them. Call this before advising the user about someone or before writing a new situation note.",
+    "Everything the planner knows about one person, in one call: V2.7 tripsTogether (newest first, so 'when did I last travel with Sam?' is lastTripTogether), experiencesShared, profile, where they stand (circle, quality, energy, rhythm), last contact, the current situation note and recent history, who they are linked to, open actions and upcoming events linked to them, and recent notes that mention them. V2.9.2 mentions: the same Mentions list as the person's page, newest first (date, what happened, tone, dayPage link): their moments, day-summary cards that name them, and notes that link or name them (never journal entries). Call this before advising the user about someone or before writing a new situation note.",
   inputSchema: z.object({
     person: PERSON_REF,
     history: z.number().int().min(0).max(30).optional().describe("how many earlier situation notes to include (default 5)"),
@@ -3508,8 +3538,19 @@ tool("get_person_context", {
       owned("events").contains("linked_people_ids", [p.id]).gte("date", today).order("date").limit(20),
       owned("journal").is("archived_at", null).ilike("text", "%" + String(p.name).replace(/[%_]/g, " ") + "%").order("date", { ascending: false }).limit(8),
       owned("person_profile_notes").eq("person_id", p.id).eq("kind", "research").is("archived_at", null).order("noted_on", { ascending: false }).limit(10),   // never kind 'opinion'
-      owned("person_moments").eq("person_id", p.id).is("archived_at", null).order("date", { ascending: false }).limit(30),
+      owned("person_moments").eq("person_id", p.id).is("archived_at", null).order("date", { ascending: false }).limit(300),
     ]);
+    // V2.9.2: Mentions, built by PPPeopleScore.mentions (the People page uses the same): moments, day-summary cards that
+    // name them without a stored moment that day, and notes that link or name them (never journal reflections). Read-only.
+    const [sumR, pplR, mnR] = await Promise.all([
+      db.from("day_summaries").select("id,date,cards,archived_at").eq("user_id", OWNER).is("archived_at", null).order("date", { ascending: false }).limit(1500),
+      db.from("people").select("id,name,aliases,archived_at").eq("user_id", OWNER).is("archived_at", null).limit(3000),
+      db.from("journal").select("id,date,title,text,note_type,linked_objects,archived_at").eq("user_id", OWNER).is("archived_at", null).neq("note_type", "reflection").order("date", { ascending: false }).limit(3000),
+    ]);
+    // deno-lint-ignore no-explicit-any
+    const mentions = PPPeopleScore.mentions(p, { moments: (momR.error ? [] : momR.data || []) as any[], summaries: sumR.error ? [] : sumR.data || [], people: pplR.error ? [p] : pplR.data || [], notes: mnR.error ? [] : mnR.data || [] })
+      // deno-lint-ignore no-explicit-any
+      .map((m: any) => ({ date: m.date, what: m.line, tone: m.tone || null, kind: m.kind, source: m.source, dayPage: m.kind === "note" ? null : "#day/" + m.date, noteId: m.kind === "note" ? m.id : undefined, momentId: m.kind === "moment" ? m.id : undefined, fromText: m.via === "text" || undefined }));
     // V2.7: trips and other milestones together (milestone_people) and the experiences shared, newest first
     const [tripR, expR] = await Promise.all([
       db.from("milestone_people").select("role,milestone_id").eq("user_id", OWNER).eq("person_id", p.id).is("archived_at", null).then(async (lr: any) => { const ls = lr.data || [], ids = ls.map((x: any) => x.milestone_id); if (!ids.length) return { data: [] }; const ms = ((await db.from("milestones").select("id,title,date,year,month,until,ongoing,kind,line,legacy_table,archived_at").eq("user_id", OWNER).in("id", ids)).data || []) as any[]; return { data: ls.map((x: any) => ({ role: x.role, milestones: ms.find((m) => m.id === x.milestone_id) || null })) }; }),
@@ -3538,6 +3579,7 @@ tool("get_person_context", {
       research: resR.error ? [] : (resR.data || []).map((x) => ({ id: x.id, text: x.text, sources: x.sources, notedOn: x.noted_on, author: x.author })),
       closeness: p.closeness ?? null, closenessFrom: p.closeness_source === "from_circle" ? "from circle" : p.closeness_source || null, band: p.closeness != null ? PPPeopleScore.closeName(PPPeopleScore.closeBand(p.closeness)) : null,
       suggestion: PPPeopleScore.suggestCloseness(p, moms, today),
+      mentions: mentions.slice(0, 60), mentionsTotal: mentions.length,
       recentMoments: moms.slice(0, 12).map((m) => ({ id: m.id, date: m.date, summary: m.summary, tone: m.tone, contact: !!m.is_contact, source: m.source })),
       circle: p.circle, circleName: CIRCLE_NAMES[p.circle] || null, quality: p.quality, energy: p.energy,
       rhythmDays: p.rhythm_days, lastContactAt: p.last_contact_at, lastContactKind: p.last_contact_kind, daysSinceContact: days,
@@ -5965,8 +6007,8 @@ tool("get_planner_settings", {
   handler: async () => { const s = await plannerSettings(); return ok(s); },
 });
 tool("set_planner_settings", {
-  description: "Change \"My week\": work days, work start and end (the work block, counted as work hours and taken out of free hours), the sleep window, and from when the work block counts (work_since; empty = the start of the ongoing work chapter). Also the base gym days and the time zone. Days are numbers: 1 Monday … 7 Sunday. Life map lane colours: lane_colours { places: \"teal\" } (a colour name or #hex; lanes places, study, people, health, money, spirit, projects), checked for contrast in light and dark mode and moved to the nearest passing shade if needed; reset_lane_colours: true for all lanes, or a list of lanes, goes back to the pillar colours. The Life map updates by itself. Only the fields you pass change. Only store what the owner said.",
-  inputSchema: z.object({ lane_colours: z.record(z.string(), z.string().max(40)).optional(), reset_lane_colours: z.union([z.boolean(), z.array(z.string())]).optional(), work_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), work_start: z.string().optional(), work_end: z.string().optional(), sleep_start: z.string().optional(), sleep_end: z.string().optional(), work_since: DAY.nullable().optional(), gym_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), timezone: z.string().max(60).optional() }),
+  description: "Change \"My week\": work days, work start and end (the work block, counted as work hours and taken out of free hours), the sleep window, and from when the work block counts (work_since; empty = the start of the ongoing work chapter). Also the base gym days and the time zone. Days are numbers: 1 Monday … 7 Sunday. Life map line colours: lane_colours { places: \"teal\", trips: \"teal\", friends: \"light blue\" } (a colour name or #hex; a row's main line by its row: places, study, people, health, money, spirit; a sub-line by its name or key: trips, daily trips, courses, work projects, personal projects, family, friends, relationships, training, sleep, experiences, loans, net worth), checked for contrast in light and dark mode and moved to the nearest passing shade if needed; reset_lane_colours: true for all lanes, or a list of lanes, goes back to the pillar colours. V2.9.2: row_tints { people: \"light blue\" } sets the very light band behind a Life timeline row (rows places, study, people, health, spirit, money); reset_row_tints true or a list goes back to the pillar tints. The Life map updates by itself. Only the fields you pass change. Only store what the owner said.",
+  inputSchema: z.object({ lane_colours: z.record(z.string(), z.string().max(40)).optional(), reset_lane_colours: z.union([z.boolean(), z.array(z.string())]).optional(), row_tints: z.record(z.string(), z.string().max(40)).optional(), reset_row_tints: z.union([z.boolean(), z.array(z.string())]).optional(), work_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), work_start: z.string().optional(), work_end: z.string().optional(), sleep_start: z.string().optional(), sleep_end: z.string().optional(), work_since: DAY.nullable().optional(), gym_days: z.array(z.number().int().min(1).max(7)).max(7).optional(), timezone: z.string().max(60).optional() }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
     const p: Record<string, unknown> = { user_id: OWNER, updated_at: new Date().toISOString() };
@@ -5993,10 +6035,24 @@ tool("set_planner_settings", {
       p.life_lane_colours = next;
       laneNote = { lanes: next, changed: changed.map((c) => ({ lane: c.lane, asked: c.input, light: c.light, dark: c.dark, adjusted: c.adjusted.length ? "moved to the nearest shade that passes 4.5:1 in " + c.adjusted.join(" and ") + " mode" : null })), reset: a.reset_lane_colours || undefined };
     }
+    // V2.9.2: row tints, stored per row as { input, hex }
+    let tintNote: any = undefined;
+    if (a.row_tints !== undefined || a.reset_row_tints !== undefined) {
+      const T = PPTime, cur = ((await db.from("planner_settings").select("life_row_tints").eq("user_id", OWNER).maybeSingle()).data || {}) as any;
+      const next: Record<string, any> = { ...(cur.life_row_tints || {}) };
+      if (a.reset_row_tints === true) for (const k of Object.keys(next)) delete next[k];
+      else if (Array.isArray(a.reset_row_tints)) for (const x of a.reset_row_tints) { const k = T.ROW_ALIAS[String(x).toLowerCase()]; if (!k) return fail("unknown row \"" + x + "\"; rows: " + T.ROWS.join(", ")); delete next[k]; }
+      for (const [row, colour] of Object.entries(a.row_tints || {})) {
+        const k = T.ROW_ALIAS[String(row).toLowerCase()]; if (!k) return fail("unknown row \"" + row + "\"; rows: " + T.ROWS.join(", "));
+        const cv = colourIn(colour); if (cv && typeof cv === "object") return fail(cv.error); if (cv === null) { delete next[k]; continue; }
+        next[k] = { input: String(colour).trim(), hex: cv };
+      }
+      p.life_row_tints = next; tintNote = { rows: next, reset: a.reset_row_tints || undefined };
+    }
     const r = await db.from("planner_settings").upsert(p, { onConflict: "user_id" });
-    if (r.error) return fail(r.error.message + " (run _Memory/migration_connector_v2.sql)");
+    if (r.error) return fail(r.error.message + (/life_row_tints/.test(r.error.message) ? COLOUR_HINT : " (run _Memory/migration_connector_v2.sql)"));
     const st = await db.from("planner_settings").select("work_source,sleep_start,sleep_end,sleep_source,work_since").eq("user_id", OWNER).maybeSingle();
-    return ok({ ok: true, ...(laneNote ? { laneColours: laneNote } : {}), ...(await plannerSettings()), myWeek: st.data ? { workHoursCounted: st.data.work_source === "set", sleepStart: st.data.sleep_start ? String(st.data.sleep_start).slice(0, 5) : null, sleepEnd: st.data.sleep_end ? String(st.data.sleep_end).slice(0, 5) : null, sleepSource: st.data.sleep_source || null, workSince: st.data.work_since || null } : null });
+    return ok({ ok: true, ...(laneNote ? { laneColours: laneNote } : {}), ...(tintNote ? { rowTints: tintNote } : {}), ...(await plannerSettings()), myWeek: st.data ? { workHoursCounted: st.data.work_source === "set", sleepStart: st.data.sleep_start ? String(st.data.sleep_start).slice(0, 5) : null, sleepEnd: st.data.sleep_end ? String(st.data.sleep_end).slice(0, 5) : null, sleepSource: st.data.sleep_source || null, workSince: st.data.work_since || null } : null });
   },
 });
 
@@ -6312,17 +6368,78 @@ async function regions() {
 }
 // A place on the body from an id ("skeleton.knee.r") or plain words ("right knee", "lower back", "liver").
 // Returns one region, or a question when the side is missing or the words fit several places.
-async function findRegion(text: string, layer?: string, kind?: string): Promise<{ region?: any; ask?: string }> {
-  const all = await regions(), raw = String(text || "").trim();
+/* V2.9.2: the outer (skin) layer is gone; the muscle layer is the body's surface. A skin-level note (a boil, a cut, a
+   rash, a bruise) sits on the outside of the muscle layer at that spot, never on an organ, joint or bone. Plain words
+   → a muscle-surface region (shared/body_regions.js); its 3D part is in SURFACE_PARTS too, so a note still lands on
+   the right part before the V2.9.2 migration has added the regions (then it keeps only the part). */
+const SKIN_WORDS = /\b(cut|cuts|bruise[sd]?|scratch(es)?|graze[sd]?|burns?|rash(es)?|skin|blisters?|boils?|abscess(es)?|pimples?|spots?|wounds?|moles?|bites?|stings?|itch\w*|lumps?|cysts?|warts?|eczema|scars?|sunburn|tattoo|furuncle|carbuncle)\b/;
+const SOFT_WORDS = /\b(thigh|thighs|groin|inguinal|crotch|butt|buttocks?|bum|belly|tummy|scalp|forehead|cheek|calf|calves|leg|legs|arm|arms|flank|navel)\b/;
+const SURFACE_PARTS: Record<string, [string, boolean]> = {   // surface key → [3D part (clear name, without the side), sided]
+  head: ["Epicranial aponeurosis, right", false], face: ["Zygomaticus major muscle, right", false], upper_back: ["Transverse part of trapezius muscle, right", false],
+  upper_arm: ["Lateral head of triceps brachii", true], elbow: ["Anconeus muscle", true], hand: ["Abductor pollicis brevis", true], hip: ["Gluteus medius muscle", true],
+  groin: ["Pectineus muscle", true], thigh_front: ["Rectus femoris muscle", true], thigh_inner: ["Adductor longus", true], thigh_outer: ["Vastus lateralis muscle", true],
+  thigh_back: ["Long head of biceps femoris", true], knee: ["Subfacial prepatellar bursa", true], shin: ["Tibialis anterior muscle", true],
+  ankle: ["Tendon sheath of tibialis anterior", true], foot: ["Extensor digitorum brevis", true],
+  chest: ["Sternocostal head of pectoralis major muscle", true], abs: ["Rectus abdominis muscle, right", false], obliques: ["External abdominal oblique muscle", true],
+  glutes: ["Gluteus maximus muscle", true], lower_back: ["Longissimus thoracis muscle", true], neck: ["Sternocleidomastoid muscle, right", false],
+  shoulders: ["Acromial part of deltoid muscle", true], biceps: ["Long head of biceps brachii", true], triceps: ["Long head of triceps brachii", true],
+  forearms: ["Brachioradialis muscle", true], calves: ["Medial head of gastrocnemius", true],
+};
+// words (side words already taken out) → a muscle-surface key, a question, or null
+export function surfaceKey(t: string): string | { ask: string } | null {
+  t = " " + String(t || "").toLowerCase() + " ";
+  if (/\bthighs?\b/.test(t)) return /\b(inner|inside|medial|groin)\b/.test(t) ? "thigh_inner" : /\b(outer|outside|lateral)\b/.test(t) ? "thigh_outer" : /\b(back|rear|behind|hamstrings?)\b/.test(t) ? "thigh_back" : "thigh_front";
+  if (/\b(groin|inguinal|crotch|bikini line)\b/.test(t)) return "groin";
+  if (/\b(butt|buttocks?|bum|bottom|glutes?)\b/.test(t)) return "glutes";
+  if (/\b(upper back|shoulder blades?|between (the|my)? ?shoulders)\b/.test(t)) return "upper_back";
+  if (/\b(lower back|low back|lumbar)\b/.test(t)) return "lower_back";
+  if (/\bback\b/.test(t) && !/\b(hand|knee|neck|arm|leg)\b/.test(t)) return { ask: "Upper back or lower back?" };
+  if (/\b(belly|stomach|tummy|abdomen|navel|belly button|abs)\b/.test(t)) return "abs";
+  if (/\b(flank|waist|love handles?)\b/.test(t) || /^ side $/.test(t)) return "obliques";
+  if (/\b(chest|breast|pecs?|nipple)\b/.test(t)) return "chest";
+  if (/\b(neck|throat)\b/.test(t)) return "neck";
+  if (/\b(scalp|head|forehead)\b/.test(t)) return "head";
+  if (/\b(face|cheek|chin|nose|lips?|jaw|temple)\b/.test(t)) return "face";
+  if (/\bshoulders?\b/.test(t)) return "shoulders";
+  if (/\bbiceps?\b/.test(t)) return "biceps";
+  if (/\btriceps?\b/.test(t)) return "triceps";
+  if (/\belbows?\b/.test(t)) return "elbow";
+  if (/\b(forearms?|wrists?)\b/.test(t)) return "forearms";
+  if (/\b(hands?|fingers?|palms?|knuckles?|thumbs?)\b/.test(t)) return "hand";
+  if (/\b(upper arm|arms?)\b/.test(t)) return "upper_arm";
+  if (/\bhips?\b/.test(t)) return "hip";
+  if (/\bknees?\b/.test(t)) return "knee";
+  if (/\bshins?\b/.test(t)) return "shin";
+  if (/\b(calf|calves)\b/.test(t)) return "calves";
+  if (/\bankles?\b/.test(t)) return "ankle";
+  if (/\b(foot|feet|toes?|heels?|soles?)\b/.test(t)) return "foot";
+  if (/\blegs?\b/.test(t)) return { ask: "Where on the leg: thigh (front, inner, outer or back), knee, shin or calf?" };
+  return null;
+}
+async function findRegion(text: string, layer?: string, kind?: string, context?: string): Promise<{ region?: any; ask?: string; surfacePart?: any }> {
+  const all = (await regions()).filter((r: any) => r.layer !== "outer"), raw = String(text || "").trim();
   const exact = all.find((r: any) => r.id === raw.toLowerCase());
   if (exact) return { region: exact };
   let t = " " + raw.toLowerCase().replace(/[_\-.,]+/g, " ") + " ", side: string | null = null;
   if (/\b(left|links|linke[rn]?)\b/.test(t)) side = "l"; else if (/\b(right|rechts|rechte[rn]?)\b/.test(t)) side = "r";
   t = t.replace(/\b(left|right|links|rechts|linke[rn]?|rechte[rn]?|my|the|side|of)\b/g, " ").replace(/\s+/g, " ").trim();
-  const ALIAS: Record<string, string> = { "lower back": "lumbar", "low back": "lumbar", "upper back": "thoracic", "mid back": "thoracic", "neck spine": "cervical", spine: "thoracic", back: "thoracic", "whole body": "whole_body", body: "whole_body", fever: "whole_body", cold: "whole_body", flu: "whole_body", tooth: "mouth", teeth: "mouth", "shoulder blade": "scapula", collarbone: "clavicle", "upper arm": "humerus", thigh: "femur", calf: "shin" };
+  const ALIAS: Record<string, string> = { "lower back": "lumbar", "low back": "lumbar", "upper back": "thoracic", "mid back": "thoracic", "neck spine": "cervical", spine: "thoracic", back: "thoracic", "whole body": "whole_body", body: "whole_body", fever: "whole_body", cold: "whole_body", flu: "whole_body", tooth: "mouth", teeth: "mouth", "shoulder blade": "scapula", collarbone: "clavicle", "upper arm": "humerus" };
+  // V2.9.2: skin words (in the place or the note), soft-tissue words or layer muscle → the muscle surface first
+  const skin = SKIN_WORDS.test(raw.toLowerCase()) || SKIN_WORDS.test(String(context || "").toLowerCase());
+  if (layer === "muscle" || (!layer && (skin || SOFT_WORDS.test(t)))) {
+    const sk = surfaceKey(t);
+    if (sk && typeof sk === "object") return { ask: sk.ask };
+    if (sk) {
+      const sp = SURFACE_PARTS[sk], sided = sp ? sp[1] : false;
+      if (sided && !side) return { ask: "Which side, left or right? (" + sk.replace(/_/g, " ").replace(/^thigh (\w+)$/, "$1 thigh") + ")" };
+      const id = "muscle." + sk + (sided ? "." + side : ""), reg = all.find((r: any) => r.id === id);
+      if (reg) return { region: reg };
+      if (sp) return { surfacePart: { name: sp[0] + (sided ? ", " + (side === "l" ? "left" : "right") : ""), key: sk } };
+    }
+  }
   const key = ALIAS[t] || t.replace(/ /g, "_"), vert = /^([ctl])\s?(\d{1,2})$/.exec(t.replace(/vertebra|wirbel/g, "").trim());
-  const prefer = layer || (kind === "condition" || kind === "result" || kind === "checkup" ? "organ" : /cut|bruise|scratch|burn|rash|skin|blister/.test(raw.toLowerCase()) ? "outer" : "skeleton");
-  const order = [prefer, "skeleton", "organ", "muscle", "outer", "any"];
+  const prefer = layer || (skin ? "muscle" : kind === "condition" || kind === "result" || kind === "checkup" ? "organ" : "skeleton");
+  const order = [prefer, "skeleton", "organ", "muscle", "any"];
   let cands = all.filter((r: any) => r.part === key || (vert && r.part === vert[1] + vert[2]));
   if (!cands.length) cands = all.filter((r: any) => r.label_en.toLowerCase().replace(/, (left|right)$/, "").replace(/ \(.*\)$/, "") === t);
   if (!cands.length) cands = all.filter((r: any) => t.length >= 3 && (r.part.replace(/_/g, " ").includes(t) || r.label_en.toLowerCase().includes(t)));
@@ -6361,7 +6478,7 @@ async function anatomyParts(): Promise<any[]> {
     return ANATOMY;
   } catch { return []; }
 }
-const LAYER_3D_TO_2D: Record<string, string> = { muscles: "muscle", organs: "organ", skeleton: "skeleton", outer: "outer" };
+const LAYER_3D_TO_2D: Record<string, string> = { muscles: "muscle", organs: "organ", skeleton: "skeleton" };
 // A part of the 3D body from its name ("Patella, left", "Patella.l", "Vertebra L4") or words ("left patella").
 // deno-lint-ignore no-explicit-any
 async function findPart(text: string): Promise<{ part?: any; ask?: string }> {
@@ -6395,7 +6512,7 @@ function whoAmI() { return actorStore.getStore() === dbVoice ? "voice" : "claude
 
 tool("body_note", {
   description:
-    "Notes on the body figure of the Health Body page: a pain, an injury, a condition, a check-up, a test result or a plain note, pinned to a place on one of four layers (muscle, skeleton, organ, outer). " +
+    "Notes on the body figure of the Health Body page: a pain, an injury, a condition, a check-up, a test result or a plain note, pinned to a place on one of three layers (muscle, skeleton, organ). The muscle layer is the body's surface: a skin-level note (a boil, a cut, a rash, a bruise) goes on the muscle surface at that spot ('upper inner right thigh', 'right groin', 'left buttock', 'belly', 'scalp'), never on an organ, joint or bone. " +
     "action add: give where (plain words like 'right knee', 'lower back', 'L4', 'liver', 'left forearm', or a region id) and a title; kind, state (watch, recovering, cleared), note, since and highlight (glow the whole bone or organ) are optional. " +
     "The note also lands on the matching part of the 3D body (right knee → Patella, right); or give part to name a 3D part directly ('left patella', 'Vertebra L4', 'Long head of biceps brachii, left'), optionally with point. " +
     "If the side is missing or the words fit several places, it asks and saves nothing. action update: change state, note, title, kind, highlight or dates of a note (by id, or by where when one note sits there). " +
@@ -6404,7 +6521,7 @@ tool("body_note", {
     action: z.enum(["add", "update", "clear", "list"]),
     id: z.string().uuid().optional().describe("the note, for update and clear"),
     where: z.string().max(80).optional().describe("place on the body, e.g. 'right knee', 'lower back', 'skeleton.l4', 'throat'"),
-    layer: z.enum(["muscle", "skeleton", "organ", "outer"]).optional().describe("which layer, when the words could mean several (knee: skeleton or outer skin)"),
+    layer: z.enum(["muscle", "skeleton", "organ"]).optional().describe("which layer, when the words could mean several (knee: skeleton for the joint, muscle for the skin over it)"),
     kind: z.enum(NOTE_KINDS).optional(), state: z.enum(NOTE_STATES).optional(),
     title: z.string().min(1).max(120).optional().describe("short: 'Sore after squats', 'Small cut'"),
     note: z.string().max(2000).optional(), highlight: z.boolean().optional(),
@@ -6429,8 +6546,9 @@ tool("body_note", {
       const usePart = async (text: string) => { const p = await findPart(text); if (!p.part) return p; part = { part: p.part.node, part_name: p.part.name, layer: LAYER_3D_TO_2D[p.part.layer] || "skeleton" }; region = await regionOfPart(p.part.node); named = true; return p; };
       if (a.part) { const p = await usePart(a.part); if (p.ask) return ok({ ok: false, question: p.ask }); if (!part) return fail("No part of the 3D body is called '" + a.part + "'."); }
       else {
-        const f = await findRegion(a.where, a.layer, a.kind);
-        if (f.region) { region = f.region; const m = (await regionParts())[region.id]; if (m && m.fit !== "none") { part = { part: m.part, part_name: m.part_name, layer: region.layer }; if (point == null) point = m.point; } }
+        const f = await findRegion(a.where, a.layer, a.kind, (a.title || "") + " " + (a.note || ""));
+        if (f.surfacePart) { const p = await findPart(f.surfacePart.name); part = p.part ? { part: p.part.node, part_name: p.part.name, layer: "muscle" } : null; if (!part) return ok({ ok: false, question: "I couldn't place '" + a.where + "' on the body. Try a region id like muscle.thigh_inner.r." }); point = a.point ?? null; named = true; }
+        else if (f.region) { region = f.region; const m = (await regionParts())[region.id]; if (m && m.fit !== "none") { part = { part: m.part, part_name: m.part_name, layer: region.layer }; if (point == null) point = m.point; } }
         else if (/^I don't know/.test(f.ask || "")) { const p = await usePart(a.where); if (!part) return ok({ ok: false, question: p.ask || f.ask }); }
         else return ok({ ok: false, question: f.ask });
       }
@@ -6449,8 +6567,9 @@ tool("body_note", {
       let rid: string | null = null, node: string | null = null, label = "";
       if (a.part) { const p = await findPart(a.part); if (p.ask) return ok({ ok: false, question: p.ask }); if (!p.part) return fail("No part of the 3D body is called '" + a.part + "'."); node = p.part.node; label = p.part.name; }
       else {
-        const f = await findRegion(a.where, a.layer, a.kind);
-        if (f.region) { rid = f.region.id; label = f.region.label_en; const m = (await regionParts())[rid!]; node = m && m.fit !== "none" ? m.part : null; }
+        const f = await findRegion(a.where, a.layer, a.kind, (a.title || "") + " " + (a.note || ""));
+        if (f.surfacePart) { const p = await findPart(f.surfacePart.name); if (!p.part) return ok({ ok: false, question: "I couldn't place '" + a.where + "' on the body." }); node = p.part.node; label = p.part.name; }
+        else if (f.region) { rid = f.region.id; label = f.region.label_en; const m = (await regionParts())[rid!]; node = m && m.fit !== "none" ? m.part : null; }
         else { const p: any = /^I don't know/.test(f.ask || "") ? await findPart(a.where) : {}; if (!p.part) return ok({ ok: false, question: p.ask || f.ask }); node = p.part.node; label = p.part.name; }
       }
       const g = await owned("body_notes").is("archived_at", null);
@@ -6477,7 +6596,7 @@ async function mirrorFlag(flagId: string) {
   try {
     const f = (await owned("health_flags").eq("id", flagId).maybeSingle()).data; if (!f) return;
     const all = await regions(), alias: Record<string, string> = { lower_back: "skeleton.lumbar", upper_back: "skeleton.thoracic", neck: "skeleton.cervical" };
-    const tries = [alias[f.region], "any." + f.region, "skeleton." + f.region, "skeleton." + f.region + ".r", "organ." + f.region, "organ." + f.region + ".r", "outer." + f.region, "outer." + f.region + ".r"].filter(Boolean);
+    const tries = [alias[f.region], "any." + f.region, "skeleton." + f.region, "skeleton." + f.region + ".r", "organ." + f.region, "organ." + f.region + ".r", "muscle." + f.region, "muscle." + f.region + ".r"].filter(Boolean);
     const reg = tries.map((id) => all.find((r: any) => r.id === id)).find(Boolean) || all.find((r: any) => r.id === "any.whole_body");
     const fields = { layer: reg.layer, region: reg.id, kind: reg.layer === "organ" || reg.layer === "any" ? "condition" : "pain", state: f.state, note: f.note ?? null, since: f.since ?? null, archived_at: f.archived_at ?? null };
     const cur = (await owned("body_notes").eq("legacy_table", "health_flags").eq("legacy_id", f.id).maybeSingle()).data;
@@ -6766,9 +6885,24 @@ const TIME_HINT = " (have the Time V2 migrations in supabase/migrations been run
 const CH_KINDS = ["place", "education", "work", "relationship", "money", "spirit", "other"] as const;
 const MS_KINDS = ["education", "work", "move", "travel", "personal", "health", "money", "spirit", "other"] as const;
 // V2.5: the Life timeline's rows and their lines (a row's main line first). An item without a line goes by its kind.
-const LIFE_ROWS: Record<string, string[]> = { places: ["places.residence", "places.trips", "places.daily"], study: ["work.main", "work.courses", "work.projects"], people: ["people.main", "people.friends", "people.family"], health: ["health.main", "health.training", "health.sleep"], spirit: ["spirit.main", "spirit.experiences", "spirit.mood"], money: ["money.main", "money.loans", "money.networth"] };
-const LIFE_LINES = ["places.residence", "places.trips", "work.main", "work.courses", "work.projects", "people.main", "people.friends", "people.family", "health.main", "spirit.main", "spirit.experiences", "money.main", "money.loans"] as const;
-const LINE_DESC = "the line on the Life timeline: places.residence (where I lived), places.trips, work.main (school, degrees, jobs), work.courses, work.projects, people.main (relationships), people.friends, people.family, health.main, spirit.main, spirit.experiences, money.main (jobs and income), money.loans. Default: by kind";
+const LIFE_ROWS: Record<string, string[]> = { places: ["places.residence", "places.trips", "places.daily"], study: ["work.main", "work.courses", "work.projects", "work.personal"], people: ["people.main", "people.friends", "people.family"], health: ["health.main", "health.training", "health.sleep"], spirit: ["spirit.main", "spirit.experiences", "spirit.mood"], money: ["money.main", "money.loans", "money.networth"] };
+const LIFE_LINES = ["places.residence", "places.trips", "work.main", "work.courses", "work.projects", "work.personal", "people.main", "people.friends", "people.family", "health.main", "spirit.main", "spirit.experiences", "money.main", "money.loans"] as const;
+const LINE_DESC = "the line on the Life timeline: places.residence (where I lived), places.trips, work.main (school, degrees, jobs), work.courses, work.projects (Work projects), work.personal (Personal projects), people.main (Relationships), people.friends (Friends), people.family (Family), health.main, spirit.main, spirit.experiences, money.main (jobs and income), money.loans. The words relationship, friend, family, trip, course, work project, personal project work too. Default: by kind";
+// V2.9.2: the words people say for a line ("friend" → people.friends); PPTime.lineKey turns them into keys
+const LINE_WORDS = ["relationship", "relationships", "partner", "friend", "friends", "family", "trip", "trips", "course", "courses", "work project", "work projects", "personal project", "personal projects", "experience", "experiences"] as const;
+const LINE_IN = z.union([z.enum(LIFE_LINES), z.enum(LINE_WORDS)]);
+// V2.9.2: one colour system. A colour is a name ("light orange", "teal", "darker orange") or a hex; null or "default" clears it.
+// deno-lint-ignore no-explicit-any
+const PPColour: any = (globalThis as any).PPColour;
+const COLOUR_IN = z.string().max(40).nullable().describe("a colour name (light orange, teal, darker orange, golden yellow …) or a hex like #2A9D8F; null or \"default\" goes back to the line's colour");
+const COLOUR_HINT = " (run supabase/migrations/20261224023100_v292_colours.sql)";
+// undefined = not given; null = clear; else "#RRGGBB"; { error } for a word that is not a colour
+function colourIn(v: unknown): string | null | undefined | { error: string } {
+  if (v === undefined) return undefined; if (v === null || /^\s*(default|none|reset|clear|no colou?r)?\s*$/i.test(String(v))) return null;
+  const h = PPColour && PPColour.parse(String(v)); return h ? String(h).toUpperCase() : { error: "unknown colour \"" + v + "\"; say a colour name like light orange, teal, darker orange or golden yellow, or a hex like #2A9D8F" };
+}
+const colourName = (h: string | null) => h && PPColour ? PPColour.describe(h) : null;
+const SUBTYPE_IN = z.enum(["school", "kindergarten", "university", "course"]);
 const chLine = (c: { line?: string | null; kind?: string }) => c.line || ({ place: "places.residence", education: "work.main", work: "work.main", relationship: "people.main", money: "money.main" } as Record<string, string>)[c.kind || ""] || "spirit.main";
 const msLine = (m: { line?: string | null; kind?: string; legacy_table?: string | null }) => m.line || (m.legacy_table === "location" ? "places.trips" : ({ move: "places.residence", travel: "places.trips", education: "work.main", work: "work.main", health: "health.main", money: "money.main", personal: "people.main" } as Record<string, string>)[m.kind || ""] || "spirit.main");
 const rowOf = (line: string) => Object.keys(LIFE_ROWS).find((k) => LIFE_ROWS[k].includes(line)) || "spirit";
@@ -6825,9 +6959,12 @@ async function timeFind(table: string, key: string | undefined, label: string, a
   return { row: hit[0] };
 }
 // deno-lint-ignore no-explicit-any
-const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, proposed: c.source === "proposed", line: chLine(c), row: rowOf(chLine(c)) });
+const chapterOut = (c: any) => ({ id: c.id, title: c.title, kind: c.kind, place: c.place || null, start: String(c.start_date).slice(0, 10), start_precision: c.start_precision, end: c.end_date ? String(c.end_date).slice(0, 10) : null, end_precision: c.end_date ? c.end_precision : null, ongoing: !c.end_date, area: c.area || null, summary: c.summary || null, links: c.links || [], direction: c.direction || null, strength: c.strength || null, proposed: c.source === "proposed", line: chLine(c), row: rowOf(chLine(c)), ...chColour(c) });
+// V2.9.2: a chapter's colour: its own, else its education sub-type's default, else its line's (colour_shown null)
 // deno-lint-ignore no-explicit-any
-const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), until: m.until ? String(m.until).slice(0, 10) : null, until_precision: m.until ? m.until_precision || "day" : null, ongoing: !!m.ongoing, stretch: !!(m.until || m.ongoing), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed", line: msLine(m), row: rowOf(msLine(m)) });
+function chColour(c: any) { const own = c.colour || null, shown = own || (c.subtype && PPColour ? (PPColour.SUBTYPE[c.subtype] || "").toUpperCase() || null : null); return { colour: own, subtype: c.subtype || null, colour_shown: shown, colour_name: colourName(shown) }; }
+// deno-lint-ignore no-explicit-any
+const milestoneOut = (m: any) => ({ id: m.id, title: m.title, date: PPTime.milestoneDate(m), precision: PPTime.milestonePrecision(m), until: m.until ? String(m.until).slice(0, 10) : null, until_precision: m.until ? m.until_precision || "day" : null, ongoing: !!m.ongoing, stretch: !!(m.until || m.ongoing), kind: m.kind, chapter_id: m.chapter_id || null, note: m.note || null, direction: m.direction || null, strength: m.strength || null, proposed: m.source === "proposed", line: msLine(m), row: rowOf(msLine(m)), colour: m.colour || null, colour_name: colourName(m.colour || null) });
 // V2.7: until / ongoing on a milestone patch. until null turns a stretch back into a point; ongoing true clears until.
 // deno-lint-ignore no-explicit-any
 function msSpan(a: any, p: Record<string, any>): string | null {
@@ -6924,11 +7061,25 @@ tool("get_timeline", {
     // deno-lint-ignore no-explicit-any
     const cById: Record<string, any> = {}, mById: Record<string, any> = {}; raw.chapters.forEach((c: any) => { cById[c.id] = c; }); raw.milestones.forEach((m: any) => { mById[m.id] = m; });
     // deno-lint-ignore no-explicit-any
-    out.chapters = (out.chapters || []).map((c: any) => { const ln = chLine(cById[c.id] || c); return { ...c, line: ln, row: rowOf(ln) }; });
+    out.chapters = (out.chapters || []).map((c: any) => { const ln = chLine(cById[c.id] || c); return { ...c, line: ln, row: rowOf(ln), ...chColour(cById[c.id] || c) }; });
     // deno-lint-ignore no-explicit-any
     const pplBy = await msPeopleOf((out.milestones || []).map((m: any) => m.id).filter((x: string) => mById[x]));
     // deno-lint-ignore no-explicit-any
-    out.milestones = (out.milestones || []).map((m: any) => { const r0 = mById[m.id] || m, ln = msLine(r0); return { ...m, line: ln, row: rowOf(ln), until: r0.until ? String(r0.until).slice(0, 10) : null, ongoing: !!r0.ongoing, people: (pplBy[m.id] || []).map((x) => x.name) }; });
+    out.milestones = (out.milestones || []).map((m: any) => { const r0 = mById[m.id] || m, ln = msLine(r0); return { ...m, line: ln, row: rowOf(ln), until: r0.until ? String(r0.until).slice(0, 10) : null, ongoing: !!r0.ongoing, people: (pplBy[m.id] || []).map((x) => x.name), colour: r0.colour || null, colour_name: colourName(r0.colour || null) }; });
+    // V2.9.2: year-only dates sit mid-year; a milestone that marks a chapter change sits on that border (drawn_at)
+    // deno-lint-ignore no-explicit-any
+    T.snapMilestones(out.milestones, out.chapters.map((c: any) => ({ start: T.anchor(c.start, c.start_precision), end: c.end ? T.anchor(c.end, c.end_precision) : null, line: c.line })));
+    out.line_colours = (raw.settings && raw.settings.life_lane_colours) || {}; out.row_tints = (raw.settings && raw.settings.life_row_tints) || {};
+    // V2.9.2 add-on: experiences on Spirit › Experiences, with their end date (a stretch when there is one) and who was there
+    {
+      // deno-lint-ignore no-explicit-any
+      const ex: any[] = ((await db.from("experiences").select("id,date,end_date,title,type,size,status,people,archived_at").eq("user_id", OWNER).is("archived_at", null)).data || []).filter((e: any) => e.date && String(e.date).slice(0, 10) <= to && String(e.end_date || e.date).slice(0, 10) >= from && e.status !== "planned");
+      const pids = [...new Set(ex.flatMap((e) => e.people || []))], nm: Record<string, string> = {};
+      // deno-lint-ignore no-explicit-any
+      if (pids.length) ((await db.from("people").select("id,name").eq("user_id", OWNER).in("id", pids)).data || []).forEach((p: any) => { nm[p.id] = p.name; });
+      out.experiences = ex.sort((a, b) => String(a.date) < String(b.date) ? -1 : 1).map((e) => { const st = T.stretchOf(e.date, e.end_date); return { id: e.id, title: e.title, type: e.type, size: e.size || "medium", date: String(e.date).slice(0, 10), end_date: e.end_date ? String(e.end_date).slice(0, 10) : null, stretch: !!st, days: st ? st.days : 1, line: "spirit.experiences", row: "spirit", people: (e.people || []).map((id: string) => nm[id]).filter(Boolean) }; });
+      if (a.rows && a.rows.length && !a.rows.includes("spirit")) delete out.experiences;
+    }
     if (a.rows && a.rows.length) { const keep = new Set(a.rows); // deno-lint-ignore no-explicit-any
       out.chapters = out.chapters.filter((c: any) => keep.has(c.row)); out.milestones = out.milestones.filter((m: any) => keep.has(m.row)); out.rows = a.rows; }
     if (!raw.chapters.length && !raw.milestones.length) out.note = "No chapters or milestones yet. Add them with the chapter and milestone tools.";
@@ -6936,14 +7087,19 @@ tool("get_timeline", {
   },
 });
 tool("chapter", {
-  description: "Build the life timeline: add, edit, archive or confirm a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. kind spirit with direction (high or low) and strength (1–3) draws a period on the Spirit lane above or below its baseline; kind money goes on the Money lane. confirm marks a proposed chapter as confirmed (all: true confirms every proposed chapter). The page updates by itself. Only store what the owner said.",
+  description: "Build the life timeline: add, edit, archive or confirm a chapter (where the owner lived, studied, worked). Dates may be YYYY, YYYY-MM or YYYY-MM-DD; the precision is kept. Leave end out while it is ongoing. Chapters may overlap. kind spirit with direction (high or low) and strength (1–3) draws a period on the Spirit lane above or below its baseline; kind money goes on the Money lane. V2.9.2: colour (a name like \"light orange\" or a hex) colours the chapter on the Life timeline and is echoed back; subtype (school, university, course) for education chapters; a group edit (chapters: [titles], match_subtype, match_kind or match_title) sets colour, subtype, importance or line on many at once (\"make all schools light orange\" → match_subtype school, colour light orange). confirm marks a proposed chapter as confirmed (all: true confirms every proposed chapter). The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed chapter"), chapter: z.string().max(160).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(120).optional(), kind: z.enum(CH_KINDS).optional(), place: z.string().max(120).optional(),
     start: WHEN.optional(), end: WHEN.optional(), ongoing: z.boolean().optional().describe("true clears the end date"),
-    area: z.enum(AREA_INPUT).optional(), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), summary: z.string().max(600).optional(),
+    area: z.enum(AREA_INPUT).optional(), colour: COLOUR_IN.optional(), summary: z.string().max(600).optional(),
+    subtype: SUBTYPE_IN.nullable().optional().describe("V2.9.2, education chapters: school (kindergarten counts as school), university or course; without a colour of its own it takes the sub-type's colour (school light orange, university purple, course teal)"),
+    chapters: z.array(z.string().max(160)).max(40).optional().describe("V2.9.2, edit a group: these chapters (ids or titles) at once"),
+    match_subtype: z.enum(["school", "university", "course"]).optional().describe("V2.9.2, edit a group: every chapter of this education sub-type (\"make all schools light orange\")"),
+    match_kind: z.enum(CH_KINDS).optional().describe("V2.9.2, edit a group: every chapter of this kind"),
+    match_title: z.string().min(2).max(80).optional().describe("V2.9.2, edit a group: every chapter whose title contains these words"),
     direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional().describe("small, medium or big: the size of its end stations and how strongly its name shows (\"make that city big\")"),
-    line: z.enum(LIFE_LINES).optional().describe(LINE_DESC),
+    line: LINE_IN.optional().describe(LINE_DESC),
     link: z.object({ kind: z.enum(["note", "doc"]), id: z.string().uuid() }).optional().describe("attach a note (journal id) or a Knowledge document (item id)"),
     unlink: z.string().uuid().optional().describe("id of a linked note or document to detach"),
   }),
@@ -6953,8 +7109,34 @@ tool("chapter", {
     if ((a.start && !st) || (a.end && !en)) return fail("start and end must be YYYY, YYYY-MM or YYYY-MM-DD");
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
-    for (const k of ["title", "kind", "place", "colour", "summary", "direction", "strength", "importance", "line"]) if (a[k] !== undefined) p[k] = a[k];
+    for (const k of ["title", "kind", "place", "summary", "direction", "strength", "importance", "line"]) if (a[k] !== undefined) p[k] = a[k];
+    if (a.line !== undefined) { const lk = PPTime.lineKey(a.line); if (!lk) return fail("unknown line \"" + a.line + "\""); p.line = lk; }
+    { const cv = colourIn(a.colour); if (cv && typeof cv === "object") return fail(cv.error); if (cv !== undefined) p.colour = cv; }
+    if (a.subtype !== undefined) p.subtype = a.subtype === null ? null : PPColour.subtype(a.subtype);
     if (a.action === "add" && !p.line && p.kind) p.line = chLine({ kind: p.kind });
+    // V2.9.2: a group edit ("make all schools light orange"): colour, subtype, importance or line on many chapters at once
+    if (a.action === "edit" && (a.chapters || a.match_subtype || a.match_kind || a.match_title)) {
+      const other = Object.keys(p).filter((k) => !["colour", "subtype", "importance", "line"].includes(k)); if (other.length || st || en || a.ongoing || a.area !== undefined) return fail("a group edit changes only colour, subtype, importance or line; edit titles and dates one chapter at a time");
+      if (!Object.keys(p).length) return fail("say what to change on the group: colour, subtype, importance or line");
+      // deno-lint-ignore no-explicit-any
+      let rows: any[] = (await owned("life_chapters").is("archived_at", null)).data || [];
+      if (a.chapters) { const pick = new Set<string>(); for (const ref of a.chapters) { const f1 = await timeFind("life_chapters", ref, "chapter"); if (f1.error) return fail(f1.error); pick.add(f1.row.id); } rows = rows.filter((r) => pick.has(r.id)); }
+      if (a.match_subtype) rows = rows.filter((r) => r.subtype === a.match_subtype);
+      if (a.match_kind) rows = rows.filter((r) => r.kind === a.match_kind);
+      if (a.match_title) { const w = a.match_title.trim().toLowerCase().replace(/s$/, ""); rows = rows.filter((r) => String(r.title || "").toLowerCase().includes(w)); }
+      if (!rows.length) return fail("no chapter matches that group" + (a.match_subtype ? " (no chapter has sub-type " + a.match_subtype + " yet: set it first with chapters or match_title)" : ""));
+      const skipped = p.subtype ? rows.filter((r) => r.kind !== "education").map((r) => r.title) : [];
+      // deno-lint-ignore no-explicit-any
+      const done: any[] = [];
+      for (const r of rows) {
+        const q = { ...p }; if (q.subtype && r.kind !== "education") delete q.subtype; if (!Object.keys(q).length) continue;
+        const up = await db.from("life_chapters").update({ ...q, updated_at: new Date().toISOString() }).eq("id", r.id).eq("user_id", OWNER).select().single();
+        if (up.error) return fail(up.error.message + (/colour|subtype/.test(up.error.message) ? COLOUR_HINT : "") + (done.length ? " (changed before the error: " + done.map((x) => x.title).join(", ") + ")" : ""));
+        done.push(chapterOut(up.data));
+      }
+      return ok({ ok: true, result: "changed", count: done.length, chapters: done, colour: p.colour !== undefined ? p.colour : undefined, colour_name: p.colour ? colourName(p.colour) : undefined, subtype: p.subtype, skipped_not_education: skipped.length ? skipped : undefined });
+    }
+    if (p.subtype && (p.kind || "education") !== "education" && a.action === "add") return fail("a sub-type (school, university, course) is for education chapters");
     if (a.area !== undefined) p.area = normArea(a.area);
     if (st) { p.start_date = st.date; p.start_precision = st.precision; }
     if (en) { p.end_date = en.date; p.end_precision = en.precision; }
@@ -6973,7 +7155,7 @@ tool("chapter", {
       if (dup.length) return ok({ ok: true, result: "already there", chapter: chapterOut(dup[0]) });
       if (a.link) p.links = [a.link];
       const ins = await db.from("life_chapters").insert({ ...p, user_id: OWNER, source: whoAmI() }).select().single();
-      if (ins.error) return fail(ins.error.message + TIME_HINT);
+      if (ins.error) return fail(ins.error.message + (/colour|subtype/.test(ins.error.message) ? COLOUR_HINT : TIME_HINT));
       return ok({ ok: true, result: "added", chapter: chapterOut(ins.data) });
     }
     const f = await timeFind("life_chapters", a.chapter, "chapter"); if (f.error) return fail(f.error);
@@ -6991,18 +7173,24 @@ tool("chapter", {
     if (!Object.keys(p).length) return fail("nothing to change");
     const start = p.start_date || String(f.row.start_date).slice(0, 10), end = p.end_date === undefined ? f.row.end_date : p.end_date;
     if (end && String(end).slice(0, 10) < start) return fail("the end is before the start");
+    if (p.subtype && (p.kind || f.row.kind) !== "education") return fail("a sub-type (school, university, course) is for education chapters; \"" + f.row.title + "\" is " + f.row.kind);
     const up = await db.from("life_chapters").update({ ...p, source: f.row.source === "proposed" ? whoAmI() : f.row.source, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER).select().single();
-    if (up.error) return fail(up.error.message);
-    return ok({ ok: true, result: "changed", chapter: chapterOut(up.data) });
+    if (up.error) return fail(up.error.message + (/colour|subtype/.test(up.error.message) ? COLOUR_HINT : ""));
+    return ok({ ok: true, result: "changed", chapter: chapterOut(up.data), changed: Object.keys(p) });
   },
 });
 tool("milestone", {
-  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). Trips away from home found in the location history (6+ hours more than 50 km from Home) are added confirmed as travel milestones on Places › Trips (line places.trips), titled like 'City, 3–5 May 2026': rename one (edit with a new title) or archive it when it is wrong (it is not found again). line puts it on any row and sub-line (e.g. a course on work.courses, meeting someone on people.main); without line it goes by kind (personal → People, spirit → Spirit, travel → Places › Trips), and changing kind without a line moves it to that kind's row. " + MS_SPAN_DESC + " " + MS_PEOPLE_DESC + " Every change is kept in the milestone's history (activity log) and can be undone. The page updates by itself. Only store what the owner said.",
+  description: "Add, edit, archive or confirm a milestone on the life timeline. date may be YYYY, YYYY-MM or YYYY-MM-DD when only that is known. kind: education, work, move, travel, personal, health, money, spirit, other. A Spirit milestone (kind spirit) takes direction high (a high moment) or low (a hard one) and strength 1 small, 2 medium, 3 big; the Life map draws it above or below the Spirit baseline. importance (small, medium, big) sets its dot size and whether it gets a label (e.g. make the move big). chapter links it to a chapter (id or title). confirm marks a proposed milestone as confirmed (all: true confirms every proposed one). Trips away from home found in the location history (6+ hours more than 50 km from Home) are added confirmed as travel milestones on Places › Trips (line places.trips), titled like 'City, 3–5 May 2026': rename one (edit with a new title) or archive it when it is wrong (it is not found again). line puts it on any row and sub-line (e.g. a course on work.courses, meeting someone on people.main = Relationships; friend → people.friends, family → people.family); V2.9.2: colour (a name or hex) gives it its own colour, echoed back; a group edit (milestones, match_title, match_kind or match_line) sets colour, importance or line on many at once; without line it goes by kind (personal → People, spirit → Spirit, travel → Places › Trips), and changing kind without a line moves it to that kind's row. " + MS_SPAN_DESC + " " + MS_PEOPLE_DESC + " Every change is kept in the milestone's history (activity log) and can be undone. The page updates by itself. Only store what the owner said.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive", "confirm"]), all: z.boolean().optional().describe("confirm: every proposed milestone"), milestone: z.string().max(200).optional().describe("for edit and archive: the id or title"),
     title: z.string().min(1).max(160).optional(), date: WHEN.optional(), kind: z.enum(MS_KINDS).optional(), chapter: z.string().max(160).optional(), note: z.string().max(600).optional(),
     direction: DIRECTION.nullable().optional(), strength: STRENGTH.nullable().optional(), importance: IMPORTANCE.optional(),
-    line: z.enum(LIFE_LINES).optional().describe(LINE_DESC),
+    line: LINE_IN.optional().describe(LINE_DESC),
+    colour: COLOUR_IN.optional().describe("V2.9.2: the milestone's own colour on the Life timeline (a name or hex); null or \"default\" = its line's colour"),
+    milestones: z.array(z.string().max(200)).max(40).optional().describe("V2.9.2, edit a group: these milestones (ids or titles) at once"),
+    match_title: z.string().min(2).max(80).optional().describe("V2.9.2, edit a group: every milestone whose title contains these words"),
+    match_kind: z.enum(MS_KINDS).optional().describe("V2.9.2, edit a group: every milestone of this kind"),
+    match_line: LINE_IN.optional().describe("V2.9.2, edit a group: every milestone on this line"),
     until: WHEN.nullable().optional().describe("V2.7: the last day of a stretch (YYYY, YYYY-MM or YYYY-MM-DD); null turns it back into a point"),
     ongoing: z.boolean().optional().describe("V2.7: true = still going (runs to today, clears until); false = not ongoing"),
     people: z.array(z.string().max(120)).max(20).optional().describe("V2.7: exactly these people are on it (names or ids); [] takes everyone off"),
@@ -7016,6 +7204,28 @@ tool("milestone", {
     // deno-lint-ignore no-explicit-any
     const p: Record<string, any> = {};
     for (const k of ["title", "kind", "note", "direction", "strength", "importance", "line"]) if (a[k] !== undefined) p[k] = a[k];
+    if (a.line !== undefined) { const lk = PPTime.lineKey(a.line); if (!lk) return fail("unknown line \"" + a.line + "\""); p.line = lk; a.line = lk; }
+    { const cv = colourIn(a.colour); if (cv && typeof cv === "object") return fail(cv.error); if (cv !== undefined) p.colour = cv; }
+    // V2.9.2: a group edit: colour, importance or line on many milestones at once
+    if (a.action === "edit" && (a.milestones || a.match_title || a.match_kind || a.match_line)) {
+      const other = Object.keys(p).filter((k) => !["colour", "importance", "line"].includes(k)); if (other.length || a.date || a.until !== undefined || a.ongoing !== undefined) return fail("a group edit changes only colour, importance or line");
+      if (!Object.keys(p).length) return fail("say what to change on the group: colour, importance or line");
+      // deno-lint-ignore no-explicit-any
+      let rows: any[] = (await owned("milestones").is("archived_at", null)).data || [];
+      if (a.milestones) { const pick = new Set<string>(); for (const ref of a.milestones) { const f1 = await timeFind("milestones", ref, "milestone"); if (f1.error) return fail(f1.error); pick.add(f1.row.id); } rows = rows.filter((r) => pick.has(r.id)); }
+      if (a.match_kind) rows = rows.filter((r) => r.kind === a.match_kind);
+      if (a.match_line) { const lk = PPTime.lineKey(a.match_line); rows = rows.filter((r) => msLine(r) === lk); }
+      if (a.match_title) { const w = a.match_title.trim().toLowerCase(); rows = rows.filter((r) => String(r.title || "").toLowerCase().includes(w)); }
+      if (!rows.length) return fail("no milestone matches that group");
+      // deno-lint-ignore no-explicit-any
+      const done: any[] = [];
+      for (const r of rows) {
+        const up = await db.from("milestones").update({ ...p, updated_at: new Date().toISOString() }).eq("id", r.id).eq("user_id", OWNER).select().single();
+        if (up.error) return fail(up.error.message + (/colour/.test(up.error.message) ? COLOUR_HINT : ""));
+        done.push(milestoneOut(up.data));
+      }
+      return ok({ ok: true, result: "changed", count: done.length, milestones: done, colour: p.colour !== undefined ? p.colour : undefined, colour_name: p.colour ? colourName(p.colour) : undefined });
+    }
     const spanErr = msSpan(a, p); if (spanErr) return fail(spanErr);
     if (p.direction && !p.kind && a.action === "add") p.kind = "spirit";
     // V2.7: a new kind without a line moves the milestone to that kind's row (personal → people.main)
@@ -7036,7 +7246,7 @@ tool("milestone", {
       const same = ((await owned("milestones").is("archived_at", null).eq("title", a.title)).data || []).filter((m: any) => PPTime.milestoneDate(m) === w.date);
       if (same.length) return ok({ ok: true, result: "already there", milestone: milestoneOut(same[0]) });
       const ins = await db.from("milestones").insert({ ...p, kind: p.kind || "other", line: p.line || msLine({ kind: p.kind || "other" }), user_id: OWNER, source: whoAmI() }).select().single();
-      if (ins.error) return fail(ins.error.message + TIME_HINT);
+      if (ins.error) return fail(ins.error.message + (/colour/.test(ins.error.message) ? COLOUR_HINT : TIME_HINT));
       let ppl: { added: string[]; removed: string[]; error?: string } | null = null;
       if (a.people || a.add_person) { ppl = await msPeopleSet(ins.data.id, { set: a.people, add: a.add_person, role: a.role }); if (ppl.error) return fail("added the milestone, but not its people: " + ppl.error); }
       return ok({ ok: true, result: "added", milestone: { ...milestoneOut(ins.data), people: (await msPeopleOf([ins.data.id]))[ins.data.id] || [] } });
@@ -7056,7 +7266,7 @@ tool("milestone", {
       if (end && start && end < start) return fail("the end (until) is before the start (" + start + ")");
     }
     const up = await db.from("milestones").update({ ...p, source: f.row.source === "proposed" ? whoAmI() : f.row.source, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER).select().single();
-    if (up.error) return fail(up.error.message);
+    if (up.error) return fail(up.error.message + (/colour/.test(up.error.message) ? COLOUR_HINT : ""));
     return ok({ ok: true, result: "changed", milestone: { ...milestoneOut(up.data), people: (await msPeopleOf([up.data.id]))[up.data.id] || [] }, people_added: pplRes ? pplRes.added : undefined, people_removed: pplRes ? pplRes.removed : undefined, was: { until: f.row.until ? String(f.row.until).slice(0, 10) : null, ongoing: !!f.row.ongoing, line: msLine(f.row) } });
   },
 });
@@ -7219,7 +7429,7 @@ tool("get_project", {
   },
 });
 tool("project", {
-  description: "Add, edit or archive a project with the standard template fields: title, side (google or ardform for Work), status (active, waiting, paused, done), start_date, end_date, due, client, aim, summary, key_links, info_fields, second_pillars, goal. Google work: titles, dates and status only, no internal content and no amounts.",
+  description: "Add, edit or archive a project with the standard template fields: title, side (google or ardform for Work), status (active, waiting, paused, done), start_date, end_date, due, client, aim, summary, key_links, info_fields, pillar, second_pillars, goal, colour (a name, #RRGGBB, or darker / lighter: \"make ArdForm a darker orange\"; the reply echoes the colour). A project shows on Admin when its pillar is Admin or Admin is one of its second pillars; a project with no pillar anywhere lands on Admin. Google work: titles, dates and status only, no internal content and no amounts.",
   inputSchema: z.object({
     action: z.enum(["add", "edit", "archive"]), project: z.string().max(200).optional().describe("for edit and archive: id or title"),
     title: z.string().min(1).max(160).optional(), due: DAY.nullable().optional(), goal: z.string().max(200).optional().describe("goal id or title to file it under"),
@@ -7248,13 +7458,14 @@ tool("project", {
       if (!row.side && goal && goal.side) row.side = goal.side;
       const ins = await db.from("projects").insert(row).select().single();
       if (ins.error) return fail(ins.error.message + WORK_HINT);
-      return ok({ ok: true, result: "added", id: ins.data.id, title: ins.data.title, side: ins.data.side, status: ins.data.status, notes: notes.length ? notes : undefined });
+      return ok({ ok: true, result: "added", id: ins.data.id, title: ins.data.title, side: ins.data.side, status: ins.data.status, colour: ins.data.colour ?? null, pillar: ins.data.pillar, notes: notes.length ? notes : undefined });
     }
     const f = await projectFind(a.project); if (f.error) return fail(f.error);
     if (a.action === "archive") {
       const up = await db.from("projects").update({ archived_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
       return ok({ ok: true, result: "archived", project: f.row.title });
     }
+    if (a.colour !== undefined) a._colour = await colourFor("project", f.row.id, a.colour);
     const { p, notes } = projectPatch(a, workSide(f.row, goals));
     if (a.title !== undefined) p.title = a.title; if (a.due !== undefined) p.due = a.due; if (goal) p.goal_id = goal.id;
     if (pillar !== undefined) p.pillar = pillar; if (seconds !== undefined) p.second_pillars = seconds.filter((x: string) => x !== (pillar || f.row.pillar));
@@ -7265,7 +7476,7 @@ tool("project", {
     if (end && start && String(end) < String(start)) return fail("the end is before the start");
     const up = await db.from("projects").update(p).eq("id", f.row.id).eq("user_id", OWNER).select().single();
     if (up.error) return fail(up.error.message + WORK_HINT);
-    return ok({ ok: true, result: "changed", id: up.data.id, title: up.data.title, side: up.data.side, status: up.data.status, changed: Object.keys(p), notes: notes.length ? notes : undefined });
+    return ok({ ok: true, result: "changed", id: up.data.id, title: up.data.title, side: up.data.side, status: up.data.status, changed: Object.keys(p), colour: up.data.colour ?? null, colour_said: a._colour && !a._colour.error ? a._colour.said : undefined, pillar: up.data.pillar, second_pillars: up.data.second_pillars, notes: notes.length ? notes : undefined });
   },
 });
 tool("link_to_project", {
@@ -7593,7 +7804,7 @@ async function planRaw() {
     rows(own("events", "id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions,pillar").is("archived_at", null)),
     rows(own("habits", "*")), rows(own("tracker_entries", "variable_id,date,value").gte("date", since)),
     rows(own("workouts", "id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null).gte("date", since)),
-    rows(own("goals", "id,title,category,pillar,archived_at")), rows(own("projects", "id,goal_id,title,categories,pillar,status,done,archived_at").is("archived_at", null)),
+    rows(own("goals", "id,title,category,pillar,side,colour,created_at,archived_at")), rows(own("projects", "id,goal_id,title,categories,pillar,second_pillars,side,colour,created_at,status,done,archived_at").is("archived_at", null)),
     db.from("planner_settings").select("*").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null),
     db.from("health_settings").select("sessions_goal").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null),
     rows(db.from("activity_log").select("row_id,after,before,undone_at").eq("table_name", "people").eq("op", "update").gte("created_at", since).limit(5000)),
@@ -7605,7 +7816,7 @@ async function planRaw() {
   return { today: berlinToday(), actions, events, habits, ticks, workouts, goals, projects, settings, healthSettings: hs, contacts, tx };
 }
 tool("get_week", {
-  description: "One week of Admin (Monday to Sunday), as on the Admin page: the cards per day (every task, event, habit, workout and work block, with time, title, pillar, project or goal, duration, status open|waiting|done, overdue), the Planner tasks with no date, the five counters (work hours against target, training sessions against target, social contacts, money moved, admin tasks done of planned) and every overdue task. week: any day of the week (default this week).",
+  description: "One week of Admin (Monday to Sunday), as on the Admin page (V2.9.2: also carried_over, unscheduled by project, projects_without_pillar; the admin counter counts carried-over tasks as planned): the cards per day (every task, event, habit, workout and work block, with time, title, pillar, project or goal, duration, status open|waiting|done, overdue), the Planner tasks with no date, the five counters (work hours against target, training sessions against target, social contacts, money moved, admin tasks done of planned) and every overdue task. week: any day of the week (default this week).",
   inputSchema: z.object({ week: DAY.optional().describe("any date in the week; default today (Berlin)") }),
   handler: async (a: { week?: string }) => {
     const raw = await planRaw(), mon = PPTime.monday(a.week || raw.today), w = PPPlan.week(raw, mon);
@@ -7615,7 +7826,13 @@ tool("get_week", {
       days: w.dates.map((d: string) => ({ date: d, cards: w.byDay[d].map(out) })), no_date: w.tray.map(out),
       // deno-lint-ignore no-explicit-any
       counters: w.counters.map((c: any) => ({ key: c.key, label: c.label, value: c.value, target: c.target, display: c.display, target_missing: !!c.set })),
-      overdue: w.overdue.map(out), say: PPPlan.say(w) });
+      overdue: w.overdue.map(out), say: PPPlan.say(w),
+      // V2.9.2: every open task from before this week (the red Carried over strip), every open Admin task without a date
+      // grouped by project ("no project" last), and the projects that land on Admin only because they have no pillar
+      carried_over: w.older.map(out),
+      // deno-lint-ignore no-explicit-any
+      unscheduled: (w.unscheduled || []).map((g: any) => ({ project: g.project, project_id: g.project_id, tasks: g.tasks.map((c: any) => ({ id: c.id, title: c.title, goal: c.goal, someday: c.someday, priority: c.priority, status: c.status })) })),
+      projects_without_pillar: PPWork.noPillarProjects(raw) });
   },
 });
 
@@ -7635,34 +7852,18 @@ const PPHealthScore: any = (globalThis as any).PPHealthScore;
 const isHealthAction = (a: any) => a && (a.pillar === "health" || String(a.category || "").toLowerCase() === "health" || a.source === "health");
 // deno-lint-ignore no-explicit-any
 async function healthScoreNow(): Promise<any> {
-  const today = berlinToday();
+  // V2.9.2: the same reads and the same inputs as the page (PPPillars.HEALTH_READS / healthScoreFrom)
+  const today = berlinToday(), R = PPPillars.HEALTH_READS;
   // deno-lint-ignore no-explicit-any
   const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
+  // deno-lint-ignore no-explicit-any
+  const read = (k: string) => { const x = R[k]; let q: any = owned(x.table).select(x.select).is("archived_at", null); if (x.back) q = q.gte("date", addDays(today, -x.back)); if (k === "actions") q = q.eq("done", false); return rows(q); };
   const [days, wk, meals, status, notes, acts, appts, hs] = await Promise.all([
-    rows(owned("health_daily").select("date,sleep_score,sleep_minutes,sleep_minutes_corrected,resting_hr,hrv_avg,body_battery_high,body_battery_now,stress_avg").is("archived_at", null).gte("date", addDays(today, -42))),
-    rows(owned("workouts").select("id,date,started_at,duration_minutes,volume_kg").is("archived_at", null).gte("date", addDays(today, -40))),
-    rows(owned("meals").select("date,calories").is("archived_at", null).gte("date", addDays(today, -49))),
-    rows(owned("health_status").select("status,start_date,end_date").is("archived_at", null).order("start_date", { ascending: false })),
-    rows(owned("body_notes").select("id,kind,state,next_checkup").is("archived_at", null)),
-    rows(owned("actions").select("id,title,date,done,pillar,category,source").is("archived_at", null).eq("done", false)),
-    rows(owned("health_appointments").select("id,date,title,kind,status").is("archived_at", null)),
+    read("days"), read("workouts"), read("meals"), read("status"), read("notes"), read("actions"), read("appointments"),
     db.from("health_settings").select("calorie_target").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null, () => null),
   ]);
-  // deno-lint-ignore no-explicit-any
-  const period = (status as any[]).find((p) => p.start_date <= today && (!p.end_date || p.end_date >= today)) || null;
-  // deno-lint-ignore no-explicit-any
-  const open = (notes as any[]).filter((n) => n.state !== "cleared"), st = PPHealthScore.status(period, open);
-  // deno-lint-ignore no-explicit-any
-  const hActs = (acts as any[]).filter(isHealthAction), planned = (appts as any[]).filter((a) => (a.status || "planned") === "planned");
-  const overdue = hActs.filter((a) => a.date && a.date < today).length + planned.filter((a) => a.date < today).length + open.filter((n) => n.next_checkup && n.next_checkup < today).length;
-  const due = hActs.filter((a) => a.date && a.date <= today).length + planned.filter((a) => a.date <= today).length + open.filter((n) => n.next_checkup && n.next_checkup <= today).length;
-  // deno-lint-ignore no-explicit-any
-  const result = PPHealthScore.compute({ today, days, sessions: (wk as any[]).map((w) => ({ date: w.date, volume_kg: w.volume_kg })), meals: (meals as any[]).map((m) => ({ date: m.date, kcal: m.calories })),
-    // deno-lint-ignore no-explicit-any
-    status: st, openNotes: open.length, recovering: open.filter((n: any) => n.state === "recovering").length, overdueActions: overdue, calorieTarget: hs && (hs as { calorie_target?: number }).calorie_target });
-  // deno-lint-ignore no-explicit-any
-  const next = planned.filter((a) => a.date >= today).sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)))[0] || null;
-  return { today, days, workouts: wk, result, status: st, period, openNotes: open.length, actions: { open: hActs.length + planned.filter((a) => a.date >= today).length, due, overdue }, nextAppointment: next ? { date: next.date, kind: next.kind } : null };
+  const h = PPPillars.healthScoreFrom(PPHealthScore, { today, days, workouts: wk, meals, status, notes, actions: acts, appointments: appts, settings: hs });
+  return { today, days, workouts: wk, ...h };
 }
 // deno-lint-ignore no-explicit-any
 const PILLAR_STATS: Record<string, () => Promise<any>> = {
@@ -7670,7 +7871,7 @@ const PILLAR_STATS: Record<string, () => Promise<any>> = {
   // readiness stays alongside it
   get_health_stat: async () => {
     const h = await healthScoreNow();
-    return { ...PPHealthScore.stat(h.result, PPPillars), parts: PPHealthScore.out(h.result).parts, weights: h.result.weights, missing: h.result.missing, status_word: h.status, readiness: PPPillars.healthStat(h.days, h.today) };
+    return PPPillars.healthStatFull(PPHealthScore, h, h.days, h.today);
   },
   get_money_stat: async () => {
     const raw = await finRaw(1); if (!raw.accounts.length) return PPPillars.moneyStat({});
@@ -7683,7 +7884,24 @@ const PILLAR_STATS: Record<string, () => Promise<any>> = {
     const raw = await timeRaw(), T = PPTime;
     return PPPillars.timeStat(T.stat(raw), raw.today, T.hours(T.week(raw, T.add(T.monday(raw.today), -7)).free));
   },
+  // V2.9.2: Work, as on the page (PPWork.map, PPPillars.workOpen): open work tasks, the next deadline, hours once set
+  get_work_stat: async () => {
+    const raw = await workRaw(false), M = PPWork.map(raw, raw.today), w = PPPillars.workOpen(M, raw.today);
+    // deno-lint-ignore no-explicit-any
+    let hours: any = null;
+    try { const t = await timeRaw(), T = PPTime; if (T.settings(t.settings).workSet) { const mon = T.monday(t.today), x = T.hoursByPillar(t, mon, T.add(mon, 6)).pillars.find((p: { pillar: string }) => p.pillar === "work"); hours = { done: x ? x.hours : 0 }; } } catch { hours = null; }
+    return PPPillars.workStat({ open: w.open, next: w.next, hours, as_of: raw.today });
+  },
 };
+// V2.9.2: every pillar's stat by key, the one source get_character and Home's week rows both read
+// deno-lint-ignore no-explicit-any
+async function pillarStatsNow(): Promise<Record<string, any>> {
+  // deno-lint-ignore no-explicit-any
+  const list = await pillarRows(), out: Record<string, any> = {};
+  // deno-lint-ignore no-explicit-any
+  await Promise.all(list.map(async (p: any) => { const fn = PILLAR_STATS[p.stat_function]; if (!fn) return; try { out[p.key] = await fn(); } catch { /* left out: the row shows its week line */ } }));
+  return out;
+}
 // deno-lint-ignore no-explicit-any
 async function characterNow(): Promise<any[]> {
   const list = await pillarRows(), stats: Record<string, unknown> = {};
@@ -7710,7 +7928,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.14.0";
+const CONNECTOR_VERSION = "2.15.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7808,7 +8026,7 @@ merged("recurrence", "Change how an item repeats. actions: set (rule), end, skip
 merged("reschedule", "Move an item in time. modes: date (an action or event to a day and/or time; occurrenceDate moves one date of a series), snooze (to a later day, default tomorrow, keeping its time), someday (no date, never late).", ["mode"], [
   { when: { mode: "date" }, tool: "reschedule" }, { when: { mode: "snooze" }, tool: "snooze" }, { when: { mode: "someday" }, tool: "make_someday" },
 ]);
-merged("settings", "Read or change settings. action get|set with scope planner (My week: work days and hours, sleep window, work_since; gym days, timezone; Life map lane colours: lane_colours { places: \"teal\" }, reset_lane_colours) or reminders (on/off, quiet hours, digest); set+item sets one item's reminder offsets; get+upcoming lists reminders due soon.", ["action", "scope"], [
+merged("settings", "Read or change settings. action get|set with scope planner (My week: work days and hours, sleep window, work_since; gym days, timezone; Life map line colours: lane_colours { places: \"teal\", trips: \"teal\" }, reset_lane_colours; row tints: row_tints { people: \"light blue\" }, reset_row_tints) or reminders (on/off, quiet hours, digest); set+item sets one item's reminder offsets; get+upcoming lists reminders due soon.", ["action", "scope"], [
   { when: { action: "get", scope: "planner" }, tool: "get_planner_settings" }, { when: { action: "set", scope: "planner" }, tool: "set_planner_settings" },
   { when: { action: "get", scope: "reminders" }, tool: "get_reminder_settings" }, { when: { action: "set", scope: "reminders" }, tool: "set_reminder_settings" },
   { when: { action: "set", scope: "item" }, tool: "set_reminders" }, { when: { action: "get", scope: "upcoming" }, tool: "list_upcoming_reminders" },
@@ -8409,7 +8627,8 @@ vtool("milestone", "Add or change a milestone on the life timeline. add: what ha
   title: z.string().min(2).max(160).optional().describe("add: what happened; edit: a new title"), when: z.string().min(4).max(10).optional().describe("YYYY, YYYY-MM or YYYY-MM-DD"),
   until: z.string().min(4).max(10).nullable().optional().describe("the last day of the stretch (YYYY, YYYY-MM or YYYY-MM-DD); null = a single point again"),
   ongoing: z.boolean().optional().describe("true = still going; false = not ongoing"),
-  kind: z.enum(MS_KINDS).optional(), direction: DIRECTION.optional(), strength: STRENGTH.optional(), line: z.enum(LIFE_LINES).optional().describe(LINE_DESC),
+  kind: z.enum(MS_KINDS).optional(), direction: DIRECTION.optional(), strength: STRENGTH.optional(), line: LINE_IN.optional().describe(LINE_DESC),
+  colour: z.string().max(40).optional().describe("V2.9.2: its own colour on the Life timeline: a name like light orange or teal, or default to clear"),
   people: z.array(z.string().max(120)).max(20).optional().describe("exactly these people were on it (names)"),
   add_person: z.array(z.string().max(120)).max(20).optional().describe("add these people to it (\"I was in Rome with Sam\")"),
   remove_person: z.array(z.string().max(120)).max(20).optional().describe("take these people off it (\"take Alex off that trip\")"),
@@ -8419,20 +8638,100 @@ vtool("milestone", "Add or change a milestone on the life timeline. add: what ha
   if ((a.action || "add") === "edit") {
     if (!a.milestone) return "Which milestone? Say its title.";
     if (a.when && !timeWhen(a.when)) return "When was it? Say a year, a month and year, or a full date.";
-    const res = vOut(await ALL_DEFS.milestone.handler({ action: "edit", milestone: a.milestone.trim(), title: a.title?.trim(), date: a.when?.trim(), until: a.until === undefined ? undefined : a.until === null ? null : a.until.trim(), ongoing: a.ongoing, kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, people: a.people, add_person: a.add_person, remove_person: a.remove_person, role: a.role }));
+    const res = vOut(await ALL_DEFS.milestone.handler({ action: "edit", milestone: a.milestone.trim(), title: a.title?.trim(), date: a.when?.trim(), until: a.until === undefined ? undefined : a.until === null ? null : a.until.trim(), ongoing: a.ongoing, kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, colour: a.colour, people: a.people, add_person: a.add_person, remove_person: a.remove_person, role: a.role }));
     if (res.error) return "I couldn't change that milestone: " + res.error;
     const m = res.milestone, who = (m.people || []).map((x: { name: string }) => x.name);
-    return "Changed " + m.title + span(m) + (a.line || a.kind ? ", on " + m.line.replace(/\..*$/, "").replace("work", "study and work") : "") + (a.people || a.add_person || a.remove_person ? (who.length ? ", with " + who.join(", ") : ", with nobody on it now") : "") + ".";
+    return "Changed " + m.title + span(m) + (a.line || a.kind ? ", on " + m.line.replace(/\..*$/, "").replace("work", "study and work") : "") + (a.colour !== undefined ? (m.colour ? ", coloured " + (m.colour_name || m.colour) : ", back to its line's colour") : "") + (a.people || a.add_person || a.remove_person ? (who.length ? ", with " + who.join(", ") : ", with nobody on it now") : "") + ".";
   }
   if (!a.title || !a.when) return "What happened, and when? A year is enough.";
   const w = timeWhen(a.when); if (!w) return "When was it? Say a year, a month and year, or a full date.";
-  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, until: a.until ? a.until.trim() : undefined, ongoing: a.ongoing, people: a.people, add_person: a.add_person, role: a.role }));
+  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, colour: a.colour, until: a.until ? a.until.trim() : undefined, ongoing: a.ongoing, people: a.people, add_person: a.add_person, role: a.role }));
   if (res.error) return "I couldn't add that milestone: " + res.error;
   return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + span(res.milestone) + ".";
 });
-vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due.", z.object({}), async () => {
+// V2.9.2: colours on the Life timeline by voice (chapters, milestones, lines, row tints) and the Work / Personal projects split
+vtool("colour", "Colours on the Life timeline, and which projects line a project is on. what: chapter, milestone, line, row or project. Chapters and milestones: name (a title) or names, or a group: title_has (\"all schools\" → title_has school, or all_of_subtype school once the sub-types are set); colour is a name like light orange, teal, darker orange, golden yellow, or a hex; default clears it. Education chapters take subtype school, university or course (kindergarten counts as school); without their own colour they show the sub-type's colour. line: name is the line (\"make the Trips line teal\" → what line, name Trips; Friends, Family, Relationships, Work projects, Personal projects, Courses, Training …). row: the light band behind a row (Places, Study and work, People, Health, Spirit, Money). project: side work or personal (\"that's a personal project\"); a personal project leaves the Work pillar (it becomes Admin unless it already has another pillar).", z.object({
+  what: z.enum(["chapter", "milestone", "line", "row", "project"]),
+  name: z.string().min(2).max(200).optional().describe("the chapter, milestone, line, row or project"),
+  names: z.array(z.string().min(2).max(200)).max(40).optional().describe("several chapters or milestones at once"),
+  title_has: z.string().min(2).max(80).optional().describe("every chapter or milestone whose title has these words"),
+  all_of_subtype: z.enum(["school", "university", "course"]).optional().describe("every chapter of this sub-type"),
+  subtype: z.enum(["school", "kindergarten", "university", "course"]).optional().describe("set the sub-type of education chapters"),
+  colour: z.string().max(40).optional().describe("a colour name or hex; default goes back to the usual colour"),
+  side: z.enum(["work", "personal"]).optional().describe("project: Work projects or Personal projects"),
+}), async (a) => {
+  const say = (h: string | null | undefined) => h ? (colourName(h) || h) : "its usual colour";
+  if (a.what === "chapter" || a.what === "milestone") {
+    if (a.colour === undefined && !a.subtype) return "What should change: a colour or a sub-type?";
+    const group = !!(a.names || a.title_has || a.all_of_subtype);
+    if (!group && !a.name) return "Which " + a.what + "? Say its title, or a group like all schools.";
+    const args: Record<string, unknown> = { action: "edit", colour: a.colour === undefined ? undefined : a.colour };
+    if (a.what === "chapter") { if (a.subtype) args.subtype = a.subtype; if (group) { args.chapters = a.names; args.match_title = a.title_has; args.match_subtype = a.all_of_subtype; } else args.chapter = a.name; }
+    else { if (a.subtype) return "Only education chapters have a sub-type."; if (group) { args.milestones = a.names; args.match_title = a.title_has; } else args.milestone = a.name; }
+    const res = vOut(await ALL_DEFS[a.what].handler(args));
+    if (res.error) return "I couldn't change that: " + res.error;
+    const list = res.chapters || res.milestones || [res.chapter || res.milestone];
+    // deno-lint-ignore no-explicit-any
+    const shown = (x: any) => x.colour_shown !== undefined ? x.colour_shown : x.colour;
+    const head = list.length === 1 ? list[0].title : list.length + " " + a.what + "s (" + list.slice(0, 4).map((x: { title: string }) => x.title).join(", ") + (list.length > 4 ? ", …" : "") + ")";
+    return "Changed " + head + (a.subtype ? ", sub-type " + (a.subtype === "kindergarten" ? "school" : a.subtype) : "") + (a.colour !== undefined || a.subtype ? ", now " + say(shown(list[0])) : "") + (res.skipped_not_education ? ". Not education, so no sub-type: " + res.skipped_not_education.join(", ") : "") + ".";
+  }
+  if (a.what === "line" || a.what === "row") {
+    if (!a.name) return "Which " + a.what + "?";
+    if (a.colour === undefined) return "Which colour?";
+    const reset = /^\s*(default|none|reset|clear)\s*$/i.test(a.colour);
+    const key = a.what === "line" ? PPTime.LANE_ALIAS[a.name.trim().toLowerCase().replace(/ line$/, "")] : PPTime.ROW_ALIAS[a.name.trim().toLowerCase().replace(/ row$/, "")];
+    if (!key) return "I don't know the " + a.what + " \"" + a.name + "\".";
+    const args = a.what === "line" ? (reset ? { reset_lane_colours: [key] } : { lane_colours: { [key]: a.colour } }) : (reset ? { reset_row_tints: [key] } : { row_tints: { [key]: a.colour } });
+    const res = vOut(await ALL_DEFS.set_planner_settings.handler(args));
+    if (res.error) return "I couldn't change that: " + res.error;
+    if (reset) return "The " + a.name + " " + a.what + " is back to its usual colour.";
+    const hex = a.what === "line" ? res.laneColours && res.laneColours.lanes[key] && res.laneColours.lanes[key].light : res.rowTints && res.rowTints.rows[key] && res.rowTints.rows[key].hex;
+    return "The " + a.name + " " + (a.what === "line" ? "line" : "row's band") + " is now " + a.colour.trim() + (hex ? " (" + hex + ")" : "") + ".";
+  }
+  // project: Work projects or Personal projects, decided by the project's pillar
+  if (!a.name || !a.side) return "Which project, and is it a work or a personal project?";
+  const f = await timeFind("projects", a.name, "project"); if (f.error) return "I couldn't find that project: " + f.error;
+  const cur = f.row.pillar === "planner" ? "admin" : f.row.pillar || null;
+  const pillar = a.side === "work" ? "work" : cur && cur !== "work" ? cur : "admin";
+  if (cur === pillar) return f.row.title + " is already on " + (a.side === "work" ? "Work projects" : "Personal projects") + ".";
+  const up = await db.from("projects").update({ pillar, updated_at: new Date().toISOString() }).eq("id", f.row.id).eq("user_id", OWNER);
+  if (up.error) return "I couldn't change that project: " + up.error.message;
+  return f.row.title + " is now a " + a.side + " project (pillar " + (pillar === "admin" ? "Admin" : pillar) + "), on " + (a.side === "work" ? "Work projects" : "Personal projects") + " in Study and work.";
+});
+vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due. V2.9.2: with item (a goal or project, Work, Admin or any pillar) it changes that one instead: colour (\"make ArdForm a darker orange\": a colour name, darker, lighter, or automatic), pillar (\"move the guarantee project to Admin\") and also (a second pillar, \"also People\").", z.object({
+  item: z.string().max(200).optional().describe("a goal or project, by name"),
+  colour: z.string().max(40).optional().describe("a colour name, darker, lighter, or automatic"),
+  pillar: z.string().max(20).optional().describe("health, money, time, work, people, spirit or admin"),
+  also: z.string().max(20).optional().describe("a second pillar to add"),
+}), async (a) => {
   const raw = await workRaw(false);
-  return PPWork.say(PPWork.overview(raw, raw.today, null));
+  if (!a.item) return PPWork.say(PPWork.overview(raw, raw.today, null));
+  if (!a.colour && !a.pillar && !a.also) return "What should change for " + a.item + ": its colour or its pillar?";
+  // deno-lint-ignore no-explicit-any
+  const cands: any[] = [];
+  // deno-lint-ignore no-explicit-any
+  raw.goals.filter((g: any) => !g.archived_at).forEach((g: any) => cands.push({ kind: "goal", row: g, s: vScore(a.item, g.title) }));
+  // deno-lint-ignore no-explicit-any
+  raw.projects.forEach((p: any) => cands.push({ kind: "project", row: p, s: vScore(a.item, p.title) }));
+  cands.sort((x, y) => y.s - x.s);
+  if (!cands.length || cands[0].s < 0.45) return "I couldn't find a goal or project called " + a.item + ".";
+  if (cands[1] && cands[1].s > 0.45 && cands[0].s - cands[1].s < 0.05 && cands[0].row.id !== cands[1].row.id) return "Which one: " + cands[0].row.title + " or " + cands[1].row.title + "?";
+  const hit = cands[0], said: string[] = [];
+  if (hit.kind === "goal") {
+    const res = vOut(await ALL_DEFS.edit_goal.handler({ id: hit.row.id, colour: a.colour, pillar: a.pillar, second_pillars: a.also ? Array.from(new Set([...(hit.row.second_pillars || []), a.also])) : undefined }, {}));
+    if (res.error) return "I couldn't change " + hit.row.title + ": " + res.error;
+    if (a.colour) said.push(res.colour ? "is now " + (res.colour_said || res.colour) : "is back to its automatic shade");
+  } else {
+    const res = vOut(await ALL_DEFS.project.handler({ action: "edit", project: hit.row.id, colour: a.colour, pillar: a.pillar, second_pillars: a.also ? Array.from(new Set([...(hit.row.second_pillars || []), a.also])) : undefined }));
+    if (res.error) return "I couldn't change " + hit.row.title + ": " + res.error;
+    if (a.colour) said.push(res.colour ? "is now " + (res.colour_said || res.colour) : "is back to its automatic shade");
+    if (a.pillar) said.push("is on " + (PPWork.PILLAR_NAME[res.pillar] || res.pillar) + " now");
+    if (a.also) said.push("also feeds " + (PPWork.PILLAR_NAME[PPPillars.parse(a.also)] || a.also));
+  }
+  if (hit.kind === "goal" && a.pillar) said.push("is on " + (PPWork.PILLAR_NAME[PPPillars.parse(a.pillar)] || a.pillar) + " now");
+  if (hit.kind === "goal" && a.also) said.push("also feeds " + (PPWork.PILLAR_NAME[PPPillars.parse(a.also)] || a.also));
+  return (hit.kind === "goal" ? "The goal " : "") + hit.row.title + " " + said.join(", and ") + ".";
 });
 vtool("character", "The pillars in two sentences: the stats that exist, and which are still to come.", z.object({}), async () => {
   return PPPillars.say(await characterNow());

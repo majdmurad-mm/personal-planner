@@ -249,6 +249,76 @@
     return out;
   };
 
+  /* ---------- MENTIONS (V2.9.2): one list per person, the page and get_person_context build it the same way ----------
+     Read-time only: nothing is written. Three sources, newest first:
+       1. person moments (kind 'moment', matched, not archived): date, the line, the tone. Day-summary moments link to
+          that Day page.
+       2. day-summary cards that name the person but have no stored moment that day (summaries saved before moments
+          existed, or a name only in the card's words): the card's people list (full name, alias, or a first name
+          only one person has) and the card's title and text (full name, alias, or a capitalised first name only one
+          person has). Shown with the card's title (or the line given for them), never the card's full text.
+          A stored moment for that person on that day always wins, so nothing shows twice.
+       3. notes that link or name them, never journal entries (note type 'reflection'): the journal is not shown here.
+     summaries: [{ id, date, cards: [{ title, summary|text, people: [{ name, line, tone }] }], archived_at }]
+     people: every active person [{ id, name, aliases }] (to know which first names are unique)
+     notes: [{ id, date, title, text, note_type, people: [ids] }] */
+  function low(x) { return String(x == null ? "" : x).trim().toLowerCase(); }
+  function bareName(n) { return String(n || "").replace(/^\s*[\[(][^\])]*[\])]\s*/, "").trim(); }
+  function nick(n) { var m = /^\s*[\[(]([^\])]+)[\])]/.exec(String(n || "")); return m ? m[1].trim() : ""; }
+  function reEsc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  S.nameIndex = function (people) {
+    var firsts = {}, act = (people || []).filter(function (p) { return p && !p.archived_at && !p.archivedAt && p.name; });
+    act.forEach(function (p) { var f = low(bareName(p.name).split(/\s+/)[0]); if (f.length >= 3) firsts[f] = (firsts[f] || 0) + 1; var k = low(nick(p.name)); if (k.length >= 3 && k !== f) firsts[k] = (firsts[k] || 0) + 1; });
+    return { people: act, firsts: firsts };
+  };
+  /* who a name in a card's people list means: full name, alias or nickname (one person), else a first name only one has */
+  S.resolveName = function (name, idx) {
+    var r = low(name); if (!r) return null;
+    var full = idx.people.filter(function (p) { return low(p.name) === r || low(bareName(p.name)) === r || low(nick(p.name)) === r || (p.aliases || []).some(function (a) { return low(a) === r; }); });
+    if (full.length === 1) return full[0]; if (full.length > 1) return null;
+    if (r.split(/\s+/).length !== 1 || idx.firsts[r] !== 1) return null;
+    return idx.people.filter(function (p) { return low(bareName(p.name).split(/\s+/)[0]) === r || low(nick(p.name)) === r; })[0] || null;
+  };
+  /* does this text name the person? full name or alias (any case), or a capitalised first name/nickname only one person has */
+  S.namesIn = function (text, p, idx) {
+    var t = String(text || ""); if (!t) return false;
+    var full = bareName(p.name), terms = (/\s/.test(full) ? [full] : []).concat(p.aliases || []).filter(function (x) { return x && String(x).trim().length >= 3; });
+    if (terms.some(function (x) { return new RegExp("(^|[^\\p{L}])" + reEsc(String(x).trim()) + "($|[^\\p{L}])", "iu").test(t); })) return true;
+    var first = bareName(p.name).split(/\s+/)[0], k = nick(p.name);
+    return [first, k].some(function (w) {
+      if (!w || w.length < 3 || idx.firsts[low(w)] !== 1) return false;
+      var W = w.charAt(0).toUpperCase() + w.slice(1);
+      return new RegExp("(^|[^\\p{L}])" + reEsc(W) + "($|[^\\p{L}])", "u").test(t);
+    });
+  };
+  S.mentions = function (p, src) {
+    src = src || {}; var idx = src.idx || S.nameIndex(src.people || []), out = [], momentDays = {};
+    (src.moments || []).forEach(function (m) {
+      if (!m || m.archived_at || m.person_id !== p.id || (m.status && m.status !== "matched") || (m.kind || "moment") !== "moment") return;
+      var d = day(m.date); momentDays[d] = 1;
+      out.push({ kind: "moment", id: m.id, date: d, line: String(m.summary || ""), tone: m.tone || "neutral", contact: !!m.is_contact, source: m.source || null, day: d, summaryId: m.source === "day_summary" || m.source === "backfill" ? m.source_id || null : null });
+    });
+    (src.summaries || []).forEach(function (s) {
+      if (!s || s.archived_at) return; var d = day(s.date); if (!d || momentDays[d]) return;
+      var cards = s.cards || [];
+      for (var i = 0; i < cards.length; i++) {
+        var c = cards[i] || {}, hit = null;
+        (c.people || []).forEach(function (x) { if (hit) return; var w = S.resolveName(x.name || x.person, idx); if (w && w.id === p.id) hit = { line: x.line || c.title, tone: x.tone || "neutral", via: "card" }; });
+        if (!hit && S.namesIn(String(c.title || "") + " \n " + String(c.summary || c.text || ""), p, idx)) hit = { line: c.title || "Mentioned in the day's summary", tone: null, via: "text" };
+        if (hit) { out.push({ kind: "summary", id: s.id + ":" + i, date: d, line: String(hit.line || "").slice(0, 300), tone: hit.tone, source: "day_summary", via: hit.via, day: d, summaryId: s.id }); momentDays[d] = 1; break; }
+      }
+    });
+    (src.notes || []).forEach(function (n) {
+      if (!n || n.archived_at || (n.note_type || n.noteType || n.type || "reflection") === "reflection") return;   // no type = a reflection, as on the page
+      var linked = (n.people || []).indexOf(p.id) >= 0 || (n.linked_objects || []).some(function (o) { return o && o.kind === "person" && o.id === p.id; });
+      if (!linked && !S.namesIn(String(n.title || "") + " \n " + String(n.text || ""), p, idx)) return;
+      var line = String(n.title || "").trim() || String(n.text || "").replace(/\s+/g, " ").trim();
+      out.push({ kind: "note", id: n.id, date: day(n.date), line: line.length > 140 ? line.slice(0, 138) + "…" : line, tone: null, source: "note", day: day(n.date) });
+    });
+    out.sort(function (a, b) { return a.date === b.date ? (a.kind === b.kind ? 0 : a.kind === "note" ? 1 : -1) : (a.date < b.date ? 1 : -1); });
+    return src.limit ? out.slice(0, src.limit) : out;
+  };
+
   g.PPPeopleScore = S;
   if (typeof module !== "undefined" && module.exports) module.exports = S;
 })(typeof globalThis !== "undefined" ? globalThis : this);

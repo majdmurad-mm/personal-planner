@@ -52,7 +52,7 @@
       var now = ctx.now || new Date(); return finish([0, 7, 14, 21, 35].map(function (n, i) { var d = H.iso(H.addDays(now, -n)); return { date: d, measured_at: d + "T07:00:00Z", value: 80.2 + i * 0.3 }; }));
     }
     var since = H.iso(H.addDays(ctx.now || new Date(), -400));
-    ctx.sb.from("measurements").select("date,measured_at,value").eq("user_id", ctx.userId).eq("metric", "weight").is("archived_at", null).gte("date", since).order("measured_at")
+    H.allRows(function (a, b) { return ctx.sb.from("measurements").select("date,measured_at,value").eq("user_id", ctx.userId).eq("metric", "weight").is("archived_at", null).gte("date", since).order("measured_at").order("id").range(a, b); })
       .then(function (r) { finish(r && !r.error ? r.data || [] : []); }, function () { finish([]); });
   }
   /* the value to show for one daily metric: today's, else the latest earlier one with its date */
@@ -72,7 +72,7 @@
       (o.avg != null ? ". 30-day average " + f(o.avg) : "") + (range ? ", range " + range : "") + (trend ? ", trend " + trend.slice(2) : ""));
     return '<div class="pp-stat hx-stat' + (bd ? " b-" + bd : " b-none") + (old ? " old" : "") + '" tabindex="0" aria-label="' + esc(say) + '" title="' + esc(say) + '">' +
       '<span class="pp-lead"><span class="pp-label">' + esc(o.label) + "</span><i></i></span>" +
-      '<span class="pp-stat-v"><span class="hx-v">' + (val == null ? "—" : esc(val)) + "</span>" + (val != null && o.unit ? "<small>" + esc(o.unit) + "</small>" : "") +
+      '<span class="pp-stat-v"><span class="hx-v' + (val == null ? " nil" : "") + '">' + (val == null ? "No reading" : esc(val)) + "</span>" + (val != null && o.unit ? "<small>" + esc(o.unit) + "</small>" : "") +
       (bd ? '<span class="hx-band">' + bd + "</span>" : trend ? '<span class="hx-band neutral">' + trend + "</span>" : "") + (date ? '<span class="pp-stat-d' + (old ? " old" : "") + '">· ' + esc(date) + (old ? ", old" : "") + "</span>" : "") + "</span>" +
       spark(o.pts, o.avg, o.dec, o.label + " over the last 30 days" + (range ? ", from " + range : "")) +
       '<span class="pp-stat-a">' + (o.avg != null ? "30-day avg " + esc(f(o.avg)) : "No 30-day average yet") + (range ? '<span class="hx-range"> · range ' + esc(range) + "</span>" : "") + "</span>" +
@@ -130,6 +130,15 @@
     return { r: r, status: status, notes: notes, open: notes.length, recovering: notes.filter(function (n) { return n.state === "recovering"; }).length, overdue: overdue, due: due, next: next, cond: cond, acts: acts, appts: appts, today: td };
   }
   var STATUS_WORD = { healthy: "Healthy", pain: "Pain", sick: "Sick" };
+  /* V2.9.2: Body Battery for one day. Garmin's morning high is often missing on synced rows, so the day's curve peak
+     (body_battery_curve: [t, value] or [t, ?, value, ?] points) or the latest reading stand in for it */
+  function bbDay(r) {
+    var h = num(r.body_battery_high); if (h != null) return h;
+    var c = r.body_battery_curve, best = null;
+    if (Array.isArray(c)) c.forEach(function (p) { var v = Array.isArray(p) ? num(p.length >= 3 ? p[2] : p[1]) : num(p); if (v != null && v >= 0 && v <= 100 && (best == null || v > best)) best = v; });
+    if (best != null) return best;
+    return num(r.body_battery_now);
+  }
   /* the numbers behind each card: daily (or weekly) values for the chart, the 30-day average, today's value */
   function series(ctx, key) {
     var M = ctx.M, now = ctx.now || new Date(), days = M.days || [], lib = window.PPHealthScore, last60 = days.slice(-60);
@@ -137,7 +146,7 @@
     var d60 = last60.map(function (x) { return x.d; }), out = null;
     var avg30 = function (vals) { return mean(vals.slice(-31, -1)); };
     if (key === "readiness") { var rv = last60.map(function (x) { return lib ? lib.readiness(M.raw.daily || [], x.iso) : null; }); out = { vals: rv, dates: d60, avg: avg30(rv), now: rv[rv.length - 1], unit: "", band: "readiness" }; }
-    else if (key === "battery") { var bv = col(function (r) { return num(r.body_battery_high); }); out = { vals: bv, dates: d60, avg: avg30(bv), now: num((M.T || {}).body_battery_now) != null ? num(M.T.body_battery_now) : bv[bv.length - 1], unit: "", band: "battery", note: "Morning high per day; today's value is the latest reading." }; }
+    else if (key === "battery") { var bv = col(bbDay); /* V2.9.2: the high, else the curve peak, else the latest reading */ out = { vals: bv, dates: d60, avg: avg30(bv), now: num((M.T || {}).body_battery_now) != null ? num(M.T.body_battery_now) : bv[bv.length - 1], unit: "", band: "battery", note: "Morning high per day (the day's peak or latest reading when there is no high); today's value is the latest reading." }; }
     else if (key === "sleep") { var sv = col(function (r) { return num(r.sleep_score); }); out = { vals: sv, dates: d60, avg: avg30(sv), now: sv[sv.length - 1], unit: "", band: "sleep" }; }
     else if (key === "stress") { var tv = col(function (r) { return num(r.stress_avg); }); out = { vals: tv, dates: d60, avg: avg30(tv), now: tv[tv.length - 1], unit: "", band: "stress" }; }
     else if (key === "sessions" || key === "volume") {
@@ -153,8 +162,9 @@
     }
     else if (key === "active") {
       var im = days.map(function (x) { return x.r ? num(x.r.intensity_minutes) : null; }), roll = [];
-      for (var k = days.length - 60; k < days.length; k++) { var w7 = im.slice(Math.max(0, k - 6), k + 1), have = w7.filter(function (v) { return v != null; }); roll.push(have.length >= 4 ? have.reduce(function (p, q) { return p + q; }, 0) * 7 / have.length : null); }
-      out = { vals: roll, dates: d60, avg: mean(roll.slice(-30)), now: roll[roll.length - 1], unit: "min", nowLabel: "last 7 days", note: "Intensity minutes from Garmin, summed over the 7 days up to each day." };
+      for (var k = days.length - 60; k < days.length; k++) { var w7 = im.slice(Math.max(0, k - 6), k + 1), have = w7.filter(function (v) { return v != null; }); roll.push(have.length >= 1 ? have.reduce(function (p, q) { return p + q; }, 0) * 7 / have.length : null); }
+      var im30 = im.slice(-31, -1), aIm = mean(im30);   // V2.9.2: the 30 days before today, any day with a reading
+      out = { vals: roll, dates: d60, avg: aIm == null ? null : aIm * 7, now: roll[roll.length - 1], unit: "min", nowLabel: "last 7 days", note: "Intensity minutes from Garmin, summed over the 7 days up to each day." };
     }
     else if (key === "weight") {
       var ws = (W.rows || []).filter(function (m) { return num(m.value) != null; }), by = {};
@@ -169,15 +179,23 @@
   function card(ctx, key, label, o) {
     o = o || {}; var sr = o.s || series(ctx, key) || {}, bd = sr.band ? band(sr.band, sr.avg) : null, nowB = sr.band ? band(sr.band, sr.now) : null;
     var pts = []; (sr.vals || []).forEach(function (v, i) { if (v != null && (sr.weekly || H.dayDiff(ctx.now || new Date(), sr.dates[i]) <= 30)) pts.push({ d: sr.dates[i], v: v }); });
-    var big = o.big != null ? o.big : f1(sr.avg, sr.dec), unit = o.unit != null ? o.unit : sr.unit || "";
-    var small = o.small != null ? o.small : (sr.now == null ? "no reading today" : (sr.nowLabel || (sr.nowDate && H.dayDiff(ctx.now || new Date(), sr.nowDate) ? short(sr.nowDate) : "today")) + " " + f1(sr.now, sr.dec) + (unit && unit !== "/wk" ? " " + unit : "") + (nowB ? " · " + nowB : ""));
-    var say = label + ": " + (o.say || ((big === "—" ? "no 30-day average yet" : "30-day average " + big + (unit ? " " + unit : "")) + ". " + small));
+    var big = o.big != null ? o.big : f1(sr.avg, sr.dec), unit = o.unit != null ? o.unit : sr.unit || "", nil = false, noAvg = false;
+    /* V2.9.2: never a bare dash. No 30-day average: the latest value stands in, its date said in words
+       ("last 101.3 kg · 24 Oct"); no value at all: "No data" and "no reading this week" / "in 30 days" */
+    if (o.big == null && big === "—") {
+      if (sr.now != null) { big = f1(sr.now, sr.dec); noAvg = true; }
+      else { big = "No data"; nil = true; }
+    }
+    var lastDate = sr.nowDate ? (H.dayDiff(ctx.now || new Date(), sr.nowDate) ? short(sr.nowDate) : "today") : null;
+    var small = o.small != null ? o.small : nil ? (sr.weekly || key === "active" ? "no reading this week" : "no reading in 30 days") :
+      noAvg ? (lastDate ? "last " + f1(sr.now, sr.dec) + (unit && unit !== "/wk" ? " " + unit : "") + " · " + lastDate : (sr.nowLabel || "today") + " · not enough days for an average yet") : (sr.now == null ? (sr.weekly ? "no reading this week" : "no reading today") : (sr.nowLabel || (sr.nowDate && H.dayDiff(ctx.now || new Date(), sr.nowDate) ? short(sr.nowDate) : "today")) + " " + f1(sr.now, sr.dec) + (unit && unit !== "/wk" ? " " + unit : "") + (nowB ? " · " + nowB : ""));
+    var say = label + ": " + (o.say || ((nil ? "no data" : noAvg ? "no 30-day average yet, " + big + (unit ? " " + unit : "") : "30-day average " + big + (unit ? " " + unit : "")) + ". " + small));
     var attrs = o.tab ? ' data-tab="' + o.tab + '"' : o.act ? ' data-bp="' + o.act + '"' : ' data-chart="' + key + '" aria-expanded="false"';
     return '<button type="button" class="pp-stat hx-stat hx-card' + (bd ? " b-" + bd : " b-none") + (o.cls ? " " + o.cls : "") + '"' + attrs + ' aria-label="' + esc(say) + '" title="' + esc(say) + '">' +
       '<span class="pp-lead"><span class="pp-label">' + esc(label) + "</span></span>" +
-      '<span class="pp-stat-v"><span class="hx-v">' + esc(big) + "</span>" + (unit && big !== "—" ? "<small>" + esc(unit) + "</small>" : "") + (o.word ? '<span class="hx-band neutral">' + esc(o.word) + "</span>" : bd && !o.big ? '<span class="hx-band">' + bd + "</span>" : "") + "</span>" +
+      '<span class="pp-stat-v"><span class="hx-v' + (nil ? " nil" : "") + '">' + esc(big) + "</span>" + (unit && !nil ? "<small>" + esc(unit) + "</small>" : "") + (o.word ? '<span class="hx-band neutral">' + esc(o.word) + "</span>" : bd && !o.big ? '<span class="hx-band">' + bd + "</span>" : "") + "</span>" +
       (o.noSpark ? "" : spark(pts, sr.avg, sr.dec, label + (sr.weekly ? " per week" : " over the last 30 days"))) +
-      '<span class="pp-stat-a">' + (o.big == null && !o.tab && !o.act ? "30-day avg · " : "") + esc(small) + "</span></button>";
+      '<span class="pp-stat-a">' + (o.big == null && !o.tab && !o.act && !nil && !noAvg ? "30-day avg · " : "") + esc(small) + "</span></button>";
   }
   function row(name, cls, cards) { return '<section class="pp-frame hx-row ' + cls + '" aria-label="' + esc(name) + '"><span class="pp-frame-l">' + esc(name) + '</span><div class="hx-rowc">' + cards.join("") + "</div></section>"; }
   function dash(ctx, sc) {
@@ -212,7 +230,7 @@
     if (!r) return '<section class="pp-frame hx-score" aria-label="Health score"><span class="pp-frame-l">Health score</span><p class="muted small">The score could not be computed.</p></section>';
     var area = function (k, name, icon) {
       var p = r.parts[k], inactive = k === "food" && !p.active;
-      var fig = inactive ? (weightTxt || "—") : p.score == null ? "—" : String(p.score), word = inactive ? "not active yet" : p.missing ? (p.paused ? "paused" : "no data") : p.word;
+      var fig = inactive ? (weightTxt || "No weight") : p.score == null ? "No data" : String(p.score), word = inactive ? "not active yet" : p.missing ? (p.paused ? "paused" : "no data") : p.word;
       var line = inactive ? "Weight belongs here. Scores switch on after two weeks of logged meals." : p.missing ? (p.paused ? "Paused while sick." : "No data today: left out of the score.") : p.sentence;
       return '<button type="button" class="hx-area a-' + k + (p.missing || inactive ? " off" : "") + '" data-tab="' + k + '" aria-label="' + esc(name + ": " + fig + (inactive ? "" : " of 100") + ", " + word + ". " + line) + '">' +
         '<span class="hx-ah">' + (U ? U.icon(icon) : "") + "<span>" + name + "</span>" + (!inactive && r.weights[k] ? '<i class="hx-aw">' + Math.round(r.weights[k] * 100) + " %</i>" : "") + "</span>" +
@@ -220,7 +238,7 @@
         '<span class="hx-as">' + esc(line) + "</span></button>";
     };
     return '<section class="pp-frame hx-score" aria-label="Health score"><span class="pp-frame-l">Health score</span>' +
-      '<div class="hx-sbig"><span class="hx-snum' + (r.score == null ? " nil" : "") + '">' + (r.score == null ? "—" : r.score) + "</span><small>/100</small></div>" +
+      '<div class="hx-sbig"><span class="hx-snum' + (r.score == null ? " nil" : "") + '">' + (r.score == null ? "No score" : r.score) + "</span>" + (r.score == null ? "" : "<small>/100</small>") + "</div>" +
       '<p class="hx-sword">' + esc(r.score == null ? "not enough data" : r.word) + (r.trend != null ? ' <span class="hx-strend" title="Against 7 days ago">' + TREND(r.trend) + " vs last week</span>" : "") + "</p>" +
       (r.missing.length ? '<p class="hx-smiss">' + esc(r.missing.join(" · ")) + "</p>" : "") +
       '<nav class="hx-areas" aria-label="What the score is made of">' + area("training", "Training", "training") + area("rest", "Rest", "rest") + area("food", "Food", "food") + area("medical", "Medical", "medical") + "</nav></section>";
@@ -235,7 +253,7 @@
   function how(ctx, sc, k) {
     var r = sc && sc.r; if (!r) return "";
     var p = r.parts[k], inactive = k === "food" && !p.active;
-    return '<section class="hs-card hx-how"><h2>' + ({ rest: "Rest", training: "Training", food: "Food", medical: "Medical" })[k] + ' score</h2><div class="hx-howh"><span class="hx-howv">' + (inactive ? "—" : p.score == null ? "—" : p.score) + (inactive || p.score == null ? "" : "<small>/100</small>") + '</span><span><b>' + esc(inactive ? "not active yet" : p.missing ? "no data today" : p.word) + "</b> · " + esc(inactive ? "weight and meals are shown below" : p.sentence) + "</span></div>" +
+    return '<section class="hs-card hx-how"><h2>' + ({ rest: "Rest", training: "Training", food: "Food", medical: "Medical" })[k] + ' score</h2><div class="hx-howh"><span class="hx-howv">' + (inactive ? "Off" : p.score == null ? "No data" : p.score) + (inactive || p.score == null ? "" : "<small>/100</small>") + '</span><span><b>' + esc(inactive ? "not active yet" : p.missing ? "no data today" : p.word) + "</b> · " + esc(inactive ? "weight and meals are shown below" : p.sentence) + "</span></div>" +
       '<details class="hx-howd"><summary>How this score works</summary><p>' + esc(HOW[k]) + "</p></details></section>";
   }
   window.PPHStrip = { html: html, loadWeights: loadWeights, _w: W, BANDS: BANDS, band: band, score: score, dash: dash, scoreCol: scoreCol, chart: chart, how: how, series: series };

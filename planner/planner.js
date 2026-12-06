@@ -29,10 +29,12 @@
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), ui = o.uiBase || "shared/ui/", q = o.ver ? "?v=" + o.ver : "";
     if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + q; document.head.appendChild(fl); }
-    root.innerHTML = '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.css || "planner/planner.css") + '">' +
+    root.innerHTML = '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.treeCss || "shared/tree.css") + '"><link rel="stylesheet" href="' + esc(o.css || "planner/planner.css") + '">' +
       '<div class="pl ppui" data-theme="' + (o.theme || "light") + '"><p class="none" style="padding:40px 24px">Reading your week…</p></div>';
     var el = root.querySelector(".pl"), $ = function (s) { return el.querySelector(s); };
-    var S = { raw: null, today: o.today, mon: o.week ? monday(o.week) : monday(o.today), filter: null, more: {}, day: null, adding: null, menu: null, picker: null, older: false, newProj: false, urls: {}, narrow: false, focusKey: null };
+    var S = { raw: null, today: o.today, mon: o.week ? monday(o.week) : monday(o.today), filter: null, more: {}, day: null, adding: null, menu: null, picker: null, older: false, newProj: false, urls: {}, narrow: false, focusKey: null, view: "week", tree: null };
+    try { var sv = localStorage.getItem("pp_admin_view"); if (/^(week|projects|everything)$/.test(sv || "")) S.view = sv; } catch (e) { /* no storage */ }
+    if (o.view && /^(week|projects|everything)$/.test(o.view)) S.view = o.view;
     var say = function (m) { if (o.toast) o.toast(m); };
     var P = function () { return window.PPPlan; };
 
@@ -88,6 +90,45 @@
       return '<aside class="tray" data-day="" aria-label="No date: Admin tasks without a day. Drag one onto a day, or use its menu.">' +
         '<header><span class="dw">No date</span><span class="cnt">' + W.tray.length + "</span></header><div class=\"cards\">" + (W.tray.length ? W.tray.map(function (c) { return card(c, W); }).join("") : '<p class="empty">Every Planner task has a day.</p>') + "</div></aside>";
     }
+    /* V2.9.2: one-tap options for a carried-over or unscheduled task: today, tomorrow, pick a day, someday */
+    function quick(c) {
+      var k = esc(c.key), t = esc(c.title);
+      return '<div class="qt" role="group" aria-label="' + esc("Plan " + c.title) + '"><button type="button" class="qb" data-qt="today" data-k="' + k + '" aria-label="' + t + ': today">Today</button><button type="button" class="qb" data-qt="tomorrow" data-k="' + k + '" aria-label="' + t + ': tomorrow">Tomorrow</button>' +
+        '<label class="qb qpick">Pick a day<input type="date" data-qpick="' + k + '" aria-label="' + t + ': pick a day"></label>' + (c.someday ? "" : '<button type="button" class="qb" data-qt="someday" data-k="' + k + '" aria-label="' + t + ': someday">Someday</button>') + "</div>";
+    }
+    function qrow(c, sub) {
+      return '<li class="qr cd p-' + (c.pillar || "none") + (c.overdue ? " od" : "") + '" data-key="' + esc(c.key) + '" draggable="true"><div class="qh"><button type="button" class="tt" data-open="' + esc(c.id) + '">' + esc(c.title) + "</button>" +
+        '<span class="qs">' + esc(sub) + "</span></div>" + quick(c) + "</li>";
+    }
+    function carried(W) {
+      if (!W.older.length) return "";
+      return '<section class="carry" aria-labelledby="carryh"><header><h2 id="carryh">Carried over</h2><span class="cnt">' + W.older.length + '</span><span class="cn">open from before this week: give each a day</span></header><ul class="ql">' +
+        W.older.map(function (c) { return qrow(c, (NAME[c.pillar] || "No pillar") + (c.parent ? " · " + c.parent : "") + " · was " + dname(c.date)); }).join("") + "</ul></section>";
+    }
+    function unscheduled(W) {
+      var groups = W.unscheduled || [], n = groups.reduce(function (s2, g) { return s2 + g.tasks.length; }, 0);
+      return '<aside class="unsch" data-day="" aria-labelledby="unh"><header><h2 id="unh">Unscheduled</h2><span class="cnt">' + n + '</span></header><p class="cn">Every open Admin task without a date. Drag one onto a day, or tap an option.</p>' +
+        (n ? groups.map(function (g) { return '<section class="ug"><h3>' + esc(g.project || "No project") + ' <i>' + g.tasks.length + '</i></h3><ul class="ql">' + g.tasks.map(function (c) { return qrow(c, [c.goal ? "goal: " + c.goal : g.project ? "" : "no project", c.someday ? "someday" : "", c.priority === "P0" ? "P0" : ""].filter(Boolean).join(" · ")); }).join("") + "</ul></section>"; }).join("") : '<p class="empty">Every Admin task has a day.</p>') + "</aside>";
+    }
+    /* V2.9.2: Projects (Admin goals and projects as the Work tree, in Admin yellows) and Everything (every pillar on a canvas) */
+    function projectsView() {
+      var nop = window.PPWork ? window.PPWork.noPillarProjects(S.raw) : [];
+      return '<section class="projs" aria-labelledby="ph"><div class="sh"><h2 class="pp-rule" id="ph">Admin goals and projects</h2><button type="button" class="pp-btn br sm" data-act="newproj">+ Project</button></div>' +
+        (S.newProj ? '<form class="addf np" data-newproj="1"><input name="t" maxlength="160" required aria-label="New admin project" placeholder="Name of the project"><div class="row"><button class="pp-btn br sm primary">Create</button><button type="button" class="pp-btn br sm" data-act="newproj">Cancel</button></div></form>' : "") +
+        '<p class="note">Sorted by priority, then due date. A project shows here when its pillar is Admin (or Admin is one of its second pillars, marked “also”).' + (nop.length ? " " + nop.length + (nop.length === 1 ? " project has no pillar and lands" : " projects have no pillar and land") + " here; move them by voice." : "") + '</p><div id="ptree" class="ptree"></div></section>';
+    }
+    function mountTree() {
+      var W2 = window.PPWork, box = el.querySelector(S.view === "projects" ? "#ptree" : "#evtree"); if (!W2 || !window.PPTree || !box) return;
+      if (S.tree) S.tree.destroy();
+      var ev = S.view === "everything";
+      if (ev) { var top = box.getBoundingClientRect().top; box.style.height = Math.max(440, (window.innerHeight || 800) - Math.max(0, top) - 24) + "px"; }
+      var reload = function () { return load().then(render); };
+      S.tree = window.PPTree.mount(box, { mode: ev ? "canvas" : "flow", theme: el.dataset.theme || "light", storeKey: ev ? "pp_tree_all" : "pp_tree_admin", nextTask: !ev, empty: "No Admin goals or projects yet. Add one, or tell Claude.",
+        onOpenProject: function (id) { if (o.onOpenProject) o.onOpenProject(id); }, onOpenGoal: o.onOpenGoal ? function (id) { o.onOpenGoal(id); } : null, onOpenTask: function (id) { if (o.onOpenItem) o.onOpenItem(id); },
+        onTick: function (id, done) { return Promise.resolve(o.onTick ? o.onTick(id, done) : null).then(reload, function (e) { say((e && e.message) || "That could not be saved."); throw e; }); },
+        onAddTask: function (to, title) { return Promise.resolve(o.onAddUnder ? o.onAddUnder(to, title) : null).then(function () { say("Added " + title + "."); return reload(); }, function (e) { say((e && e.message) || "That could not be added."); }); } });
+      S.tree.set(W2.tree(S.raw, S.today, ev ? { sort: "priority" } : { pillars: ["admin"], sort: "priority" }), el.dataset.theme || "light");
+    }
     function olderBox(W) {
       if (!W.older.length) return "";
       return '<div class="older"><button type="button" class="pp-btn br sm od-b" data-act="older" aria-expanded="' + S.older + '">' + W.older.length + " overdue from earlier</button>" +
@@ -130,15 +171,17 @@
       var focus = root.activeElement, fsel = focus && focus.getAttribute ? (focus.getAttribute("data-st") ? '[data-st="' + focus.getAttribute("data-st") + '"]' : focus.getAttribute("data-menu") ? '[data-menu="' + focus.getAttribute("data-menu") + '"]' : focus.getAttribute("data-filter") ? '[data-filter="' + focus.getAttribute("data-filter") + '"]' : focus.getAttribute("data-wk") ? '[data-wk="' + focus.getAttribute("data-wk") + '"]' : null) : null;
       var mo = a.slice(5, 7) === b.slice(5, 7) ? MON[+a.slice(5, 7) - 1] : MON[+a.slice(5, 7) - 1] + " – " + MON[+b.slice(5, 7) - 1];
       var h = (S.raw.sample ? '<div class="sample"><b>SAMPLE</b> · made-up week.</div>' : "") +
-        '<header class="top"><div class="ttl"><div class="pp-label">Admin</div><h1 class="range"><span class="big">' + a.slice(8) + ' <i aria-hidden="true">→</i><span class="pp-sr"> to </span> ' + b.slice(8) + '</span><span class="mo">' + mo + " " + b.slice(0, 4) + "</span></h1></div>" +
-        '<div class="wnav" role="group" aria-label="Week"><button type="button" class="pp-btn icon" data-wk="-7" aria-label="Previous week">‹</button><button type="button" class="pp-btn br" data-wk="0"' + (W.dates.indexOf(S.today) >= 0 ? ' aria-pressed="true"' : "") + '>today</button><button type="button" class="pp-btn icon" data-wk="7" aria-label="Next week">›</button></div></header>' +
-        counters(W) + (W.workSet ? "" : '<p class="note">Work blocks show once your work hours are set in Time › My week (or tell Claude).</p>') + olderBox(W);
+        '<header class="top"><div class="ttl"><div class="pp-label">Admin</div>' + (S.view === "week" ? '<h1 class="range"><span class="big">' + a.slice(8) + ' <i aria-hidden="true">→</i><span class="pp-sr"> to </span> ' + b.slice(8) + '</span><span class="mo">' + mo + " " + b.slice(0, 4) + "</span></h1>" : '<h1 class="range"><span class="big vt">' + (S.view === "projects" ? "Projects" : "Everything") + "</span></h1>") + "</div>" +
+        '<div class="pp-tabs vsw" role="group" aria-label="Admin view">' + [["week", "Week"], ["projects", "Projects"], ["everything", "Everything"]].map(function (v) { return '<button type="button" class="pp-tab" data-view="' + v[0] + '" aria-pressed="' + (S.view === v[0]) + '">' + v[1] + "</button>"; }).join("") + "</div>" +
+        (S.view !== "week" ? "" : '<div class="wnav" role="group" aria-label="Week"><button type="button" class="pp-btn icon" data-wk="-7" aria-label="Previous week">‹</button><button type="button" class="pp-btn br" data-wk="0"' + (W.dates.indexOf(S.today) >= 0 ? ' aria-pressed="true"' : "") + '>today</button><button type="button" class="pp-btn icon" data-wk="7" aria-label="Next week">›</button></div>') + "</header>";
+      if (S.view !== "week") { h += S.view === "projects" ? projectsView() : '<div class="evwrap"><div id="evtree" class="evtree"></div></div>'; el.innerHTML = h; mountTree(); var fv = S.focusKey ? el.querySelector(S.focusKey) : null; S.focusKey = null; if (fv) fv.focus(); return; }
+      if (S.tree) { S.tree.destroy(); S.tree = null; }
+      h += counters(W) + (W.workSet ? "" : '<p class="note">Work blocks show once your work hours are set in Time › My week (or tell Claude).</p>');
       if (S.narrow) {
         var i = W.dates.indexOf(S.day);
         h += '<div class="dnav"><button type="button" class="pp-btn icon" data-dd="-1" aria-label="Previous day"' + (i <= 0 ? " disabled" : "") + '>‹</button><b>' + esc(dname(S.day, true)) + '</b><button type="button" class="pp-btn icon" data-dd="1" aria-label="Next day"' + (i >= 6 ? " disabled" : "") + ">›</button></div>" +
-          '<div class="week one">' + dayCol(S.day, i, W) + "</div>" + tray(W);
-      } else h += '<div class="weekwrap"><div class="week">' + W.dates.map(function (d, i) { return dayCol(d, i, W); }).join("") + "</div>" + tray(W) + "</div>";
-      h += projects();
+          carried(W) + '<div class="week one">' + dayCol(S.day, i, W) + "</div>" + unscheduled(W);
+      } else h += '<div class="wkgrid"><div class="wkleft">' + carried(W) + '<div class="week">' + W.dates.map(function (d, i) { return dayCol(d, i, W); }).join("") + "</div></div>" + unscheduled(W) + "</div>";
       el.innerHTML = h;
       var f = S.focusKey ? el.querySelector(S.focusKey) : fsel ? el.querySelector(fsel) : null; S.focusKey = null;
       if (f) f.focus();
@@ -147,7 +190,7 @@
     }
 
     /* ---------- writes (one card, by id) ---------- */
-    function findCard(key) { var W = P().week(S.raw, S.mon); return W.cards.concat(W.tray, W.older).filter(function (c) { return c.key === key; })[0]; }
+    function findCard(key) { var W = P().week(S.raw, S.mon), un = [].concat.apply([], (W.unscheduled || []).map(function (g) { return g.tasks; })); return W.cards.concat(W.tray, W.older, un).filter(function (c) { return c.key === key; })[0]; }
     function act(id) { return (S.raw.actions || []).filter(function (a) { return a.id === id; })[0]; }
     function setStatus(c, st) {
       var a = act(c.id); if (!a) return;
@@ -159,8 +202,12 @@
     }
     function move(c, date) {
       var row = c.kind === "event" ? (S.raw.events || []).filter(function (e) { return e.id === c.id; })[0] : act(c.id); if (!row || c.date === date) return;
-      var was = row.date; row.date = date || null; S.menu = null; render();
-      Promise.resolve(o.onMove ? o.onMove(c, date || null) : null).then(function () { say("Moved " + c.title + (date ? " to " + dname(date) : " to No date") + ". Undo is in the bar."); }, function (e) { row.date = was; render(); say((e && e.message) || "That could not be moved."); });
+      var was = row.date, wasS = row.someday; row.date = date || null; if (date) row.someday = false; S.menu = null; render();
+      Promise.resolve(o.onMove ? o.onMove(c, date || null) : null).then(function () { say("Moved " + c.title + (date ? " to " + dname(date) : " to No date") + ". Undo is in the bar."); }, function (e) { row.date = was; row.someday = wasS; render(); say((e && e.message) || "That could not be moved."); });
+    }
+    function someday(c) {
+      var row = act(c.id); if (!row) return; var was = row.date, wasS = row.someday; row.date = null; row.someday = true; render();
+      Promise.resolve(o.onSomeday ? o.onSomeday(c) : null).then(function () { say("Moved " + c.title + " to someday. Undo is in the bar."); }, function (e) { row.date = was; row.someday = wasS; render(); say((e && e.message) || "That could not be moved."); });
     }
     function addTask(d, text) {
       var p = P().parseAdd(text); if (!p.title) return;
@@ -173,6 +220,8 @@
     el.addEventListener("click", function (e) {
       var t = e.target, b = t.closest("button"); if (!b) return;
       var d = function (k) { return b.getAttribute("data-" + k); };
+      if (d("view")) { S.view = d("view"); try { localStorage.setItem("pp_admin_view", S.view); } catch (x) { /* fine */ } S.focusKey = '[data-view="' + S.view + '"]'; render(); if (o.onView) o.onView(S.view); return; }
+      if (d("qt")) { var cq = findCard(d("k")); if (!cq) return; if (d("qt") === "someday") someday(cq); else move(cq, d("qt") === "today" ? S.today : add(S.today, 1)); return; }
       if (d("wk") != null) { S.mon = d("wk") === "0" ? monday(S.today) : add(S.mon, +d("wk")); S.more = {}; S.menu = null; render(); return; }
       if (d("filter")) { S.filter = S.filter === d("filter") ? null : d("filter"); render(); return; }
       if (d("dd")) { var W = P().week(S.raw, S.mon), i = W.dates.indexOf(S.day) + +d("dd"); if (i >= 0 && i < 7) { S.day = W.dates[i]; render(); } return; }
@@ -196,7 +245,9 @@
       if (d("act") === "close-picker") { var pid = S.picker; S.picker = null; S.focusKey = '[data-icon="' + pid + '"]'; render(); return; }
     });
     el.addEventListener("change", function (e) {
-      var t = e.target; if (!t.hasAttribute || !t.hasAttribute("data-pick-upload")) return;
+      var t = e.target;
+      if (t.hasAttribute && t.hasAttribute("data-qpick")) { var cp = findCard(t.getAttribute("data-qpick")); if (cp && t.value) move(cp, t.value); return; }
+      if (!t.hasAttribute || !t.hasAttribute("data-pick-upload")) return;
       var f = t.files && t.files[0], id = t.getAttribute("data-pick-id"); if (!f) return; S.picker = null;
       Promise.resolve(o.onUploadIcon ? o.onUploadIcon("project", id, f) : null).then(function () { return load(); }).then(render, function (er) { say((er && er.message) || "The image could not be uploaded."); });
     });
@@ -218,7 +269,7 @@
     });
     // drag a card onto a day (or the No date tray); only that card moves
     var dragKey = null;
-    el.addEventListener("dragstart", function (e) { var c = e.target.closest && e.target.closest(".cd[draggable]"); if (!c) return; dragKey = c.getAttribute("data-key"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragKey); } catch (x) { /* fine */ } c.classList.add("drag"); });
+    el.addEventListener("dragstart", function (e) { if (e.target.closest && e.target.closest("input,label")) return; var c = e.target.closest && e.target.closest(".cd[draggable]"); if (!c) return; dragKey = c.getAttribute("data-key"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragKey); } catch (x) { /* fine */ } c.classList.add("drag"); });
     el.addEventListener("dragend", function (e) { var c = e.target.closest && e.target.closest(".cd"); if (c) c.classList.remove("drag"); [].forEach.call(el.querySelectorAll(".over"), function (x) { x.classList.remove("over"); }); dragKey = null; });
     el.addEventListener("dragover", function (e) { var col = e.target.closest && e.target.closest("[data-day]"); if (!col || !dragKey) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; [].forEach.call(el.querySelectorAll(".over"), function (x) { if (x !== col) x.classList.remove("over"); }); col.classList.add("over"); });
     el.addEventListener("drop", function (e) {

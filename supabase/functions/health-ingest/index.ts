@@ -138,6 +138,7 @@ export async function finish(uid: string, b: any) {
     if (typeof b.tokens === "string" && b.tokens.length > 20 && b.tokens.length < 20000 && b.tokens.trim().startsWith("{")) {
       await db.from("integration_secrets").upsert({ user_id: uid, service: "garmin", secret: b.tokens, updated_at: now }, { onConflict: "user_id,service" });
     }
+    meta.test = false;     // V2.9.2: a test notice goes with the next good run too
     meta.fail_days = [];   // V2.9.1: Home warns after failures on three separate days since the last good run
     await status(uid, { last_ok_at: now, last_attempt_at: now, fail_streak: 0, reason_code: null, reason: null, last_failed_for: null,
       last_days: Number.isFinite(b.days) ? b.days : null, detail: { days: b.days ?? null, backfilled: !!b.backfilled }, meta });
@@ -151,14 +152,27 @@ export async function finish(uid: string, b: any) {
 export async function recordFailure(uid: string, code: string, test = false, extra: Record<string, unknown> = {}) {
   const now = new Date().toISOString();
   const forDay = berlinToday();
-  const cur = await db.from("sync_status").select("fail_streak,meta").eq("user_id", uid).eq("service", "garmin").maybeSingle();
-  const streak = ((cur.data && cur.data.fail_streak) || 0) + 1;
+  const cur = await db.from("sync_status").select("fail_streak,meta,last_ok_at,last_failed_at").eq("user_id", uid).eq("service", "garmin").maybeSingle();
   const meta = { ...((cur.data && cur.data.meta) || {}), ...extra };
+  const fix = REASON_FIX[code] || "Ask Claude to read Garmin in the browser.";
+  const reason = "Garmin sync failed on " + longDate(forDay) + ": " + REASON_WORDS[code] + ". " + fix + (test ? " (This was a test.)" : "");
+  // V2.9.2: a test (force_fail) is flagged in meta.test and shows only in Settings › Health, never as a page banner.
+  // It does not count towards the streak or the failure days (Home's warning), and it never hides a real failure
+  // that is still open: then it is kept only in meta.last_test.
+  if (test) {
+    const c = cur.data || {} as Record<string, unknown>;
+    const realOpen = !!c.last_failed_at && !(c.last_ok_at && String(c.last_ok_at) >= String(c.last_failed_at)) && !meta.test;
+    meta.last_test = { at: now, code };
+    if (realOpen) { await status(uid, { last_attempt_at: now, meta }); return { ok: true, test: true, kept_real_failure: true }; }
+    meta.test = true;
+    await status(uid, { last_failed_at: now, last_attempt_at: now, last_failed_for: forDay, reason_code: code, reason, meta });
+    return { ok: true, test: true };
+  }
+  const streak = ((cur.data && cur.data.fail_streak) || 0) + 1;
   const days = Array.isArray(meta.fail_days) ? meta.fail_days.filter((d: unknown) => typeof d === "string") : [];
   if (!days.includes(forDay)) days.push(forDay);
   meta.fail_days = days.slice(-31);
-  const fix = REASON_FIX[code] || "Ask Claude to read Garmin in the browser.";
-  const reason = "Garmin sync failed on " + longDate(forDay) + ": " + REASON_WORDS[code] + ". " + fix + (test ? " (This was a test.)" : "");
+  meta.test = false;
   await status(uid, { last_failed_at: now, last_attempt_at: now, last_failed_for: forDay, reason_code: code, reason, fail_streak: streak, meta });
   return { ok: true, fail_streak: streak, fail_days: meta.fail_days.length };
 }

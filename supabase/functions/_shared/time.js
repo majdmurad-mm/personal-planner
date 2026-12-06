@@ -396,6 +396,7 @@
       (raw.actions || []).forEach(function (a) { if (a.archived_at || a.done || a.kind !== "deadline") return; T.dates(a, from, to).forEach(function (d) { out.deadlines.push({ id: a.id, title: a.title, date: d, area: T.areaOfAction(a, ix) }); }); });
       (raw.projects || []).forEach(function (p) { var d = day10(p.due); if (!p.archived_at && !p.done && d && d >= from && d <= to) out.deadlines.push({ id: p.id, title: p.title, date: d, area: T.areaOfProject(p, ix), project: true }); });
       out.events.sort(function (a, b) { return a.date < b.date ? -1 : 1; }); out.deadlines.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      if (zoom === "week") out.admin_tasks = T.adminTasks(raw, from, to);   // V2.9.2: dated Admin tasks, week zoom only
     }
     out.goals = T.goals(raw).dated.filter(function (x) { return x.due >= from && today <= to; });
     return out;
@@ -516,8 +517,91 @@
      T.laneColour("teal") → { input, light, dark, adjusted: [themes changed] } or { error }. Each theme's version must
      reach 4.5:1 against that theme's page ground (light #F1EEE7, dark #16191D); a colour that falls short is moved to
      the nearest lightness that passes (same hue and saturation), and adjusted says which theme was changed. */
-  T.LANES = ["places", "study", "people", "health", "money", "spirit", "projects"];
-  T.LANE_ALIAS = { place: "places", places: "places", study: "study", work: "study", "study and work": "study", people: "people", health: "health", money: "money", spirit: "spirit", project: "projects", projects: "projects" };
+  /* V2.9.2: a lane is a row's main line (its row key) or a sub-line (its line key); "projects" (the old row) is
+     work.projects. People's main line is a header now: people.main is the Relationships sub-line. */
+  T.LANES = ["places", "places.trips", "places.daily", "study", "work.courses", "work.projects", "work.personal", "people", "people.family", "people.friends", "people.main", "health", "health.training", "health.sleep", "spirit", "spirit.experiences", "money", "money.loans", "money.networth"];
+  T.LANE_ALIAS = { place: "places", places: "places", residence: "places", "where i lived": "places", trips: "places.trips", trip: "places.trips", travel: "places.trips", "daily trips": "places.daily", daily: "places.daily",
+    study: "study", work: "study", "study and work": "study", education: "study", courses: "work.courses", course: "work.courses", project: "work.projects", projects: "work.projects", "work projects": "work.projects", "personal projects": "work.personal", "personal project": "work.personal",
+    people: "people", family: "people.family", friends: "people.friends", friend: "people.friends", relationships: "people.main", relationship: "people.main", partner: "people.main",
+    health: "health", training: "health.training", sleep: "health.sleep", "sleep and stress": "health.sleep", spirit: "spirit", experiences: "spirit.experiences", experience: "spirit.experiences",
+    money: "money", loans: "money.loans", "loans and payments": "money.loans", "net worth": "money.networth", networth: "money.networth" };
+  T.LANES.forEach(function (k) { T.LANE_ALIAS[k] = k; });
+  /* V2.9.2: the rows (for row tints) */
+  T.ROWS = ["places", "study", "people", "health", "spirit", "money"];
+  T.ROW_ALIAS = { place: "places", places: "places", study: "study", work: "study", "study and work": "study", education: "study", people: "people", health: "health", spirit: "spirit", money: "money" };
+  /* V2.9.2: the lines a chapter or milestone can sit on, and the words people say for them ("friend" → people.friends) */
+  T.LIFE_LINES = ["places.residence", "places.trips", "work.main", "work.courses", "work.projects", "work.personal", "people.main", "people.friends", "people.family", "health.main", "spirit.main", "spirit.experiences", "money.main", "money.loans"];
+  T.LINE_ALIAS = { residence: "places.residence", "where i lived": "places.residence", home: "places.residence", trips: "places.trips", trip: "places.trips", travel: "places.trips",
+    study: "work.main", work: "work.main", school: "work.main", job: "work.main", courses: "work.courses", course: "work.courses", projects: "work.projects", "work projects": "work.projects", "work project": "work.projects", "personal projects": "work.personal", "personal project": "work.personal", personal: "work.personal",
+    relationship: "people.main", relationships: "people.main", partner: "people.main", love: "people.main", friend: "people.friends", friends: "people.friends", family: "people.family",
+    health: "health.main", spirit: "spirit.main", experience: "spirit.experiences", experiences: "spirit.experiences", money: "money.main", loans: "money.loans", loan: "money.loans" };
+  T.lineKey = function (s) { var k = String(s == null ? "" : s).trim().toLowerCase(); return T.LIFE_LINES.indexOf(k) >= 0 ? k : T.LINE_ALIAS[k] || null; };
+  /* V2.9.2: Study and work › Projects is split by the project's pillar: Work → work.projects, the rest → work.personal */
+  T.projectLine = function (p, ix) { var pil = T.pillarOfProject(p, ix || T.index({})); return !pil || pil === "work" ? "work.projects" : "work.personal"; };
+
+  /* ---------- V2.9.2: year-only dates on the Life timeline ----------
+     A date known only to the year sits mid-year (1 July) everywhere: chapter borders and milestones alike, so a move in
+     "2000" and a chapter that ends in "2000" meet. A milestone that marks a chapter change (a year- or month-only
+     milestone on a row where one chapter ends and the next begins in that year or month) snaps onto that border.
+     Labels keep saying "2000" (the precision), never a made-up day. */
+  T.YEAR_ANCHOR = "07-01";
+  T.anchor = function (d, precision) { d = day10(d); if (!d) return d; return precision === "year" ? d.slice(0, 4) + "-" + T.YEAR_ANCHOR : d; };
+  var rowKey = function (line) { var r = String(line || "").split(".")[0]; return r === "work" ? "study" : r; };
+  /* chapters: [{ start, end, start_precision, end_precision, line }] (already anchored); milestones: [{ date, precision,
+     line, kind }] → each milestone gets drawn_at (the date it is drawn on) and snapped: true when it moved to a border */
+  T.snapMilestones = function (milestones, chapters) {
+    var borders = {};
+    (chapters || []).forEach(function (c) { var r = rowKey(c.line); (borders[r] = borders[r] || []); if (c.start) borders[r].push(c.start); if (c.end) borders[r].push(c.end); });
+    // a border is a day where one chapter of the row ends and another begins (within 2 days), else any chapter start
+    var real = {}; Object.keys(borders).forEach(function (r) { var list = borders[r].slice().sort(), out = []; list.forEach(function (d, i) { if (i && Math.abs(T.ms(d) - T.ms(list[i - 1])) <= 2 * 864e5) out.push(list[i - 1]); }); real[r] = { pairs: out, all: list }; });
+    (milestones || []).forEach(function (m) {
+      var p = m.precision || "day", d = T.anchor(m.date, p); m.drawn_at = d; m.snapped = false;
+      if (p === "day" || !d) return;
+      var r = real[rowKey(m.line)]; if (!r) return;
+      var same = function (b) { return p === "year" ? b.slice(0, 4) === m.date.slice(0, 4) : b.slice(0, 7) === m.date.slice(0, 7); };
+      var hit = r.pairs.filter(same)[0] || ((m.kind === "move" || m.chapter_id) ? r.all.filter(same)[0] : null);
+      if (hit) { m.drawn_at = hit; m.snapped = true; }
+    });
+    return milestones;
+  };
+  /* V2.9.2 add-on: one way to build every metric line on the Life timeline (sleep and stress, net worth …).
+     points: [[YYYY-MM-DD, value], …] in any order (one per day; several on a day are averaged). A gap of up to maxGap
+     missing days (default 2) is bridged: the line goes on and the bridge is returned so it can be drawn dashed; a longer
+     gap ends the line and a new segment starts. Smoothing is a centred mean over the days that exist within `window`
+     calendar days (default 7; 1 = none), so it never needs complete weeks, and the line ends on the last data day.
+     → { segments: [[[date, value], …], …], bridges: [[[d1, v1], [d2, v2]], …], first, last } */
+  T.metricLine = function (points, opt) {
+    opt = opt || {}; var maxGap = opt.maxGap == null ? 2 : opt.maxGap, win = opt.window == null ? 7 : opt.window, by = {};
+    (points || []).forEach(function (p) { var d = day10(p[0]), v = +p[1]; if (!d || p[1] == null || isNaN(v)) return; (by[d] = by[d] || []).push(v); });
+    var days = Object.keys(by).sort(), raw = days.map(function (d) { return [d, by[d].reduce(function (a, b) { return a + b; }, 0) / by[d].length]; });
+    var dn = function (d) { return Math.round(T.ms(d) / 864e5); }, half = Math.floor(win / 2), segs = [], bridges = [], cur = [];
+    raw.forEach(function (p, i) {
+      var x = dn(p[0]), sum = 0, n = 0;
+      for (var j = i; j >= 0 && x - dn(raw[j][0]) <= half; j--) { sum += raw[j][1]; n++; }
+      for (j = i + 1; j < raw.length && dn(raw[j][0]) - x <= half; j++) { sum += raw[j][1]; n++; }
+      var q = [p[0], win > 1 ? sum / n : p[1]];
+      if (cur.length) { var gap = x - dn(cur[cur.length - 1][0]) - 1; if (gap > maxGap) { segs.push(cur); cur = []; } else if (gap > 0) bridges.push([cur[cur.length - 1], q]); }
+      cur.push(q);
+    });
+    if (cur.length) segs.push(cur);
+    return { segments: segs, bridges: bridges, first: days[0] || null, last: days[days.length - 1] || null };
+  };
+  /* V2.9.2 add-on: a stretch from a first to a last day (an experience, a trip): null when there is no later last day.
+     → { start, end (the last day, inclusive), endExclusive (the day after, where a bar ends), days }. The Life map and the
+     Spirit page draw a bar from start to endExclusive with their own minimum width; a point stays a dot. */
+  T.stretchOf = function (start, end) {
+    var a = day10(start), b = day10(end); if (!a || !b || b <= a) return null;
+    return { start: a, end: b, endExclusive: T.add(b, 1), days: T.diff(a, b) + 1 };
+  };
+  /* V2.9.2: dated Admin tasks between two dates (the Life map shows them at week zoom; done ones faded) */
+  T.adminTasks = function (raw, from, to) {
+    var ix = T.index(raw), out = [];
+    (raw.actions || []).forEach(function (a) {
+      if (a.archived_at || a.someday || !a.date || a.kind === "deadline") return; var pil = T.pillarOfAction(a, ix); if (pil !== "admin" && pil !== "planner") return;
+      var d = day10(a.date); if (d < from || d > to) return; out.push({ id: a.id, title: a.title, date: d, done: !!a.done });
+    });
+    return out.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  };
   T.COLOUR_NAMES = { teal: "#008080", blue: "#1F5FBF", navy: "#1B2F6B", green: "#2E7D32", olive: "#6B7A1E", lime: "#7CB518", red: "#C62828", crimson: "#A3122B", orange: "#E67E22", amber: "#D4A017", yellow: "#C9A400", gold: "#B8860B", purple: "#6A3FA0", violet: "#7E57C2", pink: "#D63384", magenta: "#B0228C", brown: "#8B5A2B", grey: "#6B6B6B", gray: "#6B6B6B", black: "#222222", cyan: "#0097A7", turquoise: "#1AA39A", indigo: "#3F3DA8", coral: "#E9705A", mint: "#3FA58A", slate: "#4A5868" };
   var hexRgb = function (h) { var m = /^#?([0-9a-f]{6})$/i.exec(String(h || "").trim()); if (!m) return null; var n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
   var rgbHex = function (c) { return "#" + c.map(function (v) { var s = Math.max(0, Math.min(255, Math.round(v))).toString(16); return s.length < 2 ? "0" + s : s; }).join("").toUpperCase(); };
@@ -533,7 +617,7 @@
     return darker ? "#1B1B19" : "#F4F1EA";
   };
   T.laneColour = function (input) {
-    var key = String(input || "").trim().toLowerCase(), hex = T.COLOUR_NAMES[key] || (hexRgb(key) ? rgbHex(hexRgb(key)) : null);
+    var key = String(input || "").trim().toLowerCase(), PC = g.PPColour, hex = (PC && PC.parse(input)) || T.COLOUR_NAMES[key] || (hexRgb(key) ? rgbHex(hexRgb(key)) : null);   // V2.9.2: PPColour (_shared/colour.js) reads names like "light orange"
     if (!hex) return { error: "unknown colour \"" + input + "\"; say a colour name (" + Object.keys(T.COLOUR_NAMES).slice(0, 12).join(", ") + " …) or a hex like #2A9D8F" };
     var light = passFor(hex, T.GROUND.light, true), dark = passFor(hex, T.GROUND.dark, false), adjusted = [];
     if (light !== hex) adjusted.push("light"); if (dark !== hex) adjusted.push("dark");

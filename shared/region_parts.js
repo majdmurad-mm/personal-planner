@@ -2,8 +2,10 @@
    connector to turn "note on my left knee" into a part. One entry per region in shared/body_regions.js.
    Names are Z-Anatomy clear names without the side; a region ending in .l / .r adds ", left" / ", right".
      part  the 3D part the note pins to
-     at    outer regions: the inner muscle or bone the note pins to. The outer body (one MakeHuman mesh, "Body") is no
+     at    (archived outer regions only) the inner part the note pinned to. The outer body (one MakeHuman mesh, "Body") is no
            longer shown since the Health redesign, so an outer region resolves to that inner part.
+     (thigh_front / thigh_inner / thigh_back share their part with quads / adductors / hamstrings, so they are "approx":
+     the part's own region stays the muscle group)
      fit   "clear"  the region is that part (a bone, an organ, a joint, a muscle group's main muscle)
            "approx" the region spans several parts; the note goes to a representative one and the owner checks it
            "none"   nothing in the models matches (left out for licence reasons, or not a single place)
@@ -35,12 +37,12 @@
     "organ.throat": ["Oropharynx", C], "organ.thyroid": ["Thyroid gland", C], "organ.lungs": ["Inferior lobe of lung", A], "organ.heart": ["Ventricle, left", A],
     "organ.liver": ["Liver", C], "organ.gallbladder": ["Gallbladder", C], "organ.stomach": ["Stomach", C], "organ.pancreas": ["Pancreas", C], "organ.spleen": ["Spleen", C],
     "organ.intestines": ["Transverse colon", A], "organ.bladder": ["Urinary bladder", C], "organ.reproductive": ["Prostate", A],
-    // outer body: one mesh; the point comes from an inner part
-    "outer.scalp": ["Body", A, "Frontal bone"], "outer.face": ["Body", C, "Nasal septal cartilage"], "outer.neck": ["Body", C, "Vertebra C4"], "outer.chest": ["Body", C, "Body of sternum"],
-    "outer.belly": ["Body", C, "Transverse colon"], "outer.upper_back": ["Body", C, "Vertebra T5"], "outer.lower_back": ["Body", C, "Vertebra L3"], "outer.groin": ["Body", C, "Urinary bladder"],
-    "outer.shoulder": ["Body", C, "Articular capsule of glenohumeral joint"], "outer.upper_arm": ["Body", C, "Humerus"], "outer.elbow": ["Body", C, "Articular capsule of elbow joint"],
-    "outer.forearm": ["Body", C, "Radius"], "outer.hand": ["Body", C, "Third metacarpal bone"], "outer.hip": ["Body", C, "Articular capsule of hip joint"], "outer.buttock": ["Body", C, "Gluteus maximus muscle"],
-    "outer.thigh": ["Body", C, "Femur"], "outer.knee": ["Body", C, "Patella"], "outer.shin": ["Body", C, "Tibia"], "outer.ankle": ["Body", C, "Talus"], "outer.foot": ["Body", C, "Third metatarsal bone"]
+    // V2.9.2: muscle surface regions (skin-level notes); the outer body regions are archived (tools/anatomy/archive/outer_layer.js)
+    "muscle.head": ["Epicranial aponeurosis, right", A], "muscle.face": ["Zygomaticus major muscle, right", A], "muscle.upper_back": ["Transverse part of trapezius muscle, right", A],
+    "muscle.upper_arm": ["Lateral head of triceps brachii", C], "muscle.elbow": ["Anconeus muscle", C], "muscle.hand": ["Abductor pollicis brevis", A],
+    "muscle.hip": ["Gluteus medius muscle", C], "muscle.groin": ["Pectineus muscle", C],
+    "muscle.thigh_front": ["Rectus femoris muscle", A], "muscle.thigh_inner": ["Adductor longus", A], "muscle.thigh_outer": ["Vastus lateralis muscle", C], "muscle.thigh_back": ["Long head of biceps femoris", A],
+    "muscle.knee": ["Subfacial prepatellar bursa", C], "muscle.shin": ["Tibialis anterior muscle", C], "muscle.ankle": ["Tendon sheath of tibialis anterior", A], "muscle.foot": ["Extensor digitorum brevis", C]
   };
   // nothing in the models matches: left out for licence reasons (inner ear, kidneys) or not one place
   var NONE = { "organ.ears": "the inner-ear models are left out (licence)", "organ.kidneys": "the kidney models are left out (licence)", "organ.blood": "blood and vessels are everywhere, not one part",

@@ -39,7 +39,7 @@
       run("health_appointments", t("health_appointments").is("archived_at", null).order("date")),
       run("health_doc_links", t("health_doc_links").is("archived_at", null)),
       run("body_notes", t("body_notes").is("archived_at", null).order("created_at")),
-      run("measurements", s.from("measurements").select("date,measured_at,value,metric").eq("user_id", c.userId).in("metric", ["weight", "waist"]).is("archived_at", null).gte("date", since(100)).order("measured_at")),
+      run("measurements", H.allRows(function (a, b) { return s.from("measurements").select("date,measured_at,value,metric").eq("user_id", c.userId).in("metric", ["weight", "waist"]).is("archived_at", null).gte("date", since(100)).order("measured_at").order("id").range(a, b); })),
       run("health_settings", t("health_settings").limit(1)),
       run("knowledge_items", s.from("knowledge_items").select("id,title,type,zone,remote_path,web_url,url,created_at,remote_modified_at").eq("user_id", c.userId).is("archived_at", null).order("remote_modified_at", { ascending: false }).limit(2000)),
       run("health_status", t("health_status").is("archived_at", null).order("start_date", { ascending: false })),

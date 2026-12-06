@@ -156,9 +156,18 @@
   }
 
   /* ---------- geometry (viewBox units; K = units per CSS pixel) ----------
-     Four fixed bands around You. Rings are the lines between bands; each band holds its people in rows, the
-     highest scores on the inside row. Groups are sectors, sized by how many people they hold. */
+     Five fixed bands around You. Rings are the lines between bands; inside a band the distance comes from the
+     closeness number alone (radiusFor, V2.9.2). Groups are sectors, sized by how many people they hold. */
   var BAND = { 1: [82, 136], 2: [154, 228], 3: [246, 318], 4: [336, 402], 5: [420, 470] }, RLINE = [0, 145, 237, 327, 411, 480], SECR = 492;
+  /* V2.9.2: where inside its band a person sits, from closeness alone: the band's outer edge at its lowest closeness,
+     the inner edge at its highest. A closeness outside the band (a pin) goes to the nearest edge; none = the middle. */
+  function radiusFor(close, band) {
+    var b = BAND[band], B = SC && SC.CLOSE ? SC.CLOSE[band] : null; if (!b) return null;
+    if (close == null || !B) return (b[0] + b[1]) / 2;
+    var hi = band === 1 ? B.max : B.max + 1, f = (close - B.min) / (hi - B.min);
+    f = Math.max(0, Math.min(1, f));
+    return b[1] - (b[1] - b[0]) * f;
+  }
   function dotR(K) { return Math.max(9, 9.5 * K); }
   function layout(M, K, bands) {
     bands = bands || 5;
@@ -174,15 +183,23 @@
         /* the band's name sits at the top, in the gap between the first and last sector: dots next to that gap keep clear of it */
         var b = BAND[c], pad = Math.min(2.4, (s.a1 - s.a0) * .12), clear = ((BANDS[c].length * .66 * 12 * K) / 2 + r + 9 * K) / ((b[0] + b[1]) / 2) * 180 / Math.PI - top / 2,
           padA = s === secs[0] ? Math.max(pad, Math.min(clear, (s.a1 - s.a0) * .7)) : pad, padB = s === secs[secs.length - 1] ? Math.max(pad, Math.min(clear, (s.a1 - s.a0) * .7)) : pad,
-          span = (s.a1 - s.a0 - padA - padB) * Math.PI / 180,
-          maxRows = Math.max(1, Math.floor((b[1] - b[0]) / (r * 2.6)) + 1), rows = 1, per;
-        for (;;) { var rm0 = b[0] + (b[1] - b[0]) * (rows === 1 ? .5 : 0); per = Math.max(1, Math.floor(span * rm0 / (r * (c <= 2 ? 4.2 : 2.7)))); if (per * rows >= m.length || rows >= maxRows) break; rows++; }
-        per = Math.ceil(m.length / rows);
+          placed = [], minD = r * 2.3, step = r * 1.2;
+        /* V2.9.2: the radius comes from the closeness number itself, on one scale for every group (radiusFor);
+           the slot along the arc spreads the sector's people, and a dot only moves in or out (a nudge) when it would
+           otherwise overlap one already placed. Equal closeness = equal distance from You, whatever the group. */
         m.forEach(function (p, i) {
-          var row = Math.floor(i / per), inRow = Math.min(per, m.length - row * per), col = i - row * per,
-            rr = rows === 1 ? (b[0] + b[1]) / 2 : b[0] + (b[1] - b[0]) * row / (rows - 1),
-            t = (col + .5 + (row % 2 ? .25 : 0)) / inRow, ang = (s.a0 + padA + (s.a1 - s.a0 - padA - padB) * Math.min(.98, Math.max(.02, t))) * Math.PI / 180;
-          p.x = Math.cos(ang) * rr; p.y = Math.sin(ang) * rr; p.r = r; p.ang = ang;
+          var t = (i + .5) / m.length, ang = (s.a0 + padA + (s.a1 - s.a0 - padA - padB) * Math.min(.98, Math.max(.02, t))) * Math.PI / 180,
+            base = radiusFor(p.close, c), rr = base, best = null;
+          for (var k = 0; k < 9; k++) {
+            var off = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * step, cand = Math.max(b[0], Math.min(b[1], base + off));
+            var x = Math.cos(ang) * cand, y = Math.sin(ang) * cand, hit = 0;
+            placed.forEach(function (q) { var d = Math.hypot(q.x - x, q.y - y); if (d < minD) hit += minD - d; });
+            if (best == null || hit < best.hit) best = { rr: cand, hit: hit };
+            if (!hit) break;
+          }
+          rr = best.rr;
+          p.x = Math.cos(ang) * rr; p.y = Math.sin(ang) * rr; p.r = r; p.ang = ang; p.rBase = base;
+          placed.push({ x: p.x, y: p.y });
         });
       }
     });
@@ -217,7 +234,11 @@
     add({ name: "Elias Roth", group: "", relationship: "Other", circle: 5, quality: "cut_off" });
     actions.push({ id: "a1", title: "Call Jonas, no agenda", date: isoAdd(today, 2), people: [jonas.id] }, { id: "a2", title: "Coffee with Omar, just the two of us", date: isoAdd(today, 5), people: [omar.id] }, { id: "a3", title: "Invite Nadia for Christmas", date: isoAdd(today, 22), people: [nadia.id] }, { id: "a4", title: "Post the signed residence form", date: isoAdd(today, 4), people: [tomas.id] });
     events.push({ id: "e1", title: "Thesis defence", date: isoAdd(today, 11), people: [lena.id] }, { id: "e2", title: "Lunch with Ada", date: isoAdd(today, 16), people: [ada.id] });
-    notes.push({ id: "n1", date: d(1), text: "Long walk with Lena, talked about January", people: [lena.id] }, { id: "n2", date: d(2), text: "Omar sent a photo from the old flat", people: [omar.id] });
+    notes.push({ id: "n1", date: d(1), text: "Long walk with Lena, talked about January", people: [lena.id] }, { id: "n2", date: d(2), text: "Omar sent a photo from the old flat", people: [omar.id] },
+      { id: "n3", date: d(9), title: "Gift ideas for Lena (invented)", text: "A cookbook", note_type: "idea", people: [lena.id] });
+    /* V2.9.2: invented day summaries, so Mentions shows cards that name someone without a stored moment */
+    var summaries = [{ id: "ds1", date: d(6), cards: [{ title: "Planning the spring visit (invented)", summary: "Talked with Mira about the new flat.", kind: "practical", people: [{ name: "Mira Solberg", tone: "positive", line: "Planned the spring visit (invented)" }] }] },
+      { id: "ds2", date: d(40), cards: [{ title: "A slow Sunday (invented)", summary: "Coffee with Lena Hartwig in the afternoon.", kind: "personal" }] }];
     var FN = ["Anna", "Ben", "Clara", "David", "Emil", "Freya", "Goran", "Hana", "Ivo", "Julia", "Karim", "Lotte", "Marek", "Nora", "Oskar", "Petra", "Rosa", "Sami", "Tilda", "Vera", "Willem", "Yara", "Zeno", "Alma", "Bruno", "Celia", "Dario", "Edda", "Finn", "Greta"],
       LN = ["Aalto", "Berger", "Castell", "Dahl", "Ekman", "Falk", "Gruber", "Holm", "Ivers", "Jansen", "Koller", "Lund", "Moreau", "Nyberg", "Olsen", "Pohl", "Quist", "Rieger", "Sander", "Thorn"], used = {};
     add({ name: "Ines Marlow", group: "", relationship: "Partner", circle: 5, quality: "ok" }); add({ name: "Rahel Stone", group: "", relationship: "Partner", circle: 5, quality: "ok" });
@@ -238,10 +259,10 @@
       { id: "m2", person_id: lena.id, status: "matched", date: d(2), summary: "A long walk together (invented)", tone: "positive", is_contact: true },
       { id: "m3", person_id: tomas.id, status: "matched", date: d(12), summary: "A tense message (invented)", tone: "strained" },
       { id: "m4", person_id: null, status: "unmatched", name_said: "Mira", date: d(1), summary: "Mentioned in a conversation (invented)", tone: "neutral", candidates: [mira.id, lena.id] }];
-    return { history: history, people: people, sits: sits, links: links, actions: actions, events: events, notes: notes, profile: profile, moments: moments, today: today };
+    return { summaries: summaries, history: history, people: people, sits: sits, links: links, actions: actions, events: events, notes: notes, profile: profile, moments: moments, today: today };
   }
 
 
-  window.PPPeopleCore = { RINGS: RINGS, BANDS: BANDS, QL: QL, EN: EN, KIND: KIND, RHYTHMS: RHYTHMS, MON: MON, RLINE: RLINE, BAND: BAND, SECR: SECR, build: build, pulse: pulse, layout: layout, arc: arc, dotR: dotR,
+  window.PPPeopleCore = { RINGS: RINGS, BANDS: BANDS, QL: QL, EN: EN, KIND: KIND, RHYTHMS: RHYTHMS, MON: MON, RLINE: RLINE, BAND: BAND, SECR: SECR, build: build, pulse: pulse, layout: layout, radiusFor: radiusFor, arc: arc, dotR: dotR,
     sample: sample, KIN: KIN, KIN_SIDED: KIN_SIDED, SIDE: SIDE, fmtDay: fmtDay, ago: ago, inDays: inDays, rhythmText: rhythmText, dayNum: dayNum, isoAdd: isoAdd, initials: initials };
 })();

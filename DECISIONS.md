@@ -3463,3 +3463,289 @@ The first live `force_fail` run reported `no_key` correctly, but the planner sti
   - Overpass is tried on three servers, and an answer counts only when it is JSON.
   - The connector's `geocode_address` says which servers were busy or refused.
 - **What it means.** Without a `GEOAPIFY_KEY` there is no dependable free geocoder for the server today. The Places page still names places from the browser (V2.7), where Nominatim accepts the owner's own requests. The merge, transit and home rules work without any geocoder.
+
+# V2.9.2: page edits from the review (6 Dec 2026)
+
+## V2.9.2 — Places: every busy place has a name
+
+- **Named from the owner's browser.** The server's free geocoders were still refused or busy, so I named the 30 unknown clusters with 3 or more visits (the largest had 8–9) through the app's own browser route: OpenStreetMap from the owner's signed-in browser, one request a second, into the same name cache. All 30 got a name and none are left, so no scheduled job is needed.
+- **The Places page does the same from now on.** It used to fall back to browser naming only when the server said "blocked". Now it also does when the server named only some of the spots (its Overpass fallbacks often answer busy, which is not "blocked").
+
+## V2.9.2 add-on — No coordinates in lookup URLs
+
+- **Why.** The rule is "no coordinates in logs or URLs". Browser-side naming broke it: it sent a spot's coordinates to OpenStreetMap's Nominatim in the request URL (the Places page fallback, trip naming on the Life map, and the Day page's stays). The same was true on the server for Nominatim and Photon reverse lookups.
+- **Change.**
+  - The automatic browser fallback is off. The Places, Life map and Day pages now pass unnamed spots to the planner's own `place-names` function, in the POST body.
+  - `place-names` and the connector's place naming use only Overpass by POST (three servers, coordinates in the body).
+  - Geoapify is still allowed when `GEOAPIFY_KEY` is set. It is the owner's explicit choice, and its lookup does carry coordinates in its URL.
+  - Unknown places otherwise wait for the next server run or a voice correction.
+- **Kept.** The 30 names already found from the browser on 6 Dec stay in the name cache.
+- **Superseded.** The "Places page does the same from now on" line in the V2.9.2 Places section above no longer applies.
+- **Still sent as a URL.** Forward address search (`geocode_address`, the address boxes) sends an address someone typed, not the owner's coordinates. It is unchanged.
+
+## V2.9.2 — People and Spirit
+
+**Distance from You follows closeness on one scale (people/core.js `radiusFor`).** Inside a band the radius is a straight
+line from the closeness number: the band's highest closeness sits on its inner edge, its lowest on its outer edge
+(Inner 85–100, Close 65–84, Good 40–64, Wider 15–39, Outer 0–14). It no longer depends on how many people share the
+group's slice or which row they fall in, so equal closeness = equal distance in every group, and a partner at 95 alone in
+her group sits inside two people at 90. The slot along the arc still spreads a sector's people; a dot moves in or out
+(a nudge of about one dot, at most four steps, never outside its band) only when it would overlap one already placed.
+A closeness outside its band (a pin) goes to the nearest edge; no closeness = the band's middle. Checked with made-up
+people in `_Memory/tests/v292_radius.js`. *Other options:* keep rows but sort all groups together (rows still move people).
+
+**The person card keeps opening on the right; "Open as full page" gives the person their own address, `#people/<id>`.**
+The full page is the same panel, wide, without the map, filters and signals. "← Back to the map" (and the browser's
+back button) returns to the map with the card still open. A link to someone else on a full page opens their page.
+index.html sends `#people/...` to the People page at boot and clears it when another page opens.
+
+**Mentions are computed when read, not backfilled into the database.** One function, `PPPeopleScore.mentions` in
+`_shared/people.js`, builds the list for the person card, the full page and `get_person_context` (`mentions`,
+`mentionsTotal`): their moments (kind moment, matched; day-summary ones link to that Day page), every day-summary card
+that names them on a day without a stored moment, and notes that link or name them. Names in a card: its people list
+(full name, alias, bracket nickname, or a first name only one active person has) and its title and text (full name or
+alias in any case, or a capitalised first name/nickname only one person has; word boundaries, so "Rinaldo" is not
+"Rina"); an ambiguous name is never guessed. Such a card shows its title (or the line given for the person), never its
+full text. A stored moment for that person on that day always wins, so nothing shows twice. Journal entries (note type
+reflection, or no type) are never in Mentions. *Why not a migration:* SQL cannot repeat the name rules exactly (aliases,
+unique first names, nicknames, capitals), new rows would silently change tone, strain marks and closeness suggestions,
+and every unclear name would add to "Who's this?". Read-time needs nothing run on the live database, is idempotent by
+construction, follows edits and archived cards, and covers every past and future summary. The lead runs nothing.
+*Cost:* the People page reads `day_summaries` (id, date, cards) once and builds the list only for the open person.
+`recentMoments` and `recentMentions` in `get_person_context` stay as they were; `save_day_summary` and
+`log_person_moment` are unchanged.
+
+**Spirit is one screen.** Left: the Mood card and the Life force card, kept but about a fifth smaller (smaller graph,
+battery and type). Right: five area cards instead of the tab strip, each opening its own page with "← Spirit"
+(Escape also goes back): Mood year (this month's average as a word, and a small line of the last twelve months, gaps
+where nothing was logged), Days (days this month with a summary, and the latest), Experiences (how many this year, the
+latest and how long ago), What lifts you (the top one or two by name, no numbers, "a pattern, not a cause"), Music (this
+week's top artist since Monday and hours listened, from `music_plays`). Spirit now opens on this screen; the stored view
+is used once (the planner's `#spirit/music` address still opens Music). On desktop the page is the viewport's height
+(index.html lets the Spirit section fill the content area above 820 px); on a phone it stacks Mood, Life force, then the
+cards, and scrolls. No scores near grief and no "recovery" or "improving" wording on the cards.
+
+**Experiences with an end date are stretches on Spirit.** On the Life force line and on a new year strip at the top of
+the Experiences page, an experience with `end_date` (experiences.end_date, migration 20261211010100) is a bar in the
+experience colour from start to end (at least 6 units wide, so a short one stays visible) with its dot at the start;
+one without stays a dot. The dot's size follows how big it was (small, medium, big) instead of its type. Hover or focus
+shows the title, kind, dates and who was there (the linked people). No shared helper existed in `_shared/time.js` or
+`_shared/spirit.js`, so the drawing stays in spirit/spirit.js (`expMark`).
+
+**Versions:** PEOPLE_VER 20, SPIRIT_VER 7. Connector version not bumped.
+
+## V2.9.2 — Home
+
+**One source for pillar scores.** Each pillar's number comes from its stat function and nowhere else: on the page
+`window.PPStats.get_<pillar>_stat` (index.html), in the connector `PILLAR_STATS` (planner-mcp), both built from the same
+shared code in `supabase/functions/_shared/pillars.js` (plus PPHealthScore, PPFin, PPTime, PPPeopleScore, PPSpirit,
+PPPlan, PPWork). Home's week rows, the Character view, the pillar pages and `get_character` all read these, so they agree.
+Gaps closed on the way: the page's Health stat was still readiness while `get_character` gave the Health score; it now
+gives the Health score too, with readiness alongside (`PPPillars.HEALTH_READS` + `healthScoreFrom` + `healthStatFull`: the
+same reads and inputs on both sides). The connector had no Work stat (`get_character` said "coming"); it now has one,
+counted with the page's rule (`PPPillars.workOpen` on `PPWork.map`). The page's Spirit stat now reads the Spirit highs and
+lows as the connector does.
+
+**Week rows: the pillar's own number first.** "How is the week going" shows each pillar's stat as the main number with
+its label (for example "77 · good · health score"), and the week against the usual week as a small second line with its
+bar ("2 workouts this week, usual 3"). The week sentences now say "this week" (Time: "the whole week … free", so it does
+not read against the "free hours left this week" stat). Admin's second line starts with its overdue count. Money's main
+number is blurred while amounts are hidden (one tap shows it) and is never spoken. `PPHomeBrief.week({ stats })` adds
+`stat`, `main`, `main_label`, `main_line`, `second` and `say_line` to each row; `line` stays the week sentence for older
+callers. A stat that fails or takes more than 12 s is left out and the row keeps its week line.
+
+**Overdue: one rule.** It was 6 on Home and in the Admin week but 5 in the Admin stat because the stat kept only tasks
+with pillar Admin, and one overdue task had no pillar. Admin is where the week is planned for every pillar, so the rule is
+now one: an open task, not repeating, not someday, dated before today, whatever its pillar (`PPPillars.isOverdue`).
+`PPPlan.stat` counts every overdue task, and `PPPlan.week().overdue` no longer counts missed repeats (Home never did).
+Home, the Admin week, the Admin stat and `get_week` give the same number.
+
+**Since yesterday** goes by the date a thing happened (an experience's date, a milestone's date, the first play), not the
+date its record was saved, and only what happened yesterday or today counts (`sinceYesterday(cands, today)`). A bulk import
+no longer shows as "a new experience … (and 19 more)". Planned experiences are left out.
+
+**Waiting on you** names each failing mail account (its label, else its address) with a "Fix in Communication" link.
+Waiting items may be `{ text, go, label }`; `waiting.line` stays.
+
+**Colours.** Rows and timeline items take the pillar key's colour first (`--area-admin`, `--area-spirit`,
+`--area-money` from shared/areas.js), the stored colour token only as a fallback. No colour is written in Home.
+
+**Look.** On desktop the three cards fill the width (up to 1680 px) and the height of the screen, in the raised card look
+(`--surface-1`, `--sheen`, `--elev-2`). The body window is wider and taller in a soft well. An empty day keeps the day axis
+(morning to evening) and the now line, with the calm line on the axis. The 3D body keeps its slow sway; the recovery
+colours still come from `PPBody3D.recoveryPaint` when Health provides it (not in the tree at the time of writing).
+
+**Versions:** HOME_VER 17. Connector version not bumped. Tests: `_Memory/tests/mcptest/v292_home.mjs`
+(`mk_v292_home.cjs`, made-up data); `_Memory/home_test.html` has made-up stats and a named mail account.
+
+## V2.9.2 — Colours and the Life timeline
+
+**The bug.** The `chapter` tool already took `colour` (a hex only) and wrote `life_chapters.colour`, but nothing read it:
+`chapterOut` did not return it, the Time page did not pass it to the Life map, and the map drew every chapter in its
+pillar colour. So the call said "changed" and nothing showed. Now the colour is read from names or hex, saved as
+`#RRGGBB`, drawn (own colour first, then the line's override, then the pillar), echoed (`colour`, `colour_name`,
+`colour_shown`, `subtype`) and returned by `get_timeline`. An unknown word is refused with a hint; `null` or "default"
+clears it.
+
+**One colour helper, `_shared/colour.js` (`PPColour`).** `parse`, `shades`, `readableText`, `tint`, `adjust`, plus
+`subtype`, `SUBTYPE`, `describe`. The Work and Admin round wrote the first version at the same moment; this round
+extended it instead of replacing it (the planner's own names: "light orange" is the school orange #F2B05E, "soft
+purple" the university purple #8B6FD6, "golden yellow" and "admin yellow"; more base names). `PPTime.laneColour` now
+reads names through it, so lines and chapters understand the same words. Loaded once for every page in index.html.
+
+**What can be coloured, and where it is stored.** Chapters (`life_chapters.colour`, older column) and milestones
+(`milestones.colour`, new); lines and sub-lines (`planner_settings.life_lane_colours`, now also keyed by sub-line:
+places.trips, people.friends, work.personal …); row tints (`planner_settings.life_row_tints`, new, `{ input, hex }`).
+Goals and projects belong to the Work and Admin round. *Other options:* one table of colour overrides for everything
+(a second place to look for a chapter's colour); colours only by line (the brief names single chapters).
+
+**Groups.** `chapter` edit takes `chapters` (titles), `match_subtype`, `match_kind`, `match_title`; `milestone` edit
+takes `milestones`, `match_title`, `match_kind`, `match_line`. A group edit changes only colour, sub-type, importance or
+line, never titles or dates, and lists every chapter it changed. Voice: a new tool `colour` (what chapter, milestone,
+line, row or project; name, names, title_has, all_of_subtype, subtype, colour, side). The voice `milestone` takes
+`colour`. Main: lines and row tints through `settings` set planner (`lane_colours`, `row_tints`, `reset_row_tints`).
+
+**Education sub-types.** `life_chapters.subtype`: school, university, course (a check). Kindergarten is said as school
+(the brief gives both the same colour; a fourth value would add nothing). Without its own colour a chapter shows its
+sub-type's colour: school light orange #F2B05E, university purple #8B6FD6, course teal #3A9E95 (the brief named no
+course colour; teal is apart from every pillar). Live data is not changed here; the owner's study chapters get their
+sub-types and colours by tool calls after deploy.
+
+**Admin and Money, two yellows.** `shared/areas.js` has keys `money` (deeper golden: #B08300 light, #E9B52C dark) and
+`admin` (lighter, softer: #C7AE3A light, #F0DD8A dark); `task` keeps the money colour for old pages; Maintenance and
+Home now read as admin (Admin was purple in areas.css by a hand edit; areas.css is generated again). The pillar colours
+are in `PPAreas.PILLAR` and as `--pillar-<key>` variables; the Time page's `--p-money` and `--p-admin` use them.
+Text keeps the darker `-text` shades (4.5 : 1). Pages with their own `--p-admin` (Admin, Home) follow in their rounds.
+
+**Year-only dates.** A year-only date sits on 1 July everywhere on the Life map (`PPTime.anchor`), chapters and
+milestones alike; before, a year-only milestone sat on 1 January while the owner's year-only chapter borders were
+stored on 1 July, so the 2000 move showed half a year early. A year- or month-only milestone on a row where one chapter
+ends and the next begins in that year (or month) snaps onto that border; a move or a milestone linked to a chapter
+also snaps to a chapter start in that year (`PPTime.snapMilestones`). Labels and tooltips say the year ("2000").
+`get_timeline` returns `drawn_at` and `snapped`. *Other option:* 1 January for both (would move every year-only
+chapter border on the map and make all chapters start at the same visual point as a new year).
+
+**Row tints.** Behind each row (its main line and open sub-lines, gutter included) a band in the row's colour at 6 %
+(light) and 8 % (dark): Places neutral grey, Study and work orange, People blue, Health green, Spirit purple (the
+experience purple, since Spirit's own colour is white or grey), Money golden yellow. From `PPAreas.ROW_TINT`; an owner
+tint by voice wins.
+
+**People row.** Three sub-lines, always shown even when empty (the label goes faint): Family, Friends, Relationships.
+The keys stay, so no data remap: people.main is now drawn as the Relationships sub-line (it was the row's main line),
+people.friends Friends (now every person with relationship Friend, not only bands 1–2, since the line is "Friends"),
+people.family Family. The row's own line keeps the general contacts and events. A partner's contacts go on
+Relationships. The voice words friend, family and relationship map to these keys (both connectors).
+
+**Study and work › Projects** is split into Work projects (work.projects) and Personal projects (work.personal, a new
+key on both connectors' line lists), by the project's pillar: Work, or none, is Work; any other pillar is Personal.
+"That's a personal project" by voice moves a project off the Work pillar: to Admin, unless it already had another
+pillar. *Why the pillar and not a new field:* the brief says the pillar decides; a second switch could disagree with it.
+
+**Admin tasks.** At week zoom (when day cells show) dated Admin tasks are small yellow squares in their day's cell,
+done ones faded; tooltip and click open the day. `get_timeline` at zoom week returns `admin_tasks` (id, title, date,
+done). Events and deadlines stay as they were.
+
+**Migration** `20261224023100_v292_colours.sql` (after the round's backup): adds `life_chapters.subtype` (check),
+a `#rrggbb` check on `life_chapters.colour` (not valid, so older values are not checked), `milestones.colour` (check),
+`planner_settings.life_row_tints`. No data change. A missing column gives an error that names the migration.
+
+**Versions and tests.** TIME_VER 28, areas.css ?v=6, areas.js ?v=4; connector version not bumped. Tests:
+`_Memory/tests/mcptest/v292_time.mjs` (`mk_v292_time.cjs`, made-up data: colour save, echo and `get_timeline`, groups,
+sub-type defaults, line words, the project split, the year-only anchor, admin tasks, the voice `colour` tool), and the
+page on `_Memory/time292_test.html` (`mk_time292.js`), checked at desktop and 390 px, light and dark.
+
+### V2.9.2 add-on — Metric lines that stopped early
+
+**Cause.** Two things, both in the Time page's own code (not in a helper the Health page shares). (1) The Time page
+read `health_daily` from 2015 onwards, oldest first, in one request. The server returns at most 1,000 rows per
+request, so the history was cut about 1,000 days after its start, which fell in late November. The same single-read
+cap applied to transactions (`limit(20000)` does not lift the server's cap), day moods, check-ins, day summaries,
+person moments and activities. All of them are now read in pages of 1,000 (`ppAllRows`, ordered, so the pages are
+stable). (2) The sleep and stress band was a weekly mean placed on each week's Monday, so even with all the data it
+ended on the last Monday, not the last day.
+
+**Fix at the source: `PPTime.metricLine(points, { maxGap, window })`** (`_shared/time.js`) builds every metric line
+on the Life map. It averages the days that exist within a 7-day window (it never needs complete days or weeks) and has
+one point per data day, so the line ends on the last data day. A gap of 1 or 2 missing days is bridged: the line goes
+on, and that stretch is drawn dashed. A gap of 3 or more days breaks the line into a new segment. Net worth uses
+`maxGap: Infinity` and no smoothing, because its balance dates are sparse snapshots and breaking them would scatter
+the line. The Spirit curve already runs day by day in `PPSpirit.curve` (gaps skipped in its 7-day mean) and is
+unchanged. Unit tests (made up) in `v292_time.mjs`: 1- and 2-day gaps are bridged, a 3-day gap breaks, the line
+reaches the last day, and the smoothing uses only the days present.
+
+### V2.9.2 add-on — Experiences that last
+
+`experiences.end_date` already exists (since `20261211010100_spirit_data.sql`), so no migration was needed. An
+experience with an end date after its start is drawn as a stretch on Spirit › Experiences, the same way trips and
+milestone stretches are: a bar in the experience purple at least 6 px wide, with the dot at its start still sized by
+how big it was. Hovering shows the dates and who was there (from `experiences.people`). The Time page now reads
+`size` and `people` too; before, `size` was not loaded, so every dot was medium. Without an end date an experience
+stays a dot. The shared geometry is `PPTime.stretchOf(start, end)` → `{ start, end, endExclusive, days }` or null.
+`get_timeline` returns `experiences` (id, title, type, size, date, end_date, stretch, days, people). Test (made up):
+a 3-week trip, a 3-day festival and a concert without an end date.
+
+## V2.9.2 — Health
+
+- **No skin layer any more.** The old "outer" layer is archived (tools/anatomy/archive/outer_layer.js keeps its region list, its part lines and its 2D shapes). The muscle layer is the body's surface. Layers are now muscle, skeleton, organ.
+- **Surface regions on the muscle layer** (shared/body_regions.js R.SURFACE, 29 new): head, face, upper back (one each); upper arm, elbow, hand, hip, groin, front/inner/outer/back of the thigh, knee, shin, ankle, foot (left and right). Chest, belly (abs), back, neck, buttocks (glutes), shoulders, forearms and calves were already muscle regions. Each surface region has a 3D anchor part in shared/region_parts.js.
+- **Skin notes sit on the outside.** R.FACING gives every surface region and muscle group a facing (front, back, inner, outer, up). A muscle-layer note's marker is cast outward from the part's centre in that direction and placed where the ray leaves the body (first hit followed by more than 2.5 cm of air). So a note on the right adductors shows on the inner thigh surface, not inside the leg. Falls back to the old centre-of-part position if no ray hits.
+- **Connector words.** findRegion reads plain words ("upper inner right thigh", "cut on the left forearm", "rash on the belly"): skin words (cut, rash, abscess, spot, bruise, scar...) and soft-tissue words pick the muscle layer and a surface region first; thigh words choose front/inner/outer/back; the side comes from left/right. If a surface region is not yet in the database (migration not run), it saves the anchor part instead so nothing fails. body_note no longer offers the outer layer.
+- **Migration 20261224023050_v292_body_surface** (not run; run after 20261224022900 backup). Copies body_notes, body_regions, body_region_parts into backup_20261224 first, adds the 29 regions and their parts, moves every outer-layer note to the nearest muscle surface region (by an old-region map plus inner/outer/back words for the thigh; side from the old region, then the stored point, then the word "left"), sets the anchor part and clears the old point, then retires the outer regions. Rollback restores from the backup.
+- **No bare dashes on stat cards.** With no 30-day average the card shows the last reading in words ("last <value> · <date>"); with nothing at all it says "No data" and "no reading this week" / "no reading in 30 days". Body Battery uses the day's high, then the curve peak, then the current value, so its average is no longer empty. Active minutes average from one day of data upward (weekly figure = daily mean × 7).
+- **One screen on desktop.** At 1100 px wide and 640 px tall or more the body page is held to the window height: compact stat cards in a 2×2 group, notes take the free height, actions list scrolls inside its frame, section sub-headings hidden, chart view opens as an overlay over the body. Checked with sample data at 1440×900 and 1920×1080 (page height equals window height). Phones still scroll.
+- **Test notices stay in Settings.** A forced test failure from health-ingest sets meta.test and meta.last_test and does not add to the fail streak or fail days. If a real failure is open, a test does not replace it. The page banner skips test failures (flag or the "(This was a test.)" ending, which also hides the old stored test row). A good run clears the flag. Home's sync line needs no change because tests no longer reach fail days.
+- **Recovery paint for Home.** PPBody3D.recoveryPaint(viewer, { sb, today, theme }) reads the last 7 days of workouts and sets, works out recovery per muscle with PPHealthScore.recovery and paints worked today / recovering / fresh. Returns false and leaves the body neutral when there is no data or anything fails.
+- **Chart gaps.** H.linePaths in health/charts.js splits a series into a solid path and dashed bridges: gaps of up to 2 missing days are bridged with a dashed segment, longer gaps break the line. Used by the spark and trend charts. The other Health line drawers already joined across gaps, and the data ranges already reach today. The cause was inside health/*, not a shared helper.
+- **Reads past 1,000 rows are paged.** The server returns at most 1,000 rows per read, so an oldest-first read over a long window lost its newest rows. H.allRows(make) in health/model.js reads page after page with .range(); used for workouts (365 days) and blood pressure (365 days) in the main load, measurements and resting heart rate (730 days) on the body page, weight (400 days) in the stat strip and weight/waist on the sub-page. Reads with short windows (90-day daily rows, activities, 120-day body metrics, 30-day check-ins and Daily log, 62-day meals) stay single reads; set reads go in chunks of 20 workouts. The chart gap rule stays in health/charts.js (H.linePaths, same 2-day rule as PPTime.metricLine) so the Health page does not load the Timeline helper.
+- HEALTH_VER 34. Tests: _Memory/tests/mcptest/v292_health.mjs (made-up data), v28fn.mjs and body6.mjs updated for the new rules.
+
+## V2.9.2 — Work and Admin
+
+- **One tree, built once.** `shared/tree.js` (PPTree) + `shared/tree.css` draw Work, Admin › Projects and Admin › Everything. Flow mode puts goals in columns; canvas mode shows pillars side by side and lets you drag, zoom with the wheel or a pinch, and use "Fit to screen" and "Back to pillars". Each tree remembers what is open (`pp_tree_work`, `pp_tree_admin`, `pp_tree_all`; the canvas also keeps its view). Classes start with `ptr-` because the host pages already use names like `.late` and `.sub`.
+- **Card sizes.**
+  - Goals are big cards showing progress, projects open/done, tasks due this week, the next deadline and the last activity. Google goals show only status and dates.
+  - Projects are medium cards showing status, open tasks and next due.
+  - Tasks are text lines with a tick box and a due date. Tapping a project drops its tasks down: open first, then done, then a "+ task" line. Tapping again folds them.
+- **Colours.** `_shared/colour.js` (PPColour: parse, shades, readableText, tint, adjust) drives every colour.
+  - Each pillar has a base colour, the same one shared/areas.js uses: Work orange, Admin #C7AE3A.
+  - Goals in a pillar get spread shades of that base, in stable created_at order, so the page and the connector compute the same colour.
+  - A goal's projects get shades close to the goal's colour.
+  - A stored colour always wins.
+  - Text on a card is white or near-black, whichever passes WCAG contrast.
+  - The Work timeline keeps its look, but its bars now use the same colours.
+- **Colour by voice.** A colour can be a name, a hex (kept exactly as typed), a relative word ("darker", "lighter", "a bit paler", "much deeper"; each moves the current colour one step), or "automatic" (clears it). Unknown words are refused, with a reply that says so.
+- **Pillar rule (which pillar a project shows on).**
+  - Order: the project's own pillar, then its first old area, then its goal's pillar, then Admin.
+  - Old areas map to pillars as follows: Maintenance/Home/Admin → admin, Career → work, Finance → money, Relationships → people, Sol/Growth/Self → spirit, Health → health, Learning/Skills → skills.
+  - A goal's pillar is its own, then its area, then work if it has a side, then Admin.
+  - If a project's second pillars include admin, it also shows on Admin, marked "also".
+  - Projects that end up with no pillar land on Admin; the Projects view and get_week (`projects_without_pillar`) list them.
+- **Admin, three views** (Week | Projects | Everything; the choice is kept in `pp_admin_view`).
+  - **Week:**
+    - The five counters stay. The Admin counter is now done against planned this week, and planned includes carried-over Admin tasks.
+    - A red "Carried over" strip sits above the board.
+    - An "Unscheduled" panel takes about 30 % of the width. It lists every open Admin task without a date, grouped by project ("no project" last), with no cap. Someday tasks are listed too, marked "someday".
+    - Every task has one-tap Today / Tomorrow / Pick a day / Someday buttons and can be dragged onto a day.
+    - The Home agent's overdue rule in `_shared/planner.js` is kept: missed repeats are not overdue, and stat counts overdue tasks in every pillar.
+  - **Projects:** the Work tree in Admin yellows, sorted by priority, then due date. Overdue items and P0 are marked. Loose tasks sit under their goal.
+  - **Everything:** every pillar → goal → project → task on a canvas. It starts with pillars only.
+- **Google work** shows titles, dates and status only.
+- **Kept but unused:** the old Work mind map (`work/map.js`, `mountOldMap`) and the old Admin `projects()` list, so either can come back without a rewrite.
+- **Connector** (version not bumped):
+  - `project` (create/edit) and `create_project`/`edit_project` take `colour`. Replies echo `colour`, `colour_said`, `pillar` and `second_pillars`.
+  - `create_goal` and `edit_goal` resolve `colour` the same way; `edit_goal` echoes `colour`, `colour_said` and `colour_note`.
+  - `get_project` adds `colour`, `colour_stored` and `pillar_shown`.
+  - `get_week` adds `carried_over`, `unscheduled` and `projects_without_pillar`.
+  - The voice `work` tool takes `item`, `colour`, `pillar` and `also`, and asks which one when two names match closely.
+- **Migration** `20261224023200_v292_work_admin.sql` (idempotent, with a rollback): adds `projects.colour text` with a `#RRGGBB` check. It changes no data, and goals already had `colour`. Colour writes on projects fail until it is applied.
+- **Tests:**
+  - `_Memory/tests/mcptest/mk_v292_work.cjs` builds `v292_work.mjs`.
+  - v292_work, v28, v291_home and planner7 pass.
+  - work7 still fails on old tool counts (133/29) and a date-dependent voice sentence; those checks predate this round.
+
+## V2.9.2 — Putting it together and going live
+- **Migrations, in order:** 022900 (backup), 023050 (body surface), 023100 (colours), 023200 (projects.colour), all in the SQL editor. Each was checked first against the live constraints (the test database has none). For 023050 the editor's "potential issues" dialog was answered with "Run without RLS": the script turns on RLS for its backup tables itself, and its other table is temporary.
+- **Down files keep data.** The colours and Work rollbacks drop new columns. They now copy whatever was set since go-live into `backup_20261224` first (archive, never delete).
+- **index.html line endings.** Git treats index.html as non-text, so it never converts line endings. An edit had saved it with CRLF, which would have made a 46,000-line diff. It was converted back to LF, so the commit shows only the real change.
+- **The V2.3 place test** mocked only Nominatim. Its mock now also answers the Overpass POST that the connector uses since the no-coordinates add-on, and it counts those lookups.
+- **Connector 2.15.0, service worker build `2026-12-06-v2.9.2`.** HEALTH_VER 34; the other page versions as each section notes.

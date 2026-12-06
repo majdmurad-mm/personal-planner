@@ -74,7 +74,20 @@
     var older = (raw.actions || []).filter(function (a) { return !a.archived_at && !a.someday && !a.done && !a.recurrence && day10(a.date) && day10(a.date) < from && day10(a.date) < today; })
       .map(function (a) { return { key: "task:" + a.id, kind: "task", id: a.id, date: day10(a.date), title: a.title, pillar: t.pillarOfAction(a, ix) || null, status: a.status === "waiting" ? "waiting" : "open", overdue: true, movable: true, time: t.mins(a.time_of_day), min: t.dur(a, a.kind || "task").min, parent: a.parent_id ? title[a.parent_id] || null : null }; })
       .sort(function (a, b) { return a.date.localeCompare(b.date); });
-    return { monday: monday, dates: dates, today: today, cards: cards, byDay: byDay, tray: tray, older: older, overdue: cards.filter(function (c) { return c.overdue; }).concat(older), counters: L.counters(raw, monday, cards, S), workSet: S.workSet };
+    // V2.9.2: Unscheduled = every open Admin task without a date (someday ones too, marked), grouped by project, "no project" last
+    var pTitle = {}; (raw.projects || []).forEach(function (p) { pTitle[p.id] = p.title; });
+    var groups = {}, unsched = [];
+    (raw.actions || []).forEach(function (a) {
+      if (a.archived_at || a.done || a.recurrence || day10(a.date) || t.pillarOfAction(a, ix) !== "admin") return;
+      var pid = a.parent_type === "project" && pTitle[a.parent_id] ? a.parent_id : null, gk = pid || "";
+      if (!groups[gk]) { groups[gk] = { project_id: pid, project: pid ? pTitle[pid] : null, tasks: [] }; unsched.push(groups[gk]); }
+      groups[gk].tasks.push({ key: "task:" + a.id, kind: "task", id: a.id, date: null, title: a.title, pillar: "admin", status: a.status === "waiting" ? "waiting" : "open", someday: !!a.someday, movable: true, priority: a.priority || null,
+        goal: a.parent_type === "goal" ? title[a.parent_id] || null : null, min: t.dur(a, a.kind || "task").min, time: null, parent: a.parent_id ? title[a.parent_id] || null : null });
+    });
+    var pr = function (x) { var s2 = String(x || "").toUpperCase(); return s2 === "P0" ? 0 : s2 === "P1" ? 1 : s2 === "P3" ? 3 : 2; };
+    unsched.forEach(function (gr) { gr.tasks.sort(function (x, y) { return (x.someday - y.someday) || pr(x.priority) - pr(y.priority) || String(x.title).localeCompare(String(y.title)); }); });
+    unsched.sort(function (x, y) { return (!x.project_id) - (!y.project_id) || String(x.project).localeCompare(String(y.project)); });
+    return { monday: monday, dates: dates, today: today, cards: cards, byDay: byDay, tray: tray, older: older, unscheduled: unsched, overdue: cards.filter(function (c) { return c.overdue && !c.repeats; }).concat(older), counters: L.counters(raw, monday, cards, S), workSet: S.workSet };
   };
 
   /* the five counters: { key, pillar, label, value, target, display, fraction } (target null = "set") */
@@ -87,7 +100,10 @@
     var moved = 0, weeks = {};
     (raw.tx || []).forEach(function (x) { if (x.internal || x.kind === "internal" || x.kind === "investment" || x.archived_at) return; var d = day10(x.date), a = Math.abs(+x.amount || 0); if (d >= monday && d <= to) moved += a; else if (d < monday && d >= t.add(monday, -56)) { var k = t.monday(d); weeks[k] = (weeks[k] || 0) + a; } });
     var wk = Object.keys(weeks), typical = wk.length ? wk.reduce(function (s, k) { return s + weeks[k]; }, 0) / wk.length : null;
-    var admin = cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task"; }), adminDone = admin.filter(function (c) { return c.status === "done"; }).length;
+    /* V2.9.2: admin tasks done against planned this week, carried-over ones included: planned = every Admin task card of
+       the week (done ones sit on the day they were done) plus every open Admin task carried over from before the week */
+    var carried = (raw.actions || []).filter(function (a) { return !a.archived_at && !a.someday && !a.done && !a.recurrence && day10(a.date) && day10(a.date) < monday && day10(a.date) < today && t.pillarOfAction(a, t.index(raw)) === "admin"; }).length;
+    var admin = cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task"; }), adminDone = admin.filter(function (c) { return c.status === "done"; }).length, adminPlanned = admin.length + carried;
     var h = function (m) { return String(Math.round(m / 6) / 10).replace(".", ","); };
     var eur = function (v) { return Math.round(v).toLocaleString("de-DE") + " €"; };
     var fr = function (v, m) { return m ? Math.max(0, Math.min(1, v / m)) : 0; };
@@ -96,7 +112,7 @@
       { key: "health", pillar: "health", label: "training sessions", value: sessions, target: sGoal, display: sessions + (sGoal == null ? "" : " / " + sGoal), fraction: fr(sessions, sGoal), set: sGoal == null },
       { key: "people", pillar: "people", label: "social contacts", value: contacts, target: null, display: String(contacts), fraction: fr(contacts, 5), set: false },
       { key: "money", pillar: "money", label: "money moved", value: Math.round(moved), target: typical == null ? null : Math.round(typical), display: eur(moved), fraction: fr(moved, typical), set: false, typical: typical },
-      { key: "admin", pillar: "admin", label: "admin tasks done", value: adminDone, target: admin.length, display: adminDone + " / " + admin.length, fraction: fr(adminDone, admin.length), set: false }
+      { key: "admin", pillar: "admin", label: "admin tasks done", value: adminDone, target: adminPlanned, display: adminDone + " / " + adminPlanned, fraction: fr(adminDone, adminPlanned), set: false, carried_over: carried }
     ];
   };
 
@@ -104,8 +120,9 @@
   L.stat = function (raw) {
     var t = T(), mon = t.monday(raw.today), w = L.week(raw, mon), lw = L.week(raw, t.add(mon, -7));
     var admin = w.cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task"; });
-    var overdue = w.overdue.filter(function (c) { return c.pillar === "admin"; });
-    return { done: admin.filter(function (c) { return c.status === "done"; }).length, planned: admin.length, overdue: overdue.length, overdue_items: overdue.map(function (c) { return { id: c.id, title: c.title, date: c.date }; }),
+    var overdue = w.overdue;   // V2.9.2: every overdue task, as on Home and in the week (PPPillars.isOverdue): missed repeats are not counted
+    var ac = w.counters.filter(function (c) { return c.key === "admin"; })[0];
+    return { done: ac.value, planned: ac.target, carried_over: ac.carried_over, overdue: overdue.length, overdue_items: overdue.map(function (c) { return { id: c.id, title: c.title, date: c.date }; }),
       last_week_done: lw.cards.filter(function (c) { return c.pillar === "admin" && c.kind === "task" && c.status === "done"; }).length, as_of: raw.today };
   };
 

@@ -19,10 +19,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="shared/areas.css?v=5">
+<link rel="stylesheet" href="shared/areas.css?v=6">
 <link id="ppuiFonts" rel="stylesheet" href="shared/ui/fonts.css?v=2">
 <link rel="stylesheet" href="shared/ui/tokens.css?v=2">
-<script src="shared/areas.js?v=3"></script>
+<script src="shared/areas.js?v=4"></script>
+<script src="supabase/functions/_shared/colour.js?v=1"></script>
 <script src="shared/nav.js?v=2" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script>
@@ -320,6 +321,8 @@
   /* People, constellation and list views: one full-bleed host; the older header, filters and panels step aside. */
   #peopleSkyHost{ display:none; }
   #peopleSection.ppl-sky{ margin:-32px -40px -70px; }
+  /* V2.9.2: Spirit fills the page edge to edge, so its one-screen dashboard needs no scrolling on desktop */
+  @media (min-width: 821px){ #spiritSection{ margin:-32px -40px -70px; } }
   #peopleSection.ppl-sky > *{ display:none !important; }
   #peopleSection.ppl-sky > #peopleSkyHost{ display:block !important; }
   .main-header{ display:flex; justify-content:space-between; align-items:flex-end; gap:var(--space-5); flex-wrap:wrap; margin-bottom:var(--space-1); }
@@ -5536,6 +5539,8 @@
   if(/^time\//.test(bootHash)){ bootTimeTab = bootHash.slice(5); bootHash = "time"; }
   // Health pages have their own routes (#/health/training …); the Health page reads the rest of the address itself
   if(/^health\//.test(bootHash)) bootHash = "health";
+  // V2.9.2: a person's full page (#people/<id>); the People page reads the id from the address itself
+  if(/^people\//.test(bootHash)) bootHash = "people";
   // Money pages too (#/money/accounts …): the Money page reads the rest of the address itself
   if(/^money\//.test(bootHash)) bootHash = "finance";
   if(/^numbers\/money/.test(bootHash)){ ledgerTab = /balances/.test(bootHash) ? "balances" : "tx"; bootHash = "ledger"; }
@@ -5613,6 +5618,7 @@
     if(name !== "time" && /^#\/?time(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "work" && /^#\/?(work|project\/)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "health" && /^#\/?health(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if(name !== "people" && /^#\/?people\//.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "finance" && /^#\/?money(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "ledger" && /^#\/?numbers\/money/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     var navParent = NAV_PARENT[name] || name, navChild = !!NAV_PARENT[name];
@@ -20481,7 +20487,7 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "33", healthLoading = null;
+  var HEALTH_VER = "34", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
     var files = ["../shared/ui/ppui", "body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "strip", "bodypage", "subpages", "health"];
@@ -20501,7 +20507,7 @@
   }
   /* People page (constellation and list). Same pattern as Health: loaded on first open, in order, and
      versioned against the service worker's cache-first rule: bump PEOPLE_VER with each release of people/*. */
-  var PEOPLE_VER = "19", peopleLoading = null, peopleNotesMemo = null;
+  var PEOPLE_VER = "20", peopleLoading = null, peopleNotesMemo = null;
   // The 3D graph is parked: it only shows after localStorage.setItem("pp_people_3d", "1").
   function people3dEnabled(){ try{ return localStorage.getItem("pp_people_3d") === "1"; } catch(e){ return false; } }
   function peopleLoadScripts(){
@@ -20531,7 +20537,7 @@
       var ids = (j.linkedObjects || []).filter(function(o){ return o && o.kind === "person"; }).map(function(o){ return o.id; });
       var low = ((j.title || "") + " " + (j.text || "")).toLowerCase();
       names.forEach(function(x){ if(ids.indexOf(x.id) === -1 && low.indexOf(x.n) !== -1) ids.push(x.id); });
-      if(ids.length) notes.push({ id:j.id, date:j.date, title:j.title, text:j.text, people:ids });
+      if(ids.length) notes.push({ id:j.id, date:j.date, title:j.title, text:j.text, note_type:j.noteType || "reflection", people:ids });   // V2.9.2: the type keeps journal reflections out of Mentions
     });
     peopleNotesMemo = { key:key, notes:notes };
     return notes;
@@ -21723,7 +21729,7 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "27", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "28", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
   var MOOD_VER = "1", moodLoading = null;
   /* V2.3: PPPlaces (stays, trips, days away), used by the Time page and the Day timeline. Bump PLACES_VER on change. */
@@ -21757,14 +21763,9 @@
     var L = { visits:got[0], pings:got[1], places:got[2], names:got[3], trips:got[5] || [], added:[] };
     if(!L.visits.length && !L.pings.length) return L;
     var D = P.days(L), trips = P.tripsAway(D.days, L.names), looked = 0;
-    for(var i = 0; i < trips.length && looked < 3; i++){
-      if(trips[i].named) continue;
-      try{
-        var res = await fetch(P.reverseUrl(trips[i].lat, trips[i].lng), { headers:{ Accept:"application/json" } }); looked++;
-        if(res.ok){ var row = P.fromNominatim(trips[i].lat, trips[i].lng, await res.json()); var up = await sb.from("location_names").upsert(row, { onConflict:"user_id,key" }); if(!up.error) L.names.push(row); }
-        await new Promise(function(z){ setTimeout(z, 1100); });
-      }catch(e){}
-    }
+    // V2.9.2 add-on: unnamed trips are named by the server (place-names, coordinates in the POST body), never from here
+    var tripSpots = trips.filter(function(t){ return !t.named; }).slice(0, 3).map(function(t){ return { lat:t.lat, lng:t.lng }; });
+    if(tripSpots.length){ try{ var tn = await timeNameSpots(tripSpots); looked = tn.length; tn.forEach(function(row){ L.names.push(row); }); }catch(e){} }
     if(looked) trips = P.tripsAway(D.days, L.names);
     var have = {}; got[4].forEach(function(m){ have[m.legacy_id] = m; });
     for(var j = 0; j < trips.length; j++){
@@ -21811,19 +21812,8 @@
     var r = await fetch(SUPABASE_URL + "/functions/v1/place-names", { method:"POST", headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token, "apikey":SUPABASE_ANON_KEY }, body:JSON.stringify({ spots:spots }) });
     if(!r.ok) return [];
     var j = await r.json().catch(function(){ return {}; }), rows = j.names || [];
-    // the server's lookups are refused (both free geocoders block cloud addresses): look the names up from this browser
-    // instead, one a second, and keep them in the same cache (location_names, owner-only)
-    if(j.blocked && window.PPPlaces){
-      var P = window.PPPlaces, seen = {};
-      for(var i = 0; i < spots.length && i < 12; i++){
-        var k = P.key(spots[i].lat, spots[i].lng); if(seen[k]) continue; seen[k] = 1;
-        try{
-          var res = await fetch(P.reverseUrl(spots[i].lat, spots[i].lng), { headers:{ Accept:"application/json" } });
-          if(res.ok){ var row = P.fromNominatim(spots[i].lat, spots[i].lng, await res.json()); var up = await sb.from("location_names").upsert(row, { onConflict:"user_id,key" }); if(!up.error && (row.name || row.area || row.city)) rows.push(row); }
-        }catch(e){}
-        await new Promise(function(z){ setTimeout(z, 1100); });
-      }
-    }
+    // V2.9.2 add-on: no lookups from this browser any more (a lookup URL would carry the coordinates to a public
+    // service). Places are named only on the server (Overpass by POST, or Geoapify when its key is set) or by voice.
     if(rows.length && timeLocCache && timeLocCache.v){ var have = {}; (timeLocCache.v.names || []).forEach(function(x){ have[x.key] = 1; }); rows.forEach(function(x){ if(!have[x.key]) timeLocCache.v.names.push(x); }); }
     return rows;
   }
@@ -21850,22 +21840,24 @@
       rows(sb.from("life_chapters").select("*").is("archived_at", null)),
       rows(sb.from("milestones").select("*").is("archived_at", null)),
       one(sb.from("planner_settings").select("*").maybeSingle()),
-      rows(sb.from("health_daily").select("date,bed_time,wake_time,bed_time_corrected,wake_time_corrected,sleep_minutes,sleep_minutes_corrected,sleep_score,body_battery_now,body_battery_high,training_readiness,stress_avg").is("archived_at", null).gte("date", "2015-01-01").order("date")),
+      // V2.9.2 add-on: these tables grow by a row a day or more; the server returns at most 1,000 rows per request, so a
+      // single read stopped the oldest-first health history (and with it the sleep and stress line) in late Nov. Paged now.
+      ppAllRows(function(a, b){ return sb.from("health_daily").select("date,bed_time,wake_time,bed_time_corrected,wake_time_corrected,sleep_minutes,sleep_minutes_corrected,sleep_score,body_battery_now,body_battery_high,training_readiness,stress_avg").is("archived_at", null).gte("date", "2015-01-01").order("date").range(a, b); }),
       rows(sb.from("fin_transactions").select("date,amount,kind,internal").is("archived_at", null).eq("date", today)),
       one(sb.from("health_settings").select("*").maybeSingle()),
       rows(sb.from("health_status").select("status,start_date,end_date").is("archived_at", null)),
-      rows(sb.from("fin_transactions").select("date,amount,kind,internal").is("archived_at", null).gte("date", "2015-01-01").limit(20000)),
+      ppAllRows(function(a, b){ return sb.from("fin_transactions").select("date,amount,kind,internal").is("archived_at", null).gte("date", "2015-01-01").order("date").order("id").range(a, b); }),
       rows(sb.from("activity_log").select("table_name,row_id,op,before,after,created_at,undone_at").eq("table_name", "people").eq("op", "update").order("created_at", { ascending:false }).limit(5000)),
-      rows(sb.from("health_checkins").select("date,mood,energy,emotion,emotion2,source").is("archived_at", null)),
-      rows(sb.from("day_summaries").select("date,cards").is("archived_at", null)),
-      rows(sb.from("day_moods").select("date,amplitude,emotion,emotion2,status,archived_at").is("archived_at", null)),
+      ppAllRows(function(a, b){ return sb.from("health_checkins").select("date,mood,energy,emotion,emotion2,source").is("archived_at", null).order("date").order("id").range(a, b); }),
+      ppAllRows(function(a, b){ return sb.from("day_summaries").select("date,cards").is("archived_at", null).order("date").range(a, b); }),
+      ppAllRows(function(a, b){ return sb.from("day_moods").select("date,amplitude,emotion,emotion2,status,archived_at").is("archived_at", null).order("date").order("id").range(a, b); }),
       // V2.5: the Life map's sub-lines
-      rows(sb.from("person_moments").select("date,person_id,is_contact,kind,archived_at").is("archived_at", null).limit(5000)),
-      rows(sb.from("experiences").select("id,date,end_date,title,type,status,archived_at").is("archived_at", null)),
+      ppAllRows(function(a, b){ return sb.from("person_moments").select("date,person_id,is_contact,kind,archived_at").is("archived_at", null).order("date").order("id").range(a, b); }),
+      rows(sb.from("experiences").select("id,date,end_date,title,type,status,size,people,archived_at").is("archived_at", null)),
       rows(sb.from("fin_loans").select("lender,start_date,end_date")),
       rows(sb.from("fin_net_worth").select("as_of,net_worth").order("as_of")),
       rows(sb.from("people").select("id,relationship,band").is("archived_at", null)),
-      rows(sb.from("activities").select("date,archived_at").is("archived_at", null)),
+      ppAllRows(function(a, b){ return sb.from("activities").select("date,archived_at").is("archived_at", null).order("date").order("id").range(a, b); }),
       // V2.7: the people on each milestone (trip companions)
       rows(sb.from("milestone_people").select("milestone_id,person_id,role").is("archived_at", null))
     ]);
@@ -21980,7 +21972,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "16", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "17", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -21999,11 +21991,17 @@
   /* The stat contract on the page: one function per pillar, named as in pillars.stat_function. Each returns
      { pillar, value, display, label, trend, trend_good, as_of, status, note }. Not built yet = no function here. */
   window.PPStats = {
+    /* V2.9.2: the Health score (PPHealthScore), read and built exactly as the connector's get_health_stat
+       (PPPillars.HEALTH_READS / healthScoreFrom), readiness alongside: Home, Character and get_character agree */
     get_health_stat: async function(){
-      var today = todayStr(), from = dateToLocalStr(new Date(Date.now() - 36 * 864e5));
-      var r = await sb.from("health_daily").select("date,sleep_score,resting_hr,hrv_avg,body_battery_high,stress_avg").is("archived_at", null).gte("date", from);
-      if(r.error) throw r.error;
-      return window.PPPillars.healthStat(r.data || [], today);
+      if(!window.PPPillars) await homeLoadScripts();
+      if(!window.PPHealthScore) await ppScript("supabase/functions/_shared/healthscore.js?v=" + HOME_VER);
+      var P = window.PPPillars, R = P.HEALTH_READS, today = todayStr();
+      var read = function(k){ var x = R[k], q = sb.from(x.table).select(x.select).is("archived_at", null); if(x.back) q = q.gte("date", dateToLocalStr(new Date(new Date(today + "T12:00:00").getTime() - x.back * 864e5))); if(k === "actions") q = q.eq("done", false); return q.then(function(r){ if(r.error && k === "days") throw r.error; return r.error ? [] : (r.data || []); }); };
+      var g = await Promise.all([read("days"), read("workouts"), read("meals"), read("status"), read("notes"), read("actions"), read("appointments"),
+        sb.from("health_settings").select("calorie_target").maybeSingle().then(function(r){ return r.error ? null : r.data; }, function(){ return null; })]);
+      var h = P.healthScoreFrom(window.PPHealthScore, { today:today, days:g[0], workouts:g[1], meals:g[2], status:g[3], notes:g[4], actions:g[5], appointments:g[6], settings:g[7] });
+      return P.healthStatFull(window.PPHealthScore, h, g[0], today);
     },
     get_money_stat: async function(){
       await finAccScripts();
@@ -22034,9 +22032,12 @@
         rows(sb.from("journal").select("date,sentiment,note_type,archived_at").is("archived_at", null).gte("date", from)),
         rows(sb.from("experiences").select("*").is("archived_at", null)),
         rows(sb.from("spirit_settings").select("*").limit(1)),
-        rows(sb.from("health_daily").select("date,sleep_score,stress_avg").is("archived_at", null).gte("date", from))
+        rows(sb.from("health_daily").select("date,sleep_score,stress_avg").is("archived_at", null).gte("date", from)),
+        // V2.9.2: the Spirit highs and lows too, as the connector's spiritRaw(), so the curve and the stat agree
+        rows(sb.from("milestones").select("id,title,date,year,month,until,ongoing,direction,strength,archived_at").is("archived_at", null).not("direction", "is", null)),
+        rows(sb.from("life_chapters").select("id,title,start_date,end_date,direction,strength,archived_at").is("archived_at", null).not("direction", "is", null))
       ]);
-      var raw = { moods:got[0], checkins:got[1], summaries:got[2], journal:got[3], experiences:got[4], settings:got[5][0] || null, health:got[6] };
+      var raw = { moods:got[0], checkins:got[1], summaries:got[2], journal:got[3], experiences:got[4], settings:got[5][0] || null, health:got[6], milestones:got[7], chapters:got[8] };
       return window.PPPillars.spiritStat(window.PPSpirit.stat(raw, today));
     },
     /* Planner: admin tasks done this week against planned, plus overdue Planner tasks (PPPlan, _shared/planner.js) */
@@ -22050,8 +22051,7 @@
     get_work_stat: async function(){
       await workLoadScripts();
       if(!window.PPPillars) await homeLoadScripts();
-      var raw = await workFetch(), M = window.PPWork.map(raw, raw.today), open = M.loose.length, next = null;
-      M.goals.forEach(function(g){ open += g.tasks.length; g.projects.forEach(function(p){ open += p.open.length; if(p.deadline && p.deadline.date >= raw.today && (!next || p.deadline.date < next.date)) next = { title:p.deadline.kind === "project due" ? p.title : p.deadline.title, date:p.deadline.date }; }); });
+      var raw = await workFetch(), w = window.PPPillars.workOpen(window.PPWork.map(raw, raw.today), raw.today), open = w.open, next = w.next;   // V2.9.2: the same count as the connector
       return window.PPPillars.workStat({ open:open, next:next, hours:raw.workHoursSet && raw.hoursWeek ? { done:raw.hoursWeek.done } : null, as_of:raw.today });
     },
     get_time_stat: async function(){
@@ -22117,7 +22117,7 @@
     var c = homeFresh(); if(c.settings) return c.settings;
     c.settings = Promise.all([
       sb.from("planner_settings").select("*").maybeSingle().then(function(r){ return r.error ? null : r.data; }, function(){ return null; }),
-      homeRows(sb.from("comm_accounts").select("id,status,last_error,archived_at").is("archived_at", null))
+      homeRows(sb.from("comm_accounts").select("id,provider,address,label,status,last_error,archived_at").is("archived_at", null))
     ]).then(function(r){ return { planner:r[0], mail:r[1] }; });
     return c.settings;
   }
@@ -22140,7 +22140,8 @@
       var waiting = [], props = inboxPending().length;
       if(props) waiting.push(props + (props === 1 ? " suggestion to approve" : " suggestions to approve"));
       var bad = (set.mail || []).filter(function(m){ return m.status === "error" || (m.last_error && m.status !== "ok" && m.status !== "connected"); });
-      if(bad.length) waiting.push(bad.length === 1 ? "a mail account did not sync" : bad.length + " mail accounts did not sync");
+      // V2.9.2: each failing mail account by name, with a link to where it is fixed (Communication)
+      bad.forEach(function(m){ waiting.push({ text:"the mail account " + (m.label || m.address || m.provider || "without a name") + " did not sync", go:"comm", label:"Fix in Communication" }); });
       Object.keys(sync).forEach(function(k){ var s = sync[k]; if(s && s.service && B.failing(s) && !/^(garmin|spotify)$/.test(s.service) && !/bank|fin|gocardless|enable/i.test(s.service)) waiting.push("the " + s.service + " sync failed"); });
       var main = d.mainId ? d.items.filter(function(i){ return i.id === d.mainId; })[0] : null;
       return B.needsMe({ today:today, nowMin:now.getHours() * 60 + now.getMinutes(), occs:occs, overdue:overdue, work:work, waiting:waiting, main:main ? { id:main.id, title:main.title } : null });
@@ -22160,25 +22161,36 @@
       homeRows(sb.from("health_daily").select("date,bed_time,wake_time,bed_time_corrected,wake_time_corrected").is("archived_at", null).gte("date", since)),
       homeRows(sb.from("fin_transactions").select("date,amount,kind,internal,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
       homeRows(sb.from("person_moments").select("date,person_id,is_contact,kind,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
-      homeSpirit(today).catch(function(){ return null; }), pillarList()
+      homeSpirit(today).catch(function(){ return null; }), pillarList().then(homeStats)
     ]).then(function(g){
       var T = { today:today, nowMin:now.getHours() * 60 + now.getMinutes(), settings:g[8] && g[8].planner, actions:g[1], events:g[2], habits:g[3], ticks:g[4], workouts:g[5], goals:g[6], projects:g[7], chapters:g[9], milestones:[], sleep:g[10] };
-      return B.week({ today:today, pillars:g[14], T:window.PPTime, raw:{ workouts:g[5], spend:g[11], moments:g[12], experiences:g[13] ? g[13].raw.experiences : [], actions:g[1], projects:g[7], goals:g[6], T:T } });
+      return B.week({ today:today, pillars:g[14].list, stats:g[14].stats, T:window.PPTime, raw:{ workouts:g[5], spend:g[11], moments:g[12], experiences:g[13] ? g[13].raw.experiences : [], actions:g[1], projects:g[7], goals:g[6], T:T } });
     });
+  }
+  /* V2.9.2: each pillar's own stat (PPStats, the functions the Character view and the pillar pages read; the connector's
+     get_character builds the same numbers from the same shared code). A stat that fails or takes over 12 s is left out:
+     its row keeps the week line. */
+  function homeStats(list){
+    var stats = {};
+    return Promise.all(list.map(function(p){
+      var fn = window.PPStats[p.stat_function]; if(!fn) return null;
+      return Promise.race([Promise.resolve().then(fn), new Promise(function(res){ setTimeout(function(){ res(null); }, 12000); })]).then(function(v){ if(v) stats[p.key] = v; }, function(e){ console.warn("Home: stat " + p.key, e); });
+    })).then(function(){ return { list:list, stats:stats }; });
   }
   // the thin sync line, one "since yesterday" line, and the 21:00 nudge
   function homeExtras(){
     var B = window.PPHomeBrief, today = todayStr(), yday = B.addDays(today, -1) + "T00:00:00", now = new Date();
     return Promise.all([
       loadSyncStatus().catch(function(){ return null; }),
-      homeRows(sb.from("experiences").select("id,title,created_at,archived_at").is("archived_at", null).gte("created_at", yday)),
-      homeRows(sb.from("milestones").select("id,title,kind,created_at,archived_at").is("archived_at", null).gte("created_at", yday)),
+      // V2.9.2: by the date a thing happened (yesterday or today), never the date its record was saved
+      homeRows(sb.from("experiences").select("id,title,date,status,archived_at").is("archived_at", null).gte("date", B.addDays(today, -1)).lte("date", today)),
+      homeRows(sb.from("milestones").select("id,title,kind,date,archived_at").is("archived_at", null).gte("date", B.addDays(today, -1)).lte("date", today)),
       homeRows(sb.from("music_artists").select("name,first_played_at").gte("first_played_at", yday).limit(5)),
       homeRows(sb.from("day_summaries").select("date,cards,archived_at").is("archived_at", null).eq("date", today))
     ]).then(function(r){
-      var since = B.sinceYesterday(r[1].map(function(e){ return { kind:"experience", text:"a new experience, " + e.title, at:e.created_at }; })
-        .concat(r[2].filter(function(m){ return /trip|travel/i.test(String(m.kind || "")); }).map(function(m){ return { kind:"trip", text:"a trip found, " + m.title, at:m.created_at }; }))
-        .concat(r[3].map(function(a){ return { kind:"music", text:"new music, " + a.name, at:a.first_played_at }; })));
+      var since = B.sinceYesterday(r[1].filter(function(e){ return e.status !== "planned"; }).map(function(e){ return { kind:"experience", text:"a new experience, " + e.title, at:e.date }; })
+        .concat(r[2].filter(function(m){ return /trip|travel/i.test(String(m.kind || "")); }).map(function(m){ return { kind:"trip", text:"a trip, " + m.title, at:m.date }; }))
+        .concat(r[3].map(function(a){ return { kind:"music", text:"new music, " + a.name, at:a.first_played_at ? dateToLocalStr(new Date(a.first_played_at)) : null }; })), today);
       return { sync:r[0] ? B.syncProblem(r[0]) : null, since:since, nudge:B.summaryNudge({ nowMin:now.getHours() * 60 + now.getMinutes(), summaries:r[4] }) };
     });
   }
@@ -22209,11 +22221,12 @@
       if(activeSection !== "character") return;
       if(homeHandles.character){ homeHandles.character.update({ theme:currentTheme(), today:todayStr(), pillars:list }); return; }
       homeHandles.character = window.PPHome.mount(host, {
-        css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=5", theme:currentTheme(), today:todayStr(), pillars:list,
+        css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=6", theme:currentTheme(), today:todayStr(), pillars:list,
         load:{ how:homeHow, needs:homeNeeds, week:homeWeek, extras:homeExtras },
         body3d:homeBody3d, onTheme:function(t){ if(homeHandles.body3d) homeHandles.body3d.setTheme(t); },
         onOpenBody:function(){ pillarPageAct("go", "health/body"); },
         onToggle:homeToggle, onOpenItem:homeOpenItem, onOpenPillar:homeOpenPillar, onOpenThings:function(){ showSection("command"); },
+        onGo:function(section){ if(/^(comm|settings|command)$/.test(String(section))) showSection(section); },   // V2.9.2: "Waiting on you" links
         // the Character view (the link at the bottom of Home)
         character:{
           // V2.9.1: the Garmin warning on the Health tile after failures on three separate days (meta.fail_days; the old streak when it is absent)
@@ -22345,7 +22358,7 @@
     homeLoadScripts().then(function(){
       if(activeSection !== name) return;
       if(homeHandles[name]){ homeHandles[name].update({ theme:currentTheme(), model:modelFn }); return; }
-      homeHandles[name] = window.PPPillarPage.mount(host, { css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=5", theme:currentTheme(), model:modelFn, onAct:pillarPageAct });
+      homeHandles[name] = window.PPPillarPage.mount(host, { css:"home/home.css?v=" + HOME_VER, areasCss:"shared/areas.css?v=6", theme:currentTheme(), model:modelFn, onAct:pillarPageAct });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">This page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
@@ -22355,7 +22368,7 @@
      What lifts you; the numbers come from PPSpirit (supabase/functions/_shared/spirit.js), the same code as the
      connector. The page reads and writes its own tables; the journal only changes when the owner clicks
      [ Add to journal ] on a suggestion. The old placeholder (spiritModel) is kept, unused. Bump SPIRIT_VER on changes. */
-  var SPIRIT_VER = "6", spiritLoading = null, spiritHandle = null, spiritWantView;   // no initializer: the boot route (#spirit/music) sets it before this line runs
+  var SPIRIT_VER = "7", spiritLoading = null, spiritHandle = null, spiritWantView;   // no initializer: the boot route (#spirit/music) sets it before this line runs
   function spiritLoadScripts(){
     if(window.PPSpiritPage && window.PPSpirit && window.PPMatrix) return Promise.resolve();
     if(spiritLoading) return spiritLoading;
@@ -22635,13 +22648,13 @@
   /* Planner (Planner V2, 3 Dec): planner/planner.js draws the weekly planner and the admin projects; the week comes from
      PPPlan (supabase/functions/_shared/planner.js, on top of PPTime), the same code as the connector. Status, moves and
      new tasks touch one row, by id, and can be undone. Bump PLAN_VER with each release of planner/*. */
-  var PLAN_VER = "3", planLoading = null, planHandle = null;
+  var PLAN_VER = "4", planLoading = null, planHandle = null;
   function planLoadScripts(){
-    if(window.PPPlanPage && window.PPPlan && window.PPTime && window.PPWorkIcons) return Promise.resolve();
+    if(window.PPPlanPage && window.PPPlan && window.PPTime && window.PPWorkIcons && window.PPWork && window.PPTree && window.PPColour) return Promise.resolve();
     if(planLoading) return planLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
     planLoading = (window.PPTime ? Promise.resolve() : ppMoodReady().then(function(){ return one("supabase/functions/_shared/time.js?v=" + TIME_VER); })).then(function(){ return one("supabase/functions/_shared/planner.js?v=" + PLAN_VER); })
-      .then(function(){ return window.PPWorkIcons ? null : one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("planner/planner.js?v=" + PLAN_VER); });
+      .then(function(){ return window.PPWorkIcons ? null : one("work/icons.js?v=" + WORK_VER); }).then(function(){ return window.PPColour ? null : one("supabase/functions/_shared/colour.js?v=" + WORK_VER); }).then(function(){ return window.PPWork ? null : one("supabase/functions/_shared/work.js?v=" + WORK_VER); }).then(function(){ return window.PPTree ? null : one("shared/tree.js?v=" + WORK_VER); }).then(function(){ return one("planner/planner.js?v=" + PLAN_VER); });
     planLoading.catch(function(){ planLoading = null; });
     return planLoading;
   }
@@ -22650,11 +22663,11 @@
     var one = function(q){ return q.then(function(r){ return r.error ? null : (r.data || null); }, function(){ return null; }); };
     var today = todayStr(), since = dateToLocalStr(new Date(Date.now() - 120 * 864e5));
     var got = await Promise.all([
-      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,pillar,status").is("archived_at", null)),
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,pillar,status,priority,created_at").is("archived_at", null)),
       rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions,pillar").is("archived_at", null)),
       rows(sb.from("habits").select("*")), rows(sb.from("tracker_entries").select("variable_id,date,value").gte("date", since)),
       rows(sb.from("workouts").select("id,date,started_at,duration_minutes,routine,title,archived_at").is("archived_at", null).gte("date", since)),
-      rows(sb.from("goals").select("id,title,category,pillar,archived_at")), rows(sb.from("projects").select("*").is("archived_at", null)),
+      rows(sb.from("goals").select("*")), rows(sb.from("projects").select("*").is("archived_at", null)),   // V2.9.2: the trees need colour, side, due and priority
       one(sb.from("planner_settings").select("*").maybeSingle()), one(sb.from("health_settings").select("sessions_goal").maybeSingle()),
       rows(sb.from("activity_log").select("row_id,after,before,undone_at,created_at").eq("table_name", "people").eq("op", "update").gte("created_at", since).limit(5000)),
       rows(sb.from("fin_transactions").select("date,amount,kind,internal,archived_at").is("archived_at", null).gte("date", since).limit(20000))
@@ -22700,14 +22713,33 @@
     loadAll().then(renderStats).catch(function(){});
     return res.data;
   }
+  // V2.9.2: one-tap "someday" (no date, kept as someday) and a task added under a goal or project from the Admin trees
+  async function planSomeday(c){
+    var was = await sb.from("actions").select("date,someday").eq("id", c.id).single();
+    var r = await sb.from("actions").update({ date:null, someday:true }).eq("id", c.id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't move"); throw new Error("That could not be moved."); }
+    if(was.data) pushUndo("move " + (c.title || "a task") + " to someday", async function(){ await sb.from("actions").update({ date:was.data.date, someday:was.data.someday }).eq("id", c.id); if(planHandle) planHandle.update({ refresh:true }); });
+    loadAll().then(renderStats).catch(function(){});
+  }
+  async function planAddUnder(to, title){
+    var parent = await sb.from(to.kind === "goal" ? "goals" : "projects").select("*").eq("id", to.id).single();
+    var pil = parent.data && parent.data.pillar ? (parent.data.pillar === "planner" ? "admin" : parent.data.pillar) : "admin";
+    var area = { health:"Health", money:"Finance", work:"Career", people:"Relationships", spirit:"Sol", admin:"Maintenance" }[pil] || "Maintenance";
+    var res = await safeInsert("actions", { title:title, date:null, parent_type:to.kind, parent_id:to.id, priority:"P2", category:area, pillar:pil, kind:"task", source:"me" }, state.actions);
+    if(res.error){ dbErrorToast(res.error, "Couldn't add"); throw new Error("That task could not be added."); }
+    pushUndo("add a task", async function(){ await sb.from("actions").update({ archived_at:new Date().toISOString() }).eq("id", res.data.id); if(planHandle) planHandle.update({ refresh:true }); });
+    loadAll().then(renderStats).catch(function(){});
+    return res.data;
+  }
   function renderPlan(){
     if(activeSection !== "plan") return;
     var host = document.getElementById("planSection"), want = planWant; planWant = null;
     planLoadScripts().then(function(){
       if(activeSection !== "plan") return;
       if(planHandle){ planHandle.update({ theme:currentTheme(), today:todayStr(), week:want && want.week || null, refresh:true }); return; }
-      planHandle = window.PPPlanPage.mount(host, { css:"planner/planner.css?v=" + PLAN_VER, uiBase:"shared/ui/", ver:"2", theme:currentTheme(), today:todayStr(), week:want && want.week || null, load:planFetch, toast:toast,
+      planHandle = window.PPPlanPage.mount(host, { css:"planner/planner.css?v=" + PLAN_VER, treeCss:"shared/tree.css?v=" + WORK_VER, uiBase:"shared/ui/", ver:"2", theme:currentTheme(), today:todayStr(), week:want && want.week || null, load:planFetch, toast:toast,
         onStatus:planStatus, onMove:planMove, onAdd:planAdd, onNewProject:planNewProject, onSetIcon:workSetIcon, onUploadIcon:workUploadIcon,
+        onSomeday:planSomeday, onAddUnder:planAddUnder, onTick:function(id, done){ return workSaveTask(id, { status:done ? "done" : "open" }); }, onOpenGoal:function(id){ openGoalDetailPage(id); },
         onOpenItem:function(id){ homeOpenItem(id); }, onOpenProject:function(id){ openProjectPage(id); } });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Planner couldn’t load. Check your connection and open it again.</div>';
@@ -22769,12 +22801,12 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "16", workLoading = null, workHandle = null;
+  var WORK_VER = "17", workLoading = null, workHandle = null;
   function workLoadScripts(){
-    if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap) return Promise.resolve();
+    if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap && window.PPTree && window.PPColour) return Promise.resolve();
     if(workLoading) return workLoading;
     var one = function(src){ return new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ reject(new Error(src)); }; document.head.appendChild(el); }); };
-    workLoading = one("supabase/functions/_shared/work.js?v=" + WORK_VER).then(function(){ return one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("work/map.js?v=" + WORK_VER); }).then(function(){ return one("work/gantt.js?v=" + WORK_VER); }).then(function(){ return one("work/work.js?v=" + WORK_VER); });
+    workLoading = (window.PPColour ? Promise.resolve() : one("supabase/functions/_shared/colour.js?v=" + WORK_VER)).then(function(){ return one("supabase/functions/_shared/work.js?v=" + WORK_VER); }).then(function(){ return window.PPTree ? null : one("shared/tree.js?v=" + WORK_VER); }).then(function(){ return one("work/icons.js?v=" + WORK_VER); }).then(function(){ return one("work/map.js?v=" + WORK_VER); }).then(function(){ return one("work/gantt.js?v=" + WORK_VER); }).then(function(){ return one("work/work.js?v=" + WORK_VER); });
     workLoading.catch(function(){ workLoading = null; });
     return workLoading;
   }
@@ -22931,7 +22963,7 @@
       if(activeSection !== "work") return;
       if(workHandle){ workHandle.update(Object.assign({ theme:currentTheme(), refresh:true }, want ? { project:want.project || null } : {})); if(want) setHash(want.project ? "project" : "overview", want.project); return; }
       workHandle = window.PPWorkPage.mount(host, {
-        css:"work/work.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=5", uiBase:"shared/ui/", ver:WORK_VER, theme:currentTheme(), project:want && want.project || null, load:workFetch,
+        css:"work/work.css?v=" + WORK_VER, treeCss:"shared/tree.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=6", uiBase:"shared/ui/", ver:WORK_VER, theme:currentTheme(), project:want && want.project || null, load:workFetch,
         onSavePos:workSavePos, onTidy:workTidy, onMoveTask:workMoveTask, onSaveTask:workSaveTask, onSetIcon:workSetIcon, onUploadIcon:workUploadIcon, onUndo:performUndo,
         onGo:function(where){ pillarPageAct("go", where); },
         onRoute:setHash, onSaveProject:workSaveProject, onCreateProject:workCreateProject, onArchiveProject:workArchiveProject, onAddTask:workAddTask,
@@ -23111,14 +23143,8 @@
   async function dayNameStays(date, raw){
     var P = window.PPPlaces; if(!P || !raw || !raw.loc || dayNaming[date]) return; dayNaming[date] = 1;
     var need = P.missing(P.day(date, raw.loc).stays, raw.loc.places, raw.loc.names).slice(0, 4), added = 0;
-    for(var i = 0; i < need.length; i++){
-      try{
-        if(i) await new Promise(function(z){ setTimeout(z, 1100); });
-        var res = await fetch(P.reverseUrl(need[i].lat, need[i].lng), { headers:{ Accept:"application/json" } }); if(!res.ok) continue;
-        var row = P.fromNominatim(need[i].lat, need[i].lng, await res.json());
-        var up = await sb.from("location_names").upsert(row, { onConflict:"user_id,key" }); if(!up.error) added++;
-      }catch(e){}
-    }
+    // V2.9.2 add-on: named by the server (place-names, coordinates in the POST body), never from this browser
+    if(need.length){ try{ added = (await timeNameSpots(need.map(function(s){ return { lat:s.lat, lng:s.lng }; }))).length; }catch(e){} }
     if(added && dayHandle && activeSection === "day") dayHandle.update({ refresh:true, force:true });
   }
   function renderDay(){

@@ -39,7 +39,7 @@
    drawn while the page is hidden or the viewer is off screen, and with reduced motion the camera jumps instead of
    flying. */
 (function () {
-  var P_BASE_HEX;
+  var P_BASE_HEX, SELF_SRC = (document.currentScript && document.currentScript.src) || "";
   var THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.160.0/";
   var NAMES = { outer: "Outer body", muscles: "Muscles", skeleton: "Skeleton", organs: "Organs" };
   /* a matte, neutral finish like an architect's study model: plaster muscles (soft grey in dark mode), bone-white
@@ -87,6 +87,58 @@
   P.START = ["muscles", "skeleton", "organs"];
   /* the plain colours, for pages that paint parts (the load ramp starts here) */
   P.baseColor = function (layer, theme) { var c = P_BASE_HEX[theme === "dark" ? "dark" : "light"][layer]; return c == null ? null : "#" + ("00000" + c.toString(16)).slice(-6); };
+  /* V2.9.2: recovery colours for a viewer outside the Health page (Home's small body). It reads the owner's workouts
+     and sets of the last 7 days through the given Supabase client (RLS: own rows), runs the same recovery model as
+     the Health page's Recovery view (PPHealthScore.recovery in supabase/functions/_shared/healthscore.js) and paints
+     the muscles: worked today red, recovering amber, fresh green; muscles not trained in 7 days keep the plain model
+     colour. Without a client, data or the helper scripts it leaves the body neutral. Resolves true when it painted.
+     PPBody3D.recoveryPaint(viewer, { sb, today, theme, userId? }) */
+  var REC_STOPS = { light: ["#3E9E58", "#E2B12A", "#C9402E"], dark: ["#5CCB89", "#EBC34B", "#EE6B56"] };   // the page's LOAD_STOPS
+  function hexMix(a, b, t) { var q = function (h, i) { return parseInt(h.slice(1 + i * 2, 3 + i * 2), 16); }; return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round(q(a, i) + (q(b, i) - q(a, i)) * t).toString(16)).slice(-2); }).join(""); }
+  P.recoveryColor = function (r, theme) { var c = REC_STOPS[theme === "dark" ? "dark" : "light"]; return r.state === "today" ? c[2] : r.state === "recovering" ? hexMix(c[1], c[2], Math.max(0, Math.min(1, r.fatigue || 0)) * 0.55) : c[0]; };
+  /* the built-in exercise → muscles fallback (a copy of EX in health/model.js; exercise_muscle_map rows win) */
+  var EX_FALLBACK = { "incline chest press": ["chest", ["shoulders", "triceps"]], "chest press": ["chest", ["triceps", "shoulders"]], "lat pulldown": ["lats", ["biceps"]], "shoulder press": ["shoulders", ["triceps"]], "leg press": ["quads", ["glutes", "hamstrings"]],
+    "bicep curl": ["biceps", []], "ab crunch": ["abs", []], "crunch": ["abs", []], "seated row": ["lats", ["biceps", "rear"]], "lateral raise": ["shoulders", []], "leg curl": ["hamstrings", []], "triceps extension": ["triceps", []],
+    "back extension": ["lower_back", ["glutes"]], "reverse butterfly": ["rear", ["traps"]], "reverse fly": ["rear", ["traps"]], "butterfly": ["chest", []], "pec deck": ["chest", []], "leg extension": ["quads", []], "hip thrust": ["glutes", ["hamstrings"]],
+    "rowing machine": ["lats", ["lower_back", "quads", "hamstrings", "glutes", "biceps"]], "rowing": ["lats", ["lower_back", "quads", "hamstrings", "glutes", "biceps"]], "swimming": ["shoulders", ["lats", "lower_back", "abs", "obliques"]] };
+  function needScript(globalName, rel) {
+    if (window[globalName]) return Promise.resolve(true);
+    var src; try { src = new URL(rel, SELF_SRC || location.href).href; } catch (e) { return Promise.resolve(false); }
+    return new Promise(function (res) { var sc = document.createElement("script"); sc.src = src; sc.onload = function () { res(!!window[globalName]); }; sc.onerror = function () { res(false); }; document.head.appendChild(sc); });
+  }
+  P.recoveryPaint = function (v, ctx) {
+    ctx = ctx || {}; var sb = ctx.sb, theme = ctx.theme === "dark" ? "dark" : "light";
+    if (!v || !sb || !sb.from) return Promise.resolve(false);
+    var now = Date.now(), today = ctx.today ? new Date(String(ctx.today).slice(0, 10) + "T12:00:00") : new Date(now);
+    var from = new Date(today.getTime() - 7 * 864e5), fromIso = from.getFullYear() + "-" + ("0" + (from.getMonth() + 1)).slice(-2) + "-" + ("0" + from.getDate()).slice(-2);
+    var mine = function (q) { return ctx.userId ? q.eq("user_id", ctx.userId) : q; }, rows = function (r) { return r && !r.error && r.data ? r.data : []; };
+    return Promise.all([needScript("PPMuscleParts", "../shared/muscle_parts.js"), needScript("PPHealthScore", "../supabase/functions/_shared/healthscore.js"),
+      mine(sb.from("workouts").select("id,date,started_at,duration_minutes")).is("archived_at", null).gte("date", fromIso).then(rows, function () { return []; }),
+      mine(sb.from("exercise_muscle_map").select("exercise_key,primary_muscle,secondary_muscles")).then(rows, function () { return []; })])
+      .then(function (r) {
+        var MP = window.PPMuscleParts, HS = window.PPHealthScore, ws = r[2], map = {};
+        if (!MP || !HS || !HS.recovery || !ws.length) return false;
+        r[3].forEach(function (m) { map[String(m.exercise_key).toLowerCase()] = [m.primary_muscle, m.secondary_muscles || []]; });
+        var EX = (window.PPH && window.PPH.EX) || EX_FALLBACK, EXK = Object.keys(EX);
+        var musclesOf = function (name) { var k = String(name || "").toLowerCase().trim(); if (map[k]) return map[k]; for (var j = 0; j < EXK.length; j++) if (k.indexOf(EXK[j]) >= 0) return EX[EXK[j]]; return null; };
+        return sb.from("workout_sets").select("workout_id,exercise_index,exercise,set_type").in("workout_id", ws.map(function (w) { return w.id; })).is("superseded_at", null).then(function (sr) {
+          var sets = rows(sr), byW = {}, hits = [];
+          sets.forEach(function (x) { if (x.set_type === "warmup") return; var k = x.workout_id + "#" + x.exercise_index; (byW[k] = byW[k] || { w: x.workout_id, name: x.exercise, n: 0 }).n++; });
+          var wById = {}; ws.forEach(function (w) { wById[w.id] = w; });
+          Object.keys(byW).forEach(function (k) {
+            var e = byW[k], w = wById[e.w]; if (!w) return; var m = musclesOf(e.name); if (!m || !m[0] || m[0] === "none") return;
+            var d = String(w.date).slice(0, 10).split("-"), at = (w.started_at ? new Date(w.started_at).getTime() : new Date(+d[0], +d[1] - 1, +d[2], 18).getTime()) + (+w.duration_minutes || 0) * 6e4;
+            if (now - at > 7 * 864e5) return;
+            hits.push({ muscle: m[0], sets: e.n, at: at }); (m[1] || []).forEach(function (x) { hits.push({ muscle: x, sets: e.n * 0.5, at: at }); });
+          });
+          if (!hits.length) return false;
+          var rec = HS.recovery(hits, now), paint = { muscles: {} }, any = false;
+          Object.keys(MP.GROUPS).forEach(function (g) { var rc = rec[g]; if (!rc) return; MP.partsOf(g).forEach(function (x) { var node = v.nodeOf && v.nodeOf(x.name); if (node) { any = true; paint.muscles[node] = { color: P.recoveryColor(rc, theme), glow: rc.state === "fresh" ? 0.15 : Math.max(0.3, rc.fatigue || 0) * (x.weight < 1 ? 0.6 : 1) }; } }); });
+          if (any && v.setPaint) v.setPaint(paint);
+          return any;
+        }, function () { return false; });
+      }, function () { return false; });
+  };
   P.supported = function () {
     try {
       if (/[?&#]body2d\b/.test(location.search + location.hash)) return false;
@@ -169,7 +221,7 @@
     }
     /* V2.9.1: on a phone the find box and views on top and the Muscles / Skeleton / Organs chips below cover part of
        the stage, so the camera stands further back there and the whole body fits clear of them */
-    function fillFor() { var w = stage.clientWidth || 800, h = stage.clientHeight || 600; return w < 600 || h < 480 ? FILL_SMALL : FILL; }
+    function fillFor() { var w = stage.clientWidth || 800, h = stage.clientHeight || 600; return w < 600 || (h < 480 && w < 760) ? FILL_SMALL : FILL; }   // V2.9.2: a short but wide desktop stage keeps the big body
     function size() { var w = stage.clientWidth, h = stage.clientHeight; if (!renderer || !w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
     function material(l) {
       var m = new T.MeshStandardMaterial({ color: BASE_COLOR[theme][l], roughness: ROUGH[l] || 0.8, metalness: 0, side: T.DoubleSide });
@@ -261,6 +313,33 @@
       var h = surfRay.intersectObject(o, false)[0];
       return h ? h.point.add(dir.multiplyScalar(0.002)).toArray() : m.point;
     }
+    /* V2.9.2: the muscle layer is the body's surface. A marker with surface: { dir } (a muscle note without its own
+       clicked point) sits where the muscle layer ends on the outside: from the part's centre, rays go along dir (a
+       small cone around it), or all round when dir is null; along each ray the first hit that is followed by a gap of
+       more than 2.5 cm (or by nothing) is the outside; the nearest one wins. So a note on the inner thigh sits on the
+       skin side of the inner thigh, never between the legs on the other thigh, and never on a bone or an organ. */
+    function outsideOf(m) {
+      var L = V.layers.muscles; if (!L || !L.group || !m.point) return null;
+      var ck = m.node + "|" + (m.surface.dir ? m.surface.dir.join(",") : "-") + "|" + m.point.join(",");
+      V.surfCache = V.surfCache || {}; if (V.surfCache[ck]) return V.surfCache[ck];
+      var c = new T.Vector3(m.point[0], m.point[1], m.point[2]), dirs = [], d0 = null;
+      if (m.surface.dir) {
+        d0 = new T.Vector3(m.surface.dir[0], m.surface.dir[1], m.surface.dir[2]).normalize(); dirs.push(d0);
+        var up = Math.abs(d0.y) > 0.9 ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 1, 0), a1 = new T.Vector3().crossVectors(d0, up).normalize(), a2 = new T.Vector3().crossVectors(d0, a1).normalize();
+        [[a1, 1], [a1, -1], [a2, 1], [a2, -1]].forEach(function (q) { dirs.push(d0.clone().add(q[0].clone().multiplyScalar(0.35 * q[1])).normalize()); });
+      } else for (var i = 0; i < 16; i++) { var t = i / 16 * Math.PI * 2; [0, 0.5, -0.5].forEach(function (y) { dirs.push(new T.Vector3(Math.cos(t), y, Math.sin(t)).normalize()); }); }
+      surfRay = surfRay || new T.Raycaster(); L.group.updateMatrixWorld(true);
+      var best = null, bd = 1e9;
+      dirs.forEach(function (d, i) {
+        surfRay.set(c, d); surfRay.far = 0.35;
+        var hits = surfRay.intersectObject(L.group, true).filter(function (h) { return h.object.isMesh; }); if (!hits.length) return;
+        var exit = null; for (var k = 0; k < hits.length && !exit; k++) if (k === hits.length - 1 || hits[k + 1].distance - hits[k].distance > 0.025) exit = hits[k];
+        var sc = exit.distance * (d0 && i ? 1.25 : 1);   // with a direction, the straight ray is preferred
+        if (sc < bd) { bd = sc; best = exit.point.clone().add(d.clone().multiplyScalar(0.004)); }
+      });
+      var r = best ? best.toArray().map(function (v) { return Math.round(v * 10000) / 10000; }) : null;
+      surfRay.far = Infinity; if (r) V.surfCache[ck] = r; return r;
+    }
     function setMarkers(list) {
       V.markers = list || []; if (!markers) return;
       while (markers.children.length) { var c = markers.children.pop(); c.material.dispose(); }
@@ -270,7 +349,7 @@
       var G = V.markerGeo, SHAPES = { pain: ["dot", "rimDot"], watch: ["ring", "rimRing"], medical: ["box", "rimBox"], cleared: ["dot", "rimDot"] };
       V.markers.forEach(function (m) {
         if (!m.point || m.point.length !== 3) return;
-        var at = m.onCenter ? surfaceOf(m) : m.point, sh = SHAPES[m.shape] || SHAPES.pain, col = m.color || "#B23A26", small = m.shape === "cleared" ? 0.7 : 1;
+        var at = m.onCenter ? (m.surface && outsideOf(m)) || surfaceOf(m) : m.point, sh = SHAPES[m.shape] || SHAPES.pain, col = m.color || "#B23A26", small = m.shape === "cleared" ? 0.7 : 1;
         var parts = [[G[sh[0]], { color: col, depthTest: false, depthWrite: false, transparent: true, opacity: 0.22 }, false],      // faint, always on top
           [G[sh[1]], { color: m.rim || "#FBF9F4", depthTest: true, depthWrite: false }, true],                                     // the rim, hidden behind the body
           [G[sh[0]], { color: col, depthTest: true, depthWrite: false }, true]];                                                     // the solid pin
@@ -434,6 +513,7 @@
     V.setLegend = function (h) { var m = root.querySelector(".b3-legend-main"); if (m) m.innerHTML = h || ""; legendH(); };
     V.hiddenBehind = function (pt) { return !!(T && cam) && hiddenBehind(new T.Vector3(pt[0], pt[1], pt[2])); };
     V.screenOf = function (pt) { if (!cam) return null; var v = new T.Vector3(pt[0], pt[1], pt[2]).project(cam), r = canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; };   // page point of a 3D point (tests, labels)
+    V.surfaceOf = function (m) { return T ? outsideOf(m) : null; };   // V2.9.2 (tests)
     V.markerAt = function (id) { var s = markers && markers.children.filter(function (x) { return x.userData.solid && x.userData.marker.id === id; })[0]; return s ? s.position.toArray() : null; };
     V.search = search;
     V.setLayer = setLayer;

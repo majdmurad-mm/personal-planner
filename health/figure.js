@@ -3,7 +3,7 @@
    shared/body_regions.js, the same list the database (body_regions) and the connector use.
 
    PPBodyFigure.render(host, opts) → controller
-     opts.layer   'muscle' | 'skeleton' | 'organ' | 'outer'
+     opts.layer   'muscle' | 'skeleton' | 'organ'   (V2.9.2: the outer layer is archived)
      opts.lang    'en' | 'ar'
      opts.paint   { regionId: { tone: 'good'|'watch'|'pain'|'cleared'|'load', level: 0..1, highlight: bool, count: n } }
      opts.views   ['f', 'b'] (both, default) or one of them
@@ -90,24 +90,21 @@
       ["lungs", "S", ["M97,96Q80,92 74,110Q70,140 78,152Q90,150 97,140Z"]], ["kidneys", "S", [ell(86, 187, 6, 10)]]],
   };
 
-  var torsoClip = TORSO; // outer torso patches are clipped to the torso
-  var outerLimbs = [
-    ["shoulder", "S", [circ(60, 95, 10)]], ["upper_arm", "S", [cap.apply(null, LIMB.upperArm)]], ["elbow", "S", [circ(50, 164, 7.6)]],
-    ["forearm", "S", [cap.apply(null, LIMB.forearm)]], ["hand", "S", [ell(42, 250, 6.5, 13)]],
-    ["thigh", "S", [cap(84, 252, 15, 86, 320, 10)]], ["knee", "S", [circ(86, 330, 10)]], ["shin", "S", [cap.apply(null, LIMB.shin)]],
-    ["ankle", "S", [circ(88, 409.5, 6.2)]], ["foot", "S", [ell(86, 421, 8.5, 7)]],
-  ];
-  V.outer = {
-    f: [["scalp", "U", ["M79,32Q80,15 100,15Q120,15 121,32Q110,24 100,24Q90,24 79,32Z"]], ["face", "U", ["M79,34Q90,26 100,26Q110,26 121,34Q121,56 112,63Q100,70 88,63Q79,56 79,34Z"]],
-      ["neck", "U", [rr(90, 64, 20, 21, 4)]], ["chest", "U", ["M64,88Q100,78 136,88L133,150L67,150Z"], "torso"], ["belly", "U", ["M67,150L133,150Q126,190 129,214L71,214Q74,190 67,150Z"], "torso"],
-      ["hip", "S", ["M71,214L86,214L84,236Q76,240 68,240Z"]], ["groin", "U", ["M86,214L114,214L116,238Q100,252 84,238Z"]]].concat(outerLimbs),
-    b: [["scalp", "U", [ell(100, 40, 21, 25)]], ["neck", "U", [rr(90, 64, 20, 21, 4)]],
-      ["upper_back", "U", ["M64,88Q100,78 136,88L133,158L67,158Z"], "torso"], ["lower_back", "U", ["M67,158L133,158Q127,190 129,214L71,214Q73,190 67,158Z"], "torso"],
-      ["hip", "S", ["M71,214L76,214L74,238L68,240Z"]], ["buttock", "S", ["M76,214L99.5,214L99.5,250Q90,262 80,258Q72,250 74,238Z"]]].concat(outerLimbs),
-  };
+  var torsoClip = TORSO; // clip path for torso patches
+  /* V2.9.2: the outer (skin) layer is archived (tools/anatomy/archive/outer_layer.js). The muscle layer is the body's
+     surface; these small patches are its surface regions (skin-level notes), drawn over the muscle groups */
+  var surfF = [["head", "U", ["M79,32Q80,15 100,15Q120,15 121,32Q110,24 100,24Q90,24 79,32Z"]], ["face", "U", ["M81,35Q90,28 100,28Q110,28 119,35Q119,54 111,60Q100,66 89,60Q81,54 81,35Z"]],
+    ["upper_arm", "S", [cap(48.6, 118, 2.5, 46.6, 150, 2.2)]], ["hand", "S", [ell(42, 250, 6.5, 13)]], ["hip", "S", ["M71,214L80,214L78,232Q74,236 69,238Z"]],
+    ["groin", "S", ["M89,236L99,240L98,252Q93,249 89,236Z"]], ["thigh_front", "S", [ell(84.5, 282, 4.5, 12)]], ["thigh_inner", "S", [cap(97.4, 262, 1.8, 97.6, 292, 1.6)]],
+    ["thigh_outer", "S", [cap(73.6, 258, 2.4, 77.4, 312, 2)]], ["knee", "S", [circ(86, 330, 7)]], ["shin", "S", [cap(86, 341, 4, 88, 398, 3)]],
+    ["ankle", "S", [circ(88, 409.5, 5.5)]], ["foot", "S", [ell(86, 421, 8.5, 7)]]];
+  var surfB = [["head", "U", [ell(100, 36, 17, 18)]], ["upper_back", "U", [rr(92, 100, 16, 34, 4)]], ["upper_arm", "S", [cap(48.6, 118, 2.5, 46.6, 150, 2.2)]],
+    ["elbow", "S", [circ(50, 164, 5)]], ["hand", "S", [ell(42, 250, 6.5, 13)]], ["hip", "S", ["M71,214L76,214L74,238L68,240Z"]],
+    ["thigh_outer", "S", [cap(73.6, 258, 2.4, 77.4, 312, 2)]], ["thigh_back", "S", [ell(86, 296, 4.5, 12)]], ["ankle", "S", [circ(88, 409.5, 5.5)]], ["foot", "S", [ell(86, 421, 8.5, 7)]]];
+  V.muscle.f = V.muscle.f.concat(surfF); V.muscle.b = V.muscle.b.concat(surfB);
 
   // regions that sit beside the figure as chips instead of on it
-  var CHIPS = { muscle: ["any.whole_body"], skeleton: ["any.whole_body"], organ: ["any.whole_body", "organ.blood", "organ.skin"], outer: ["any.whole_body"] };
+  var CHIPS = { muscle: ["any.whole_body"], skeleton: ["any.whole_body"], organ: ["any.whole_body", "organ.blood", "organ.skin"] };
 
   function idFor(layer, part, kind, view, mirrored) {
     if (kind === "U") return layer + "." + part;

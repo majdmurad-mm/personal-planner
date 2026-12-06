@@ -87,14 +87,15 @@
     tl.sort(function (a, b) { return a.startMin - b.startMin || (a.point ? 1 : 0) - (b.point ? 1 : 0) || (b.endMin || 0) - (a.endMin || 0) || String(a.title).localeCompare(String(b.title)); });
     var open = untimed.filter(function (t) { return !t.done; });
     var od = (o.overdue || []).slice().sort(function (a, b) { return String(a.priority || "P9").localeCompare(String(b.priority || "P9")) || String(a.date).localeCompare(String(b.date)); });
-    var wt = (o.waiting || []).filter(Boolean);
+    // V2.9.2: an item may be { text, go, label }: go is where it is fixed (a page key), label the link's words
+    var wt = (o.waiting || []).filter(Boolean).map(function (x) { return typeof x === "string" ? { text: x, go: null, label: null } : x && x.text ? { text: x.text, go: x.go || null, label: x.label || null } : null; }).filter(Boolean);
     var real = tl.filter(function (x) { return x.kind !== "work"; });
     var empty = !real.length && !open.length && !allDay.length;
     return {
       now: now == null ? null : hhmm(now), nowMin: now,
       timeline: tl, all_day: allDay, untimed: open, untimed_done: untimed.length - open.length,
       overdue: { count: od.length, top: od.slice(0, 3).map(function (x) { return { id: x.id || null, title: x.title, date: x.date || null, pillar: x.pillar || null }; }) },
-      waiting: wt.length ? { count: wt.length, line: cap(wt.join("; ")) + "." } : null,
+      waiting: wt.length ? { count: wt.length, line: cap(wt.map(function (x) { return x.text; }).join("; ")) + ".", items: wt } : null,
       main: o.main && o.main.title ? { id: o.main.id || null, title: o.main.title } : null,
       empty: empty, empty_line: empty ? (o.work && tl.length ? "Nothing planned around work today." : "Nothing planned today. A quiet day.") : null
     };
@@ -140,16 +141,33 @@
     o = o || {};
     var today = o.today, sp = spans(today), raw = o.raw || {}, T = o.T || g.PPTime || null, Pp = P();
     var list = (o.pillars && o.pillars.length ? o.pillars : (Pp ? Pp.LIST : [])).filter(function (p) { return !p.archived_at; }).slice().sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
-    var rows = [];
+    var rows = [], stats = o.stats || null;
+    /* V2.9.2: each row's main number is the pillar's own stat (get_<pillar>_stat: the same value as the pillar page,
+       get_character and the Character view); the week against the usual week is the small second line. */
+    var put = function (row) {
+      var s = stats ? (stats[row.pillar] || (row.pillar === "admin" ? stats.planner : null)) : null;
+      var second = row.line.indexOf(row.name + ": ") === 0 ? row.line.slice(row.name.length + 2) : row.line;
+      if (row.pillar === "admin" && s && s.overdue) second = s.overdue + " overdue · " + second;
+      var ok = !!(s && s.status === "ok" && s.display != null && s.display !== "—");
+      row.stat = s ? { value: s.value == null ? null : s.value, display: s.display == null ? null : s.display, label: s.label || "", status: s.status || null, trend: s.trend || null, trend_good: s.trend_good == null ? null : s.trend_good, as_of: s.as_of || null, note: s.note || null, overdue: s.overdue == null ? null : s.overdue } : null;
+      row.main = ok ? String(s.display) : null; row.main_label = ok ? s.label || "" : null;
+      row.main_status = s ? (ok ? "ok" : s.status || "no_data") : stats ? "coming" : null;
+      row.second = row.status === "coming" ? null : second;
+      // line stays the week sentence (older callers); main_line is the stat; say_line both (money without its amount)
+      var lab = row.main_label && String(row.main).toLowerCase().indexOf(row.main_label.split(" ")[0].toLowerCase()) < 0 ? " " + row.main_label : "";   // "0 open", not "0 open open work tasks"
+      row.main_line = ok ? row.name + ": " + row.main + lab : null;
+      row.say_line = !ok ? row.line : row.pillar === "money" ? row.name + ": " + (row.second || "net worth counted") : row.main_line + (row.second ? "; " + row.second : "");
+      rows.push(row);
+    };
     list.forEach(function (p) {
       var key = Pp ? Pp.alias(p.key) : p.key, name = p.key === "admin" || p.key === "planner" || p.key === "maintenance" ? "Admin" : (p.name || pillarName(key));
       var M = MEASURE[key], row = { pillar: key, name: name, token: p.colour_token || pillarToken(key) };
-      if (!M) { rows.push(Object.assign(row, { status: "coming", measure: null, line: name + ": coming" })); return; }
+      if (!M) { put(Object.assign(row, { status: "coming", measure: null, line: name + ": coming" })); return; }
       var r; try { r = M(raw, sp, today, T); } catch (e) { r = null; }
-      if (!r || r.status === "no_data") { rows.push(Object.assign(row, { status: "no_data", measure: r && r.measure || null, this_week: null, usual: null, line: name + ": " + (r && r.empty || NOT_IN) })); return; }
+      if (!r || r.status === "no_data") { put(Object.assign(row, { status: "no_data", measure: r && r.measure || null, this_week: null, usual: null, line: name + ": " + (r && r.empty || NOT_IN) })); return; }
       var u = r.so_far ? r.usual_to_date : r.usual_full, cmp = r.weeks_counted ? compare(r.this_week, u, r.small) : null;
       var max = Math.max(r.this_week || 0, r.usual_full || 0) || 1;
-      rows.push(Object.assign(row, { status: "ok", measure: r.measure, unit: r.unit, so_far: !!r.so_far,
+      put(Object.assign(row, { status: "ok", measure: r.measure, unit: r.unit, so_far: !!r.so_far,
         this_week: r1(r.this_week), usual: r1(r.usual_full), usual_by_now: r1(r.usual_to_date), weeks_counted: r.weeks_counted, compare: cmp,
         bar: { value: Math.round((r.this_week || 0) / max * 100), usual: r.usual_full == null ? null : Math.round(r.usual_full / max * 100) },
         line: name + ": " + r.say(r.this_week, u, cmp) }));
@@ -170,7 +188,7 @@
     health: function (raw, sp) {
       var w = (raw.workouts || []).filter(function (x) { return !x.archived_at && x.date; }), S = distinctOf(w.map(function (x) { return { date: x.date, key: x.id || (x.date + (x.started_at || "")) }; }));
       if (!w.length) return { status: "no_data", measure: "workouts", empty: "no workouts read yet" };
-      return Object.assign(stats(S.sum, sp, S.first), { measure: "workouts", unit: "workouts", so_far: true, small: 0.5, say: countSay("workout", "workouts") });
+      return Object.assign(stats(S.sum, sp, S.first), { measure: "workouts", unit: "workouts", so_far: true, small: 0.5, say: countSay("workout", "workouts", " this week") });
     },
     /* Money: spending this week (the Money page's monthly spending, by week: outgoing, not between my own accounts, not invested) */
     money: function (raw, sp) {
@@ -179,7 +197,7 @@
       var S = seriesOf(t.map(function (x) { return { date: x.date, value: -x.amount }; }));
       var all = seriesOf((raw.spend || []).map(function (x) { return { date: x.date, value: 0 }; }));
       return Object.assign(stats(S.sum, sp, all.first), { measure: "spending", unit: "EUR", so_far: true, small: 10,
-        say: function (v, u, cmp) { return cmp == null ? "spending counted, no usual week yet" : cmp === "about" ? "spent about as usual" : cmp === "more" ? "spent more than usual" : "spent less than usual"; } });
+        say: function (v, u, cmp) { return cmp == null ? "spending this week counted, no usual week yet" : cmp === "about" ? "spent about as usual this week" : cmp === "more" ? "spent more than usual this week" : "spent less than usual this week"; } });
     },
     /* Time and Place: free hours this week (the Time page's key number), the whole week, against the usual week's */
     time: function (raw, sp, today, T) {
@@ -187,7 +205,7 @@
       var free = function (m) { return T.hours(T.week(R, m).free); }, past = sp.past.map(function (w) { return free(w.from); });
       var thisW = free(sp.mon), u = past.length ? past.reduce(function (a, b) { return a + b; }, 0) / past.length : null;
       return { this_week: thisW, usual_full: u, usual_to_date: u, weeks_counted: past.length, measure: "free hours", unit: "h", so_far: false, small: 2,
-        say: function (v, uu, cmp) { return hTxt(v) + " free this week" + (cmp == null ? ", no usual week yet" : cmp === "about" ? ", about usual" : ", usual " + hTxt(uu)); } };
+        say: function (v, uu, cmp) { return "the whole week " + hTxt(v) + " free" + (cmp == null ? ", no usual week yet" : cmp === "about" ? ", about usual" : ", usual " + hTxt(uu)); } };
     },
     /* Work: hours on work this week (the Work page's hours, from Time), only once work hours are set */
     work: function (raw, sp, today, T) {
@@ -196,7 +214,7 @@
       var h = function (f, t) { var x = T.hoursByPillar(R, f, t).pillars.filter(function (p) { return p.pillar === "work"; })[0]; return x ? x.hours : 0; };
       var first = null; (R.actions || []).concat(R.events || []).forEach(function (a) { if (a.date && (!first || a.date < first)) first = a.date; });
       return Object.assign(stats(h, sp, first), { measure: "work hours", unit: "h", so_far: true, small: 2,
-        say: function (v, u, cmp) { return hTxt(v) + (cmp == null ? ", no usual week yet" : cmp === "about" ? ", about usual" : ", usual " + hTxt(u)); } });
+        say: function (v, u, cmp) { return hTxt(v) + " on work this week" + (cmp == null ? ", no usual week yet" : cmp === "about" ? ", about usual" : ", usual " + hTxt(u)); } });
     },
     /* People: people I was in touch with this week (person_moments marked as a contact), each person once */
     people: function (raw, sp) {
@@ -204,14 +222,14 @@
       if (!m.length) return { status: "no_data", measure: "people in touch", empty: "no contacts logged yet" };
       var S = distinctOf(m.map(function (x) { return { date: x.date, key: x.person_id }; }));
       return Object.assign(stats(S.sum, sp, S.first), { measure: "people in touch", unit: "people", so_far: true, small: 0.5,
-        say: function (v, u, cmp) { var n = Math.round(v); return "in touch with " + n + (n === 1 ? " person" : " people") + ", " + usualTxt(cmp, ["more than usual", "fewer than usual"]); } });
+        say: function (v, u, cmp) { var n = Math.round(v); return "in touch with " + n + (n === 1 ? " person" : " people") + " this week, " + usualTxt(cmp, ["more than usual", "fewer than usual"]); } });
     },
     /* Spirit: experiences this week (what feeds life force, the Spirit page's second number). No mood score here. */
     spirit: function (raw, sp) {
       var e = (raw.experiences || []).filter(function (x) { return !x.archived_at && x.status !== "planned" && x.date; });
       if (!e.length) return { status: "no_data", measure: "experiences", empty: "no experiences logged yet" };
       var S = distinctOf(e.map(function (x) { return { date: x.date, key: x.id || x.title + x.date }; }));
-      return Object.assign(stats(S.sum, sp, S.first), { measure: "experiences", unit: "experiences", so_far: true, small: 0.5, say: countSay("experience", "experiences") });
+      return Object.assign(stats(S.sum, sp, S.first), { measure: "experiences", unit: "experiences", so_far: true, small: 0.5, say: countSay("experience", "experiences", " this week") });
     },
     /* Admin: admin tasks done this week (the Admin page's week counter), each repeat counted on its day */
     admin: function (raw, sp) {
@@ -227,7 +245,7 @@
       });
       if (!any) return { status: "no_data", measure: "admin tasks done", empty: "no admin tasks yet" };
       var S = distinctOf(done), first = null; (raw.actions || []).forEach(function (a) { var d = day(a.created_at) || a.date; if (d && (!first || d < first)) first = d; });
-      return Object.assign(stats(S.sum, sp, S.first || first), { measure: "admin tasks done", unit: "tasks", so_far: true, small: 0.5, say: countSay("task", "tasks", " done") });
+      return Object.assign(stats(S.sum, sp, S.first || first), { measure: "admin tasks done", unit: "tasks", so_far: true, small: 0.5, say: countSay("task", "tasks", " done this week") });
     }
   };
   B.MEASURES = Object.keys(MEASURE);
@@ -235,8 +253,11 @@
   /* ---------------- since yesterday, the sync line, the summary nudge ---------------- */
   /* cands: [{ kind: experience|trip|music|place, text, at }], newest first wins within the order below. At most one line. */
   B.ORDER = ["experience", "trip", "music", "place"];
-  B.sinceYesterday = function (cands) {
-    var c = (cands || []).filter(function (x) { return x && x.text; }).sort(function (a, b) { return B.ORDER.indexOf(a.kind) - B.ORDER.indexOf(b.kind) || String(b.at || "").localeCompare(String(a.at || "")); });
+  /* V2.9.2: at is the date the thing HAPPENED (an experience's date, a milestone's date, the first play), never the
+     date the record was saved; with today given, only what happened yesterday or today counts. */
+  B.sinceYesterday = function (cands, today) {
+    var from = today ? add(today, -1) : null;
+    var c = (cands || []).filter(function (x) { if (!x || !x.text) return false; if (!from) return true; var d = day(x.at); return !!d && d >= from && d <= today; }).sort(function (a, b) { return B.ORDER.indexOf(a.kind) - B.ORDER.indexOf(b.kind) || String(b.at || "").localeCompare(String(a.at || "")); });
     return c.length ? { kind: c[0].kind, line: "Since yesterday: " + c[0].text + (c.length > 1 ? " (and " + (c.length - 1) + " more)" : "") + "." } : null;
   };
   /* A service is failing while its last failure is newer than its last success (the page's syncFailing). Garmin only
@@ -291,8 +312,9 @@
       if (n.overdue.count) out.push(n.overdue.count + " overdue" + (n.overdue.top.length ? ", first " + n.overdue.top[0].title : "") + ".");
       if (n.waiting) out.push("Waiting on you: " + n.waiting.line.replace(/\.$/, "") + ".");
     }
-    var ok = w.filter(function (r) { return r.status === "ok"; });
-    if (ok.length) out.push("This week: " + ok.map(function (r) { return r.line; }).join("; ") + ".");
+    // V2.9.2: rows with a pillar stat say it first (money without the amount), then the week against the usual
+    var said = w.filter(function (r) { return r.status === "ok" || r.main != null; });
+    if (said.length) out.push("This week: " + said.map(function (r) { return r.say_line || r.line; }).join("; ") + ".");
     if (b.since_yesterday) out.push(b.since_yesterday.line);
     if (b.summary_nudge) out.push(b.summary_nudge);
     return out.join(" ").replace(/\.\./g, ".");

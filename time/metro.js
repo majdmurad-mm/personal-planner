@@ -26,23 +26,24 @@
      Projects row is the Study and work row's Projects line. [key, label, short label for narrow screens] */
   M.ROWS = [
     { key: "places", label: "Places", pillar: "time", main: "places.residence", lines: [["places.trips", "Trips", "Trips"], ["places.daily", "Daily trips", "Daily"]] },
-    { key: "study", label: "Study and work", pillar: "work", main: "work.main", lines: [["work.courses", "Courses", "Courses"], ["work.projects", "Projects", "Projects"]] },
-    { key: "people", label: "People", pillar: "people", main: "people.main", lines: [["people.friends", "Close friends", "Friends"], ["people.family", "Family", "Family"]] },
+    { key: "study", label: "Study and work", pillar: "work", main: "work.main", lines: [["work.courses", "Courses", "Courses"], ["work.projects", "Work projects", "Work pr."], ["work.personal", "Personal projects", "Personal"]] },   // V2.9.2: projects split by pillar
+    // V2.9.2: People's main line is the row's summary (contacts, events); its three sub-lines are always shown, even empty
+    { key: "people", label: "People", pillar: "people", main: "people", always: true, lines: [["people.family", "Family", "Family"], ["people.friends", "Friends", "Friends"], ["people.main", "Relationships", "Relat."]] },
     { key: "health", label: "Health", pillar: "health", main: "health.main", lines: [["health.training", "Training", "Training"], ["health.sleep", "Sleep & stress", "Sleep"]] },
     { key: "spirit", label: "Spirit", pillar: "spirit", main: "spirit.main", lines: [["spirit.experiences", "Experiences", "Exper."]] },   // V2.7: mood is the Spirit main curve, not a sub-line
     { key: "money", label: "Money", pillar: "money", main: "money.main", lines: [["money.loans", "Loans & payments", "Loans"], ["money.networth", "Net worth", "Worth"]] }
   ];
   M.GROUPS = [];   // every lane: a row's main line, then its sub-lines
-  M.ROWS.forEach(function (r) { M.GROUPS.push({ key: r.key, label: r.label, pillar: r.pillar, row: r.key, sub: false }); r.lines.forEach(function (l) { M.GROUPS.push({ key: l[0], label: l[1], short: l[2], pillar: r.pillar, row: r.key, sub: true }); }); });
-  M.lineLane = function (line) { var m = { "places.residence": "places", "work.main": "study", "people.main": "people", "health.main": "health", "spirit.main": "spirit", "money.main": "money" }; return m[line] || line || null; };
+  M.ROWS.forEach(function (r) { M.GROUPS.push({ key: r.key, label: r.label, pillar: r.pillar, row: r.key, sub: false }); r.lines.forEach(function (l) { M.GROUPS.push({ key: l[0], label: l[1], short: l[2], pillar: r.pillar, row: r.key, sub: true, always: !!r.always }); }); });
+  M.lineLane = function (line) { var m = { "places.residence": "places", "work.main": "study", "health.main": "health", "spirit.main": "spirit", "money.main": "money" }; return m[line] || line || null; };
   var CAP = { places: 3, study: 3, people: 2, health: 2, money: 2, spirit: 1 };
   /* station size by milestone kind: big = turning points (with a burst), medium = notable, small = the rest */
   M.SIZE = { education: 3, work: 3, move: 3, travel: 2, health: 2, personal: 2, relationship: 2, money: 2, spirit: 2, event: 1, deadline: 2, due: 2, other: 1 };
   /* Places shows where the owner lived (last edits, 4 Dec). A move shows as the switch between place chapters; life
      events go to Spirit or their pillar's lane. V2.3: the only stations on Places are trips away from Berlin found in
      the location history (milestones with legacy_table "location"): small, or medium for 3+ days or another country. */
-  M.LANE_OF = { education: "study", work: "study", move: "places", travel: "places.trips", personal: "people", relationship: "people", health: "health", money: "money", spirit: "spirit", event: "people", deadline: "work.projects", due: "work.projects", other: "spirit" };
-  M.chapterLane = function (c) { return c.kind === "place" ? "places" : c.kind === "education" || c.kind === "work" ? "study" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : "people"; };
+  M.LANE_OF = { education: "study", work: "study", move: "places", travel: "places.trips", personal: "people.main", relationship: "people.main", health: "health", money: "money", spirit: "spirit", event: "people", deadline: "work.projects", due: "work.projects", other: "spirit" };
+  M.chapterLane = function (c) { return c.kind === "place" ? "places" : c.kind === "education" || c.kind === "work" ? "study" : c.kind === "money" ? "money" : c.kind === "spirit" ? "spirit" : c.kind === "relationship" ? "people.main" : "people"; };
   var R = { 1: 3.5, 2: 5.5, 3: 8 };
   /* #rrggbb mix, for the quieter tones (hard moments, periods of illness) */
   function mix(a, b, t) {
@@ -61,10 +62,11 @@
     var rowsEl = el.querySelector(".mt-rows");
     // which rows the viewer left open (this browser only)
     try { var saved = JSON.parse(localStorage.getItem("pp.life.open") || "{}"); if (saved && typeof saved === "object") S.open = saved; } catch (e) { S.open = {}; }
+    var subOn = function (l) { return l.always ? 1 : S.open[l.row] && l.hasData ? 1 : 0; };   // V2.9.2: People's sub-lines are always shown
     var anyOpen = function () { return (S.lanes || []).some(function (l) { return l.sub && l.tf > 0; }); };
     function toggleRow(key) {
       S.open[key] = !S.open[key]; try { localStorage.setItem("pp.life.open", JSON.stringify(S.open)); } catch (e) { /* this browser only */ }
-      (S.lanes || []).forEach(function (l) { if (l.sub && l.row === key) l.tf = S.open[key] && l.hasData ? 1 : 0; });
+      (S.lanes || []).forEach(function (l) { if (l.sub && l.row === key) l.tf = subOn(l); });
       animateRows();
     }
     function animateRows() {
@@ -79,7 +81,7 @@
     function rowButtons() {
       if (!S.layout) return; var g0 = G(), h = "";
       S.layout.lanes.forEach(function (ln) {
-        if (ln.sub) return; var subs = S.lanes.filter(function (l) { return l.sub && l.row === ln.key && l.hasData; }); if (!subs.length) return;
+        if (ln.sub) return; var subs = S.lanes.filter(function (l) { return l.sub && l.row === ln.key && l.hasData && !l.always; }); if (!subs.length) return;
         var open = !!S.open[ln.key];
         h += '<button type="button" class="mt-row" data-row="' + ln.key + '" aria-expanded="' + open + '" style="top:' + Math.round(ln.yOf(0) - 12) + "px;width:" + (g0 - 10) + 'px" aria-label="' + esc(ln.label + (open ? ": close its lines" : ": open its lines (" + subs.map(function (l) { return l.label; }).join(", ") + ")")) + '"></button>';
       });
@@ -105,7 +107,9 @@
     /* a lane's colour: the owner's override for this theme (settings, by voice), else its pillar colour */
     var laneCol = function (ln) { var o = ln && S.d && S.d.laneColours && S.d.laneColours[ln.key]; return o ? (S.col.dark ? o.dark : o.light) || pc(ln.pillar) : pc(ln && ln.pillar); };
     var IMP = { small: 1, medium: 2, big: 3 }, CAP_R = { small: 2.6, medium: 3.3, big: 4.6 };
-    var scol = function (s) { var o = S.d && S.d.laneColours && S.d.laneColours[s.lane.key]; return s.experience ? S.col.exp : s.low ? S.col.low : o ? laneCol(s.lane) : pc(s.pillar); };
+    var scol = function (s) { var o = S.d && S.d.laneColours && S.d.laneColours[s.lane.key]; return s.colour && !s.low ? s.colour : s.experience ? S.col.exp : s.low ? S.col.low : o ? laneCol(s.lane) : pc(s.pillar); };   // V2.9.2: a milestone's own colour first
+    /* V2.9.2: the light band behind a row: the owner's tint (settings, by voice) or the pillar tint (shared/areas.js) */
+    var rowTint = function (row) { var o = S.d && S.d.rowTints && S.d.rowTints[row], A = window.PPAreas, hex = o && o.hex ? o.hex : A && A.rowTint ? A.rowTint(row, S.col.dark ? "dark" : "light") : "#8A8378", al = A && A.ROW_ALPHA ? A.ROW_ALPHA[S.col.dark ? "dark" : "light"] : 0.06; return window.PPColour ? window.PPColour.tint(hex, al) : hex; };
 
     /* ---------- the time scale: compressed (more width to years with more data) or even ---------- */
     var Y0, Y1, cum = [], wy = [];
@@ -150,13 +154,13 @@
         groups[k].push(c);
       });
       (d.health || []).forEach(function (h) { groups.health.push({ id: "h:" + h.start, title: h.title, s: ms(h.start), e: h.end ? ms(h.end) : today, ill: true, kind: "health" }); });
-      (d.projects || []).forEach(function (p) { groups["work.projects"].push(Object.assign({}, p, { s: ms(p.start), e: p.end ? ms(p.end) : today, kind: "project" })); });
+      (d.projects || []).forEach(function (p) { groups[p.line === "work.personal" ? "work.personal" : "work.projects"].push(Object.assign({}, p, { s: ms(p.start), e: p.end ? ms(p.end) : today, kind: "project" })); });
       var lanes = [];
       M.GROUPS.forEach(function (g) {
         var items = groups[g.key], n = Math.min(CAP[g.key] || 2, laneRows(items));
         items.forEach(function (it) { if (it.sub >= n) it.sub = n - 1; });
         var old = (S.lanes || []).filter(function (l) { return l.key === g.key; })[0];
-        var lane = { key: g.key, label: g.label, short: g.short || g.label, pillar: g.pillar, row: g.row, sub: g.sub, n: n, items: items, y: 0, lh: 20, A: 0, first: null, f: g.sub ? (old ? old.f : 0) : 1, tf: g.sub ? (old ? old.tf : 0) : 1 };
+        var lane = { key: g.key, label: g.label, short: g.short || g.label, pillar: g.pillar, row: g.row, sub: g.sub, always: !!g.always, n: n, items: items, y: 0, lh: 20, A: 0, first: null, f: g.sub ? (old ? old.f : 0) : 1, tf: g.sub ? (old ? old.tf : 0) : 1 };
         lane.yOf = function (sub) { return lane.y + (sub || 0) * lane.lh; };
         lanes.push(lane); L[g.key] = lane;
       });
@@ -174,7 +178,7 @@
         var size = IMP[m.importance] || (dir && m.strength ? m.strength : (m.size || M.SIZE[m.kind] || 1));   // importance (by voice) sets the size and the label
         if (ln.sub && !m.importance) size = Math.min(size, 2);
         if (m.experience && m.size) size = { small: 1, medium: 2, big: 3 }[m.size] || size;   // V2.7: an experience's dot by how big it was
-        var s = { id: m.id, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0 && !m.experience) || m.burst, proposed: !!m.proposed, trip: !!m.trip, experience: !!m.experience,
+        var s = { id: m.id, colour: m.colour || null, title: m.title, date: m.date, t: ms(m.date), precision: m.precision || "day", kind: m.kind, lane: ln, sub: sub, size: size, burst: (size === 3 && dir >= 0 && !m.experience) || m.burst, proposed: !!m.proposed, trip: !!m.trip, experience: !!m.experience,
           pillar: m.pillar || ln.pillar, future: m.date > d.today, sub2: m.sub || "", dir: dir, amp: m.strength || 2, low: dir < 0,
           // V2.7: a milestone that lasts: until its last day, or to today while ongoing
           until: m.ongoing ? null : m.until || null, untilPrecision: m.until_precision || "day", ongoing: !!m.ongoing, people: m.people || [] };
@@ -201,11 +205,14 @@
       S.ticksD = Object.keys(perDay).map(function (k) { var p = k.split("|"); return { lane: p[0], t: ms(p[1]), n: perDay[k], date: p[1] }; });
       S.maxM = {}; S.ticksM.forEach(function (x) { S.maxM[x.lane] = Math.max(S.maxM[x.lane] || 1, x.n); });   // sized per lane: transactions do not shrink the rest
       // V2.5: quiet bands (sleep and stress, mood, net worth) and the day-to-day trips; a sub-line shows only with data
-      S.bands = (d.bands || []).filter(function (b) { return L[b.lane] && b.pts && b.pts.length; }).map(function (b) { return { lane: b.lane, label: b.label, pts: b.pts.map(function (q) { return [ms(q[0]), q[1]]; }) }; });
+      // V2.9.2 add-on: a band comes as segments (PPTime.metricLine: gaps of up to 2 days bridged, longer ones break) and bridges
+      var tq = function (q) { return [ms(q[0]), q[1]]; };
+      S.bands = (d.bands || []).map(function (b) { var segs = b.segments || (b.pts ? [b.pts] : []); return { lane: b.lane, label: b.label, segs: segs.filter(function (sg) { return sg.length; }).map(function (sg) { return sg.map(tq); }), bridges: (b.bridges || []).map(function (br) { return br.map(tq); }) }; })
+        .filter(function (b) { return L[b.lane] && b.segs.length; }).map(function (b) { b.pts = [].concat.apply([], b.segs); return b; });
       S.daily = (d.daily || []).slice().sort(function (a, b) { return a.s - b.s; });
       lanes.forEach(function (l) {
         l.hasData = l.items.length > 0 || S.stations.some(function (q) { return q.lane === l; }) || (d.ticks || []).some(function (t) { return t.lane === l.key; }) || S.bands.some(function (b) { return b.lane === l.key; }) || (l.key === "places.daily" && S.daily.length > 0);
-        if (l.sub) { l.tf = S.open[l.row] && l.hasData ? 1 : 0; l.f = l.tf; }   // new data: an open row shows its sub-lines at once
+        if (l.sub) { l.tf = subOn(l); l.f = l.tf; }   // new data: an open row shows its sub-lines at once
         S.bands.forEach(function (b) { if (b.lane === l.key && b.pts.length) first(l, b.pts[0][0]); });
         if (l.key === "places.daily" && S.daily.length) first(l, S.daily[0].s);
       });
@@ -299,6 +306,9 @@
     function draw() {
       if (!S.d) return; size(); var c = S.col, Lo = S.layout, W = S.W, H = S.H, today = ms(S.d.today);
       cx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0); cx.clearRect(0, 0, W, H); var g0 = G();
+      // V2.9.2: a very light band behind each row (main line and its open sub-lines), in the row's pillar tint
+      S.tints = [];
+      Lo.lanes.forEach(function (ln) { if (ln.sub) return; var y0 = ln.slotTop, y1 = ln.slotTop + ln.slot; Lo.lanes.forEach(function (l2) { if (l2.sub && l2.row === ln.key) y1 = Math.max(y1, l2.slotTop + l2.slot); }); var tc = rowTint(ln.key); cx.fillStyle = tc; cx.fillRect(0, y0, W, y1 - y0); S.tints.push({ row: ln.key, y0: y0, y1: y1, colour: tc }); });
       cx.save(); cx.beginPath(); cx.rect(g0, 0, W - g0, H); cx.clip();
       var t0 = dateAt(S.u0), t1 = dateAt(S.u1), vis = function (t) { return t >= t0 - 40 * DAY && t <= t1 + 40 * DAY; }, ppd = pxPerDay((t0 + t1) / 2);
       S.hits = [];
@@ -352,7 +362,7 @@
         var touch = function (it, end) { return (bySub[it.sub] || []).some(function (o2) { return o2 !== it && Math.abs((end ? o2.s : o2.e) - (end ? it.e : it.s)) <= 2 * DAY; }); };
         ln.items.forEach(function (it) {
           var a = X(it.s), b = X(it.e); if (b < -40 || a > W + 40) return;
-          var col = it.ill ? c.ill : (S.d.laneColours && S.d.laneColours[ln.key] ? laneCol(ln) : pc(it.pillar || ln.pillar)), yy = ln.yOf(it.sub), dy = yy - base, diag = it.sub && Math.abs(dy) > 0 && b - a > Math.abs(dy) * 2.2;
+          var col = it.ill ? c.ill : it.colour ? it.colour : (S.d.laneColours && S.d.laneColours[ln.key] ? laneCol(ln) : pc(it.pillar || ln.pillar)), yy = ln.yOf(it.sub), dy = yy - base, diag = it.sub && Math.abs(dy) > 0 && b - a > Math.abs(dy) * 2.2;
           cx.strokeStyle = col; cx.lineWidth = ln.sub ? 3 : 4.5; cx.lineCap = "round"; cx.lineJoin = "round";
           if (it.proposed) cx.setLineDash([6, 4]); else cx.setLineDash([]);
           cx.beginPath();
@@ -471,22 +481,27 @@
       visible.filter(function (s) { return s.size === 3 || S.sel === s.id; }).forEach(labelOf);
       visible.filter(function (s) { return s.size === 2 && S.sel !== s.id; }).forEach(labelOf);
       // days you can open: a strip of day cells once a day is wide enough
+      S.adminDrawn = 0;
       if (ppd >= 16) {
+        var adminBy = {}; (S.d.adminTasks || []).forEach(function (tk2) { (adminBy[tk2.date] = adminBy[tk2.date] || []).push(tk2); });
         var dA = Math.floor(t0 / DAY) * DAY;
         for (var tday = dA; tday <= t1 + DAY; tday += DAY) {
           var xa2 = X(tday), xb2 = X(tday + DAY); if (xb2 < 0 || xa2 > W) continue;
           var dd = iso(tday), isT = dd === S.d.today, wk = new Date(tday).getUTCDay(), weekend = wk === 0 || wk === 6;
           cx.fillStyle = isT ? c.accent : weekend ? c.line : c.card; cx.globalAlpha = isT ? 0.9 : 1; cx.fillRect(xa2 + 1, Lo.dayRow, xb2 - xa2 - 2, 20); cx.globalAlpha = 1;
           cx.strokeStyle = c.line; cx.strokeRect(xa2 + 1.5, Lo.dayRow + 0.5, xb2 - xa2 - 3, 19);
-          if (xb2 - xa2 > 22) text(String(new Date(tday).getUTCDate()), (xa2 + xb2) / 2, Lo.dayRow + 14, { size: 12, color: isT ? c.paper : c.ink, align: "center" });
+          var adm = adminBy[dd] || [];
+          if (xb2 - xa2 > 22) text(String(new Date(tday).getUTCDate()), (xa2 + xb2) / 2, adm.length ? Lo.dayRow + 10 : Lo.dayRow + 14, { size: adm.length ? 11 : 12, color: isT ? c.paper : c.ink, align: "center" });
+          // V2.9.2: dated Admin tasks as small marks, week zoom only; done ones faded
+          adm.slice(0, 5).forEach(function (tk2, j) { var n2 = Math.min(5, adm.length), mx = (xa2 + xb2) / 2 - (n2 * 7 - 2) / 2 + j * 7; cx.fillStyle = pc("admin"); cx.globalAlpha = tk2.done ? 0.35 : 1; cx.fillRect(mx, Lo.dayRow + 13, 5, 5); cx.globalAlpha = 1; if (!tk2.done) { cx.strokeStyle = c.dark ? "rgba(0,0,0,.5)" : "rgba(27,27,25,.45)"; cx.lineWidth = 0.8; cx.strokeRect(mx + 0.4, Lo.dayRow + 13.4, 4.2, 4.2); } S.hits.push({ type: "admin", tk: tk2, x: mx + 2.5, y: Lo.dayRow + 15.5, r: 5 }); S.adminDrawn++; });
           S.hits.push({ type: "day", date: dd, x0: xa2, x1: xb2, y0: Lo.dayRow, y1: Lo.dayRow + 20 });
         }
       }
       cx.restore();
       // lane names in the gutter at the left; the plot never draws under them. An empty lane's name is fainter.
       Lo.lanes.forEach(function (ln) {
-        if (ln.sub) { cx.globalAlpha = Math.min(1, ln.f * 1.4); text(g0 < 120 ? ln.short : ln.label, 16, ln.yOf(0) + 4, { size: 12, weight: 500, color: c.muted }); cx.strokeStyle = laneCol(ln); cx.lineWidth = 1; cx.beginPath(); cx.moveTo(g0 - 10, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1; return; }
-        var openable = S.lanes.some(function (l) { return l.sub && l.row === ln.key && l.hasData; });
+        if (ln.sub) { cx.globalAlpha = Math.min(1, ln.f * 1.4); text(g0 < 120 ? ln.short : ln.label, 16, ln.yOf(0) + 4, { size: 12, weight: 500, color: ln.hasData ? c.muted : c.faint }); cx.strokeStyle = laneCol(ln); cx.lineWidth = 1; cx.beginPath(); cx.moveTo(g0 - 10, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1; return; }
+        var openable = S.lanes.some(function (l) { return l.sub && l.row === ln.key && l.hasData && !l.always; });
         var words = (openable ? (S.open[ln.key] ? "▾ " : "▸ ") : "") + (ln.label === "Study and work" ? (g0 < 100 ? "Study" : "Study, work") : ln.label); text(words, 6, ln.yOf(0) + 4, { size: 12, weight: 600, color: ln.first == null ? c.faint : c.ink }); cx.strokeStyle = laneCol(ln); cx.globalAlpha = ln.first == null ? 0.4 : 1; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(g0 - 12, ln.yOf(0)); cx.lineTo(g0 - 2, ln.yOf(0)); cx.stroke(); cx.globalAlpha = 1;
         if (ln.key === "spirit" && ln.A) { text("↑", g0 - 26, ln.y - ln.A * 0.6 + 4, { size: 12, color: c.faint }); text("↓", g0 - 26, ln.y + ln.A * 0.6 + 4, { size: 12, color: c.faint }); } });
       cx.strokeStyle = c.line; cx.beginPath(); cx.moveTo(g0 + 0.5, Lo.top - 6); cx.lineTo(g0 + 0.5, Lo.axisY); cx.stroke();
@@ -496,13 +511,21 @@
     /* V2.5: a quiet band in the row's colour at low strength (sleep and stress, mood, net worth): a value 0–1 over time */
     function drawBand(ln, base, g0) {
       var bd = (S.bands || []).filter(function (b) { return b.lane === ln.key; })[0]; if (!bd) return;
-      var c = S.col, hh = Math.max(6, Math.min(16, (ln.slot || 20) * 0.38)), col = laneCol(ln), pts = bd.pts.filter(function (q) { var x = X(q[0]); return x > g0 - 40 && x < S.W + 40; });
-      if (pts.length < 2) return;
+      var c = S.col, hh = Math.max(6, Math.min(16, (ln.slot || 20) * 0.38)), col = laneCol(ln), inView = function (q) { var x = X(q[0]); return x > g0 - 40 && x < S.W + 40; }, pts = bd.pts.filter(inView);
+      if (!pts.length) return;
+      var Y = function (q) { return base + hh / 2 - q[1] * hh; };
       cx.save(); cx.beginPath(); cx.rect(g0, 0, S.W - g0, S.H); cx.clip();
-      cx.beginPath(); cx.moveTo(X(pts[0][0]), base + hh / 2); pts.forEach(function (q) { cx.lineTo(X(q[0]), base + hh / 2 - q[1] * hh); }); cx.lineTo(X(pts[pts.length - 1][0]), base + hh / 2); cx.closePath();
-      cx.fillStyle = col; cx.globalAlpha = c.dark ? 0.2 : 0.14; cx.fill();
-      cx.beginPath(); pts.forEach(function (q, i) { var x = X(q[0]), y = base + hh / 2 - q[1] * hh; if (i) cx.lineTo(x, y); else cx.moveTo(x, y); }); cx.strokeStyle = col; cx.globalAlpha = 0.55; cx.lineWidth = 1.2; cx.stroke();
+      bd.segs.forEach(function (sg) {   // each segment on its own (a gap of more than 2 days breaks the line)
+        var sp = sg.filter(inView); if (!sp.length) return; if (sp.length === 1) { cx.fillStyle = col; cx.globalAlpha = 0.55; cx.beginPath(); cx.arc(X(sp[0][0]), Y(sp[0]), 1.6, 0, Math.PI * 2); cx.fill(); return; }
+        cx.beginPath(); cx.moveTo(X(sp[0][0]), base + hh / 2); sp.forEach(function (q) { cx.lineTo(X(q[0]), Y(q)); }); cx.lineTo(X(sp[sp.length - 1][0]), base + hh / 2); cx.closePath();
+        cx.fillStyle = col; cx.globalAlpha = c.dark ? 0.2 : 0.14; cx.fill();
+        var brS = {}; (bd.bridges || []).forEach(function (br) { brS[br[0][0]] = 1; });
+        cx.beginPath(); sp.forEach(function (q, i) { if (i && !brS[sp[i - 1][0]]) cx.lineTo(X(q[0]), Y(q)); else cx.moveTo(X(q[0]), Y(q)); }); cx.strokeStyle = col; cx.globalAlpha = 0.55; cx.lineWidth = 1.2; cx.stroke();
+      });
+      // bridged gaps (1–2 missing days): the solid line pauses and a dashed piece joins them
+      (bd.bridges || []).forEach(function (br) { if (!inView(br[0]) && !inView(br[1])) return; cx.strokeStyle = col; cx.globalAlpha = 0.85; cx.lineWidth = 1.4; cx.setLineDash([2, 2]); cx.beginPath(); cx.moveTo(X(br[0][0]), Y(br[0])); cx.lineTo(X(br[1][0]), Y(br[1])); cx.stroke(); cx.setLineDash([]); });
       cx.restore(); cx.globalAlpha = 1;
+      S.bandEnds = S.bandEnds || {}; S.bandEnds[ln.key] = { last: iso(bd.pts[bd.pts.length - 1][0]), segments: bd.segs.length, bridges: (bd.bridges || []).length };
       S.hits.push({ type: "bandline", ln: ln, label: bd.label, x0: Math.max(g0, X(pts[0][0])), x1: Math.min(S.W, X(pts[pts.length - 1][0])), y: base });
     }
     var MODE_COL = { walk: "#2F8F6B", bike: "#2E7FB8", bus: "#B0661A", tram: "#B0661A", subway: "#3E5BA9", train: "#6A47A8", car: "#8A5A3C", flight: "#4D6B80", ferry: "#2E7FB8", move: "#7A7468" };
@@ -583,6 +606,7 @@
       if (h.type === "bundle") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.month + "-01", "month")) + "</span>";
       if (h.type === "tick") return "<b>" + h.tk.n + " " + esc(TICK_WORD[h.tk.lane] || "marks") + "</b><span>" + esc(say(h.tk.date, "day")) + "</span><em>Click to open the day</em>";
       if (h.type === "day") return "<b>" + esc(say(h.date, "day")) + "</b><em>Click to open the Day page</em>";
+      if (h.type === "admin") return "<b>" + esc(h.tk.title) + "</b><span>Admin task · " + esc(say(h.tk.date, "day")) + (h.tk.done ? " · done" : "") + "</span><em>Click to open the day</em>";
       if (h.type === "daily") return "<b>" + esc(h.t.label) + "</b><span>" + esc(say(h.t.date, "day")) + " · " + Math.max(1, Math.round((h.t.e - h.t.s) / 60000)) + " min</span>" + MAPBOX + "<em>Click to open the day</em>";
       if (h.type === "spiritline" && h.tk) { var dd2 = h.tk.day, mw = S.curve && S.curve.days[dd2]; return "<b>Spirit · " + esc(say(dd2, "day")) + "</b><span>" + (mw ? "Mood that day: " + esc(mw) : S.curve && S.curve.moodFrom && ms(dd2) >= S.curve.moodFrom ? "No mood logged that day" : "No daily mood yet: the line follows your high and low moments") + "</span>"; }
       if (h.type === "bandline") return "<b>" + esc(h.ln.label) + "</b><span>" + esc(h.label) + ", a quiet weekly band</span>";
@@ -600,7 +624,7 @@
       if ((h.type === "tick" || h.type === "bundle") && h.tk.lane === "places.daily") return h.type === "tick" ? { kind: "daily", from: h.tk.date, to: h.tk.date } : { kind: "daily", from: h.tk.month + "-01", to: h.tk.month + "-31" };
       return null;
     }
-    var TICK_WORD = { "places.daily": "places with a stay", "health.training": "workouts and activities", "people.friends": "contacts with close friends", "people.family": "contacts with family", "money.loans": "big payments", places: "day summaries", study: "work and study tasks", people: "contacts, meetings and tasks", health: "workouts and health tasks", money: "transactions and money tasks", spirit: "notes and check-ins", projects: "tasks done" };
+    var TICK_WORD = { "people.main": "contacts with a partner", "places.daily": "places with a stay", "health.training": "workouts and activities", "people.friends": "contacts with close friends", "people.family": "contacts with family", "money.loans": "big payments", places: "day summaries", study: "work and study tasks", people: "contacts, meetings and tasks", health: "workouts and health tasks", money: "transactions and money tasks", spirit: "notes and check-ins", projects: "tasks done" };
     var mini = null, tipHit = null, tipTimer = 0;
     function showTip(h, px, py) {
       var html = tipFor(h), pv = previewOf(h); if (!html) { hideTip(); return; }
@@ -632,7 +656,7 @@
       if (h.type === "station") { S.sel = h.s.id; var t = h.s.t, te = h.s.e != null ? Math.max(h.s.e, t) : t, pd = Math.max(15 * DAY, (te - t) * 0.15); setView(u(t - pd), u(te + pd), true); if (o.onStation) o.onStation(h.s); return; }
       if (h.type === "chapter" || h.type === "band") { var c = h.it || h.ch; if (o.onChapter) o.onChapter(c.id); return; }
       if (h.type === "day") { if (o.onDay) o.onDay(h.date); return; }
-      if (h.type === "tick") { if (o.onDay) o.onDay(h.tk.date); return; }
+      if (h.type === "tick" || h.type === "admin") { if (o.onDay) o.onDay(h.tk.date); return; }
       if (h.type === "trips") { var ta = h.g.m[0].t, tb = h.g.m[h.g.m.length - 1].t; setView(u(ta - 20 * DAY), u(tb + 20 * DAY), true); return; }
       if (h.type === "bundle") { var a = ms(h.tk.month + "-01"); setView(u(a - 20 * DAY), u(a + 50 * DAY), true); return; }
       if (h.type === "project" && o.onProject) o.onProject(h.it.id);
@@ -708,12 +732,12 @@
       zoomBy: function (f) { zoomAt(f); }, pan: pan, whole: function () { whole(true); }, range: function (a, b) { range(a, b, true); },
       focusDate: function (date, days) { var t = ms(date); days = days || 30; setView(u(t - days / 2 * DAY), u(t + days / 2 * DAY), true); },
       select: function (id) { S.sel = id; req(); },
-      toggleRow: function (k) { toggleRow(k); }, openRows: function (keys) { (S.lanes || []).forEach(function (l) { if (!l.sub) S.open[l.key] = keys.indexOf(l.key) >= 0; }); (S.lanes || []).forEach(function (l) { if (l.sub) { l.tf = S.open[l.row] && l.hasData ? 1 : 0; l.f = l.tf; } }); try { localStorage.setItem("pp.life.open", JSON.stringify(S.open)); } catch (e) { /* this browser only */ } S.layout = null; req(); },
+      toggleRow: function (k) { toggleRow(k); }, openRows: function (keys) { (S.lanes || []).forEach(function (l) { if (!l.sub) S.open[l.key] = keys.indexOf(l.key) >= 0; }); (S.lanes || []).forEach(function (l) { if (l.sub) { l.tf = subOn(l); l.f = l.tf; } }); try { localStorage.setItem("pp.life.open", JSON.stringify(S.open)); } catch (e) { /* this browser only */ } S.layout = null; req(); },
       theme: function () { colours(); req(); },
       view: function () { return { from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), scale: S.scale }; },
       state: function () {
         var ppd2 = S.d ? pxPerDay((dateAt(S.u0) + dateAt(S.u1)) / 2) : 0;
-        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, row: l.row, sub: l.sub, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A, hasData: l.hasData, shown: true }; }) : [], allLanes: (S.lanes || []).map(function (l) { return { key: l.key, row: l.row, sub: l.sub, hasData: !!l.hasData, shown: l.shown !== false && (!l.sub || l.f > 0.01) }; }), open: Object.keys(S.open).filter(function (k) { return S.open[k]; }), openable: (S.lanes || []).filter(function (l) { return !l.sub && S.lanes.some(function (q) { return q.sub && q.row === l.key && q.hasData; }); }).map(function (l) { return l.key; }), wave: (S.wave || []).length, names: (S.hits || []).length,
+        return { scale: S.scale, from: iso(dateAt(S.u0)), to: iso(dateAt(S.u1)), stations: (S.stations || []).length, pxPerDay: ppd2, labels: (S.hits || []).filter(function (h) { return h.type === "station" && h.x0 != null; }).map(function (h) { return { id: h.s.id, x0: h.x0, x1: h.x1, y0: h.y0, y1: h.y1 }; }), width: S.W, height: S.H, lanes: S.layout ? S.layout.lanes.map(function (l) { return { key: l.key, row: l.row, sub: l.sub, y: l.y, n: l.n, first: l.first ? iso(l.first) : null, A: l.A, hasData: l.hasData, shown: true }; }) : [], allLanes: (S.lanes || []).map(function (l) { return { key: l.key, row: l.row, sub: l.sub, hasData: !!l.hasData, shown: l.shown !== false && (!l.sub || l.f > 0.01) }; }), open: Object.keys(S.open).filter(function (k) { return S.open[k]; }), openable: (S.lanes || []).filter(function (l) { return !l.sub && S.lanes.some(function (q) { return q.sub && q.row === l.key && q.hasData && !q.always; }); }).map(function (l) { return l.key; }), bandEnds: S.bandEnds || {}, tints: S.tints || [], adminDrawn: S.adminDrawn || 0, colours: { chapters: (S.chapters || []).filter(function (c2) { return c2.colour; }).map(function (c2) { return { id: c2.id, colour: c2.colour }; }), stations: (S.stations || []).filter(function (s2) { return s2.colour; }).map(function (s2) { return { id: s2.id, colour: s2.colour, t: iso(s2.t) }; }) }, stationAt: function (id) { var s3 = (S.stations || []).filter(function (x) { return x.id === id; })[0]; return s3 ? iso(s3.t) : null; }, wave: (S.wave || []).length, names: (S.hits || []).length,
           // V2.7: stretches (milestones with an end or ongoing), the Spirit curve, trip bundles and stretch bars drawn
           stretches: (S.stations || []).filter(function (s) { return s.e != null && !s.twin; }).map(function (s) { return { id: s.id, from: s.date, until: s.until, ongoing: s.ongoing, trip: s.trip, people: s.people || [], x0: X(s.t), x1: X(s.e + DAY) }; }),
           curve: S.curve ? { from: iso(S.curve.t0), n: S.curve.v.length, any: S.curve.any } : null, tripBundles: (S.hits || []).filter(function (h) { return h.type === "trips"; }).map(function (h) { return { n: h.g.m.length, x0: h.g.x0, x1: h.g.x1, x: h.x, y: h.y }; }),

@@ -137,7 +137,7 @@
     var noteIds = linkedIds("note"), notes = (raw.notes || []).filter(function (n) { return !n.archived_at && (noteIds.indexOf(n.id) >= 0 || (Array.isArray(n.linked_objects) && n.linked_objects.some(function (o) { return o && o.id === p.id; }))); });
     var acct = (raw.accounts || []).filter(function (a) { return !a.archived_at && a.provider !== "whatsapp"; });
     return {
-      header: { id: p.id, title: p.title, side: side, side_name: W.sideName(side), pillar: p.pillar || null, second_pillars: Array.isArray(p.second_pillars) ? p.second_pillars : [], status: p.status || (p.done ? "done" : "active"),
+      header: { id: p.id, title: p.title, side: side, side_name: W.sideName(side), pillar: p.pillar || null, pillar_shown: W.pillarOfProject(p, ix), colour: W.colourOf(raw, "project", p.id), colour_stored: /^#[0-9a-f]{6}$/i.test(p.colour || "") ? p.colour : null, second_pillars: Array.isArray(p.second_pillars) ? p.second_pillars : [], status: p.status || (p.done ? "done" : "active"),
         start_date: day10(p.start_date), end_date: day10(p.end_date), due: day10(p.due), client: p.client || null, goal: ix.goals[p.goal_id] ? { id: p.goal_id, title: ix.goals[p.goal_id].title } : null },
       info: info, fields: fields, money_allowed: side !== "google",
       overview: { aim: p.aim || null, summary: p.summary || null, key_links: Array.isArray(p.key_links) ? p.key_links : [],
@@ -208,6 +208,164 @@
     loose.sort(byDue);
     return { today: today, goals: out, loose: loose, projects: pById };
   };
+
+  /* ---------- V2.9.2: pillars, colours and the one tree (Work, Admin › Projects, Admin › Everything) ----------
+     The pillar rule for a project: its own pillar; else its first old area read as a pillar; else its goal's pillar
+     (the goal's own, else its area, else Work when it has a side); else Admin. Second pillars are allowed: a project
+     whose second pillars include Admin shows on Admin too, marked "also". A goal's pillar: its own, else its area,
+     else Work when it has a side, else Admin.
+     Colours: each pillar has a base; every goal in a pillar takes its own shade of it (neighbours apart), and a goal's
+     projects take shades close to the goal's, so families read together. A colour stored on a goal or a project
+     (goals.colour, projects.colour) wins. The order behind the shades is stable (oldest first), so the page and the
+     connector compute the same colour for the same rows. Text on a card is PPColour.readableText of its fill. */
+  var C = function () { return g.PPColour; };
+  W.PILLAR_ORDER = ["health", "money", "time", "work", "people", "spirit", "admin"];
+  W.PILLAR_NAME = { health: "Health", money: "Money", time: "Time and Place", work: "Work", people: "People", spirit: "Spirit", admin: "Admin", skills: "Skills" };
+  /* bases: Work orange; Admin a lighter, softer yellow; Money a deeper golden yellow (V2.9.2 colours) */
+  W.PILLAR_BASE = { health: "#2E8B57", money: "#B08300", time: "#C26A0A", work: "#C2560A", people: "#007AC5", spirit: "#6B655C", admin: "#C7AE3A", skills: "#6331A0" };
+  var FROM_AREA = { health: "health", finance: "money", money: "money", career: "work", work: "work", maintenance: "admin", home: "admin", admin: "admin", planner: "admin", time: "time", place: "time", places: "time",
+    relationships: "people", people: "people", sol: "spirit", life: "spirit", spirit: "spirit", growth: "spirit", self: "spirit", learning: "skills", skills: "skills" };
+  var alias = function (k) { k = String(k || "").trim().toLowerCase(); return k === "planner" ? "admin" : k === "place" || k === "places" ? "time" : k; };
+  W.pillarKey = function (k) { k = alias(k); return W.PILLAR_NAME[k] ? k : null; };
+  W.areaPillar = function (a) { if (Array.isArray(a)) a = a[0]; if (a && typeof a === "object") a = null; return FROM_AREA[String(a == null ? "" : a).trim().toLowerCase()] || null; };
+  W.pillarOfGoal = function (gl) { if (!gl) return null; return W.pillarKey(gl.pillar) || W.areaPillar(gl.category) || (gl.side ? "work" : null) || "admin"; };
+  /* { pillar, from: "own" | "area" | "goal" | "fallback" } — "fallback" is a project with no pillar anywhere (it goes to Admin) */
+  W.projectPillar = function (p, ix) {
+    if (!p) return { pillar: null, from: null };
+    var own = W.pillarKey(p.pillar); if (own) return { pillar: own, from: "own" };
+    var ar = W.areaPillar(p.categories); if (ar) return { pillar: ar, from: "area" };
+    var gl = ix && ix.goals ? ix.goals[p.goal_id] : null;
+    if (gl && !gl.archived_at) { var gp = W.pillarKey(gl.pillar) || W.areaPillar(gl.category) || (gl.side ? "work" : null); if (gp) return { pillar: gp, from: "goal" }; }
+    if (p.side) return { pillar: "work", from: "goal" };
+    return { pillar: "admin", from: "fallback" };
+  };
+  W.pillarOfProject = function (p, ix) { return W.projectPillar(p, ix).pillar; };
+  W.secondPillars = function (row, main) { var out = []; (Array.isArray(row && row.second_pillars) ? row.second_pillars : []).forEach(function (k) { k = W.pillarKey(k); if (k && k !== main && out.indexOf(k) < 0) out.push(k); }); return out; };
+  /* projects that land on Admin only because nothing gave them a pillar (for the report and get_week) */
+  W.noPillarProjects = function (raw) { var ix = W.index(raw); return (raw.projects || []).filter(function (p) { return !p.archived_at && W.projectPillar(p, ix).from === "fallback"; }).map(function (p) { return { id: p.id, title: p.title }; }); };
+  var validHex = function (v) { return /^#[0-9a-f]{6}$/i.test(String(v || "")); };
+  var spread = function (list) { var out = [], i = 0, j = list.length - 1; while (i <= j) { out.push(list[i++]); if (i <= j) out.push(list[j--]); } return out; };   // dark, light, dark, light: neighbours apart
+  var byAge = function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.title || "").localeCompare(String(b.title || "")) || String(a.id).localeCompare(String(b.id)); };
+  /* every goal's and project's colour: { goals: { id: hex }, projects: { id: hex }, base: { pillar: hex } }.
+     base: optional { pillar: hex } to override W.PILLAR_BASE. */
+  W.colours = function (raw, base) {
+    var ix = W.index(raw), B = Object.assign({}, W.PILLAR_BASE, base || {}), out = { goals: {}, projects: {}, base: B }, Cl = C();
+    var shade = function (hex, n, sp) { return Cl ? Cl.shades(hex, n, sp) : Array.apply(null, Array(n)).map(function () { return hex; }); };
+    var goals = (raw.goals || []).filter(function (x) { return !x.archived_at; }).slice().sort(byAge), byPillar = {};
+    goals.forEach(function (gl) { var k = W.pillarOfGoal(gl); (byPillar[k] = byPillar[k] || []).push(gl); });
+    Object.keys(byPillar).forEach(function (k) {
+      var list = byPillar[k], sh = spread(shade(B[k] || B.admin, list.length, Math.min(0.42, 0.12 + 0.07 * list.length)));
+      list.forEach(function (gl, i) { out.goals[gl.id] = validHex(gl.colour) ? String(gl.colour).toLowerCase() : sh[i]; });
+    });
+    var projs = (raw.projects || []).filter(function (p) { return !p.archived_at; }).slice().sort(byAge), byParent = {};
+    projs.forEach(function (p) { var gl = ix.goals[p.goal_id], key = gl && !gl.archived_at ? "g:" + gl.id : "p:" + W.pillarOfProject(p, ix); (byParent[key] = byParent[key] || []).push(p); });
+    Object.keys(byParent).forEach(function (key) {
+      var list = byParent[key], parent = key.slice(0, 2) === "g:" ? out.goals[key.slice(2)] : B[key.slice(2)] || B.admin;
+      var sh = list.length === 1 ? [Cl ? Cl.adjust(parent, "lighter", 0.07) : parent] : spread(shade(parent, list.length, Math.min(0.3, 0.08 + 0.045 * list.length)));
+      list.forEach(function (p, i) { out.projects[p.id] = validHex(p.colour) ? String(p.colour).toLowerCase() : sh[i]; });
+    });
+    return out;
+  };
+  /* a colour said in words, against the current one: "darker", "a lighter orange", "#aa5500", "terracotta".
+     A relative word with no colour name (or the current colour's own family) moves the current colour one step.
+     Returns { hex, said } or { error }. */
+  W.resolveColour = function (spec, current) {
+    var Cl = C(), s = String(spec == null ? "" : spec).trim().toLowerCase().replace(/^(a|an|the)\s+/, "");
+    if (!Cl) return { error: "colours are not available" };
+    if (!s || /^(default|automatic|auto|reset|none|clear)$/.test(s)) return { hex: null, said: "the automatic shade" };
+    var m = /^(much\s+|a bit\s+|slightly\s+|a little\s+)?(darker|deeper|lighter|paler|brighter)(\s+(shade|one|tone))?(\s+(of\s+)?([a-z ]+))?$/.exec(s);
+    if (m && current && validHex(current)) {
+      var name = (m[7] || "").trim(), fam = Cl.parse(name), step = /much/.test(m[1] || "") ? 0.18 : /bit|slightly|little/.test(m[1] || "") ? 0.06 : 0.1;
+      var near = !name || !fam || Math.abs(((Cl.toHsl(fam)[0] - Cl.toHsl(current)[0] + 540) % 360) - 180) < 40;
+      if (near) return { hex: Cl.adjust(current, /darker|deeper/.test(m[2]) ? "darker" : "lighter", step), said: "a " + (/darker|deeper/.test(m[2]) ? "darker" : "lighter") + " shade" + (name ? " of " + name : "") };
+    }
+    if (/^#[0-9a-f]{6}$/i.test(String(spec).trim())) return { hex: String(spec).trim(), said: String(spec).trim() };   // a hex is kept as typed
+    var hex = Cl.parse(s); if (!hex) return { error: "I don't know the colour \"" + spec + "\"; say a colour name (orange, terracotta, gold …), darker or lighter, or #RRGGBB" };
+    return { hex: hex, said: /^#/.test(s) || /^[0-9a-f]{6}$/.test(s) ? hex : s };
+  };
+  var PRI = function (p) { var s = String(p || "").toUpperCase(); return s === "P0" ? 0 : s === "P1" || s === "HIGH" ? 1 : s === "P2" || s === "" || s === "MEDIUM" ? 2 : s === "P3" ? 3 : 4; };
+  W.priRank = PRI;
+  /* The tree: pillar → goal → project → tasks, the model behind shared/tree.js.
+     opts: { pillars: ["admin"] (default all), second: true (a project with the pillar among its second pillars shows
+             too, marked also), sort: "priority" (Admin, Everything) | "work" (oldest goal first, as the Work tree),
+             base: { pillar: hex }, workGoal: fn (which goals the Work pillar shows; default PPWork.isWorkGoal) }
+     Google goals (side google): status and dates only. Missing values are null, never 0. */
+  W.tree = function (raw, today, opts) {
+    opts = opts || {};
+    var ix = W.index(raw), col = W.colours(raw, opts.base), mon = monday(today), sun = add(mon, 6), Cl = C();
+    var text = function (hex) { return Cl ? Cl.readableText(hex) : "#1f1a14"; };
+    var want = opts.pillars && opts.pillars.length ? opts.pillars.map(alias) : W.PILLAR_ORDER.slice(), sortP = opts.sort || "priority";
+    var actions = (raw.actions || []).filter(function (a) { return !a.archived_at; });
+    var tnode = function (a) { var d = day10(a.date); return { id: a.id, title: a.title, date: d, time: a.time_of_day ? String(a.time_of_day).slice(0, 5) : null, done: !!a.done, done_at: a.done_at || null, status: W.taskStatus(a), priority: a.priority || null, p0: String(a.priority || "").toUpperCase() === "P0", overdue: !a.done && !!d && d < today, repeats: !!a.recurrence, someday: !!a.someday }; };
+    var tsort = function (x, y) { return (x.overdue === y.overdue ? 0 : x.overdue ? -1 : 1) || PRI(x.priority) - PRI(y.priority) || String(x.date || "9999").localeCompare(String(y.date || "9999")) || String(x.title).localeCompare(String(y.title)); };
+    var dsort = function (x, y) { return String(y.done_at || y.date || "").localeCompare(String(x.done_at || x.date || "")); };
+    var split = function (list) { var o = list.map(tnode); return { open: o.filter(function (t) { return !t.done; }).sort(tsort), done: o.filter(function (t) { return t.done; }).sort(dsort) }; };
+    var lastAct = function (list) { var m = null; list.forEach(function (a) { [a.done_at, a.created_at].forEach(function (v) { var d = day10(v); if (d && d <= today && (!m || d > m)) m = d; }); }); return m; };
+    var pnode = function (p, pillar, also) {
+      var st = p.status || (p.done ? "done" : "active"), tasks = W.tasksOf(raw, ix, p.id), sp = split(tasks), n = tasks.length, dn = sp.done.length, hex = col.projects[p.id] || col.base[pillar];
+      var dates = sp.open.map(function (t) { return t.date; }).filter(function (d) { return d && d >= today; }).concat(day10(p.due) && day10(p.due) >= today ? [day10(p.due)] : []).sort();
+      var nextT = sp.open.filter(function (t) { return !t.someday; })[0] || null, google = W.sideOfProject(p, ix) === "google";
+      return { kind: "project", id: p.id, title: p.title, pillar: pillar, also: !!also, second: W.secondPillars(p, pillar), colour: hex, text: text(hex), stored_colour: validHex(p.colour) ? p.colour : null, status: st, priority: p.priority || null, p0: String(p.priority || "").toUpperCase() === "P0",
+        due: day10(p.due), overdue: (st !== "done" && !!day10(p.due) && day10(p.due) < today) || sp.open.some(function (t) { return t.overdue; }), overdue_tasks: sp.open.filter(function (t) { return t.overdue; }).length,
+        open_count: sp.open.length, done_count: dn, progress_pct: n ? Math.round(100 * dn / n) : null, next_due: dates[0] || null, next_task: nextT ? { id: nextT.id, title: nextT.title, date: nextT.date } : null,
+        side: W.sideOfProject(p, ix), google: google, map_icon: p.map_icon || null, created_at: p.created_at || null, tasks: sp.open, done: sp.done, last: lastAct(tasks) };
+    };
+    var psort = function (a, b) {
+      if (sortP === "work") { var SO = { active: 0, waiting: 1, paused: 2, done: 3 }; return (SO[a.status] || 0) - (SO[b.status] || 0) || String(a.next_due || "9999").localeCompare(String(b.next_due || "9999")) || String(a.title).localeCompare(String(b.title)); }
+      return (a.status === "done") - (b.status === "done") || PRI(a.priority) - PRI(b.priority) || String(a.due || a.next_due || "9999").localeCompare(String(b.due || b.next_due || "9999")) || String(a.title).localeCompare(String(b.title));
+    };
+    var gnode = function (gl, pillar, virtual) {
+      var hex = virtual ? col.base[pillar] : col.goals[gl.id] || col.base[pillar];
+      if (!virtual && W.pillarOfGoal(gl) !== pillar && !validHex(gl.colour) && Cl) hex = Cl.adjust(col.base[pillar], "darker", 0.06);   // a goal from another pillar, shown here as a container: this pillar's colours
+      return { kind: "goal", id: virtual ? "nogoal:" + pillar : gl.id, virtual: !!virtual, mine: !virtual && W.pillarOfGoal(gl) === pillar, title: virtual ? "No goal" : gl.title, pillar: pillar, colour: hex, text: text(hex), stored_colour: !virtual && validHex(gl.colour) ? gl.colour : null,
+        priority: virtual ? null : gl.priority || null, p0: !virtual && String(gl.priority || "").toUpperCase() === "P0", due: virtual ? null : day10(gl.due), ongoing: !virtual && !!gl.ongoing, side: virtual ? null : gl.side || null, google: !virtual && gl.side === "google",
+        map_icon: virtual ? null : gl.map_icon || null, created_at: virtual ? null : gl.created_at || null, index: 0, projects: [], doneProjects: [], loose: [], looseDone: [] };
+    };
+    var P = {}; want.forEach(function (k) { P[k] = { key: k, name: W.PILLAR_NAME[k] || k, colour: col.base[k] || col.base.admin, goals: [], byId: {} }; P[k].text = text(P[k].colour); });
+    var goalIn = function (k, gl) { var Pk = P[k]; if (!Pk) return null; var id = gl ? gl.id : "nogoal:" + k; if (!Pk.byId[id]) { Pk.byId[id] = gnode(gl, k, !gl); Pk.goals.push(Pk.byId[id]); } return Pk.byId[id]; };
+    var isWork = opts.workGoal || W.isWorkGoal;
+    (raw.goals || []).forEach(function (gl) { if (gl.archived_at) return; var k = W.pillarOfGoal(gl); if (k === "work" && !isWork(gl)) return; if (P[k]) goalIn(k, gl); });
+    (raw.projects || []).forEach(function (p) {
+      if (p.archived_at) return; var k = W.pillarOfProject(p, ix), gl = ix.goals[p.goal_id]; if (gl && gl.archived_at) gl = null;
+      var put = function (pk, also) { var G = goalIn(pk, gl); if (!G) return; var n = pnode(p, pk, also); if (also && !n.stored_colour && Cl) { n.colour = Cl.adjust(G.colour, "lighter", 0.07); n.text = text(n.colour); } (n.status === "done" ? G.doneProjects : G.projects).push(n); };
+      if (P[k]) put(k, false);
+      if (opts.second !== false) W.secondPillars(p, k).forEach(function (s2) { if (P[s2] && opts.pillars && opts.pillars.length) put(s2, true); });
+    });
+    // tasks under a goal with no project: loose tasks under the goal (in the goal's own pillar)
+    var byGoal = {}; actions.forEach(function (a) { if (a.parent_type === "goal" && a.parent_id) (byGoal[a.parent_id] = byGoal[a.parent_id] || []).push(a); });
+    Object.keys(P).forEach(function (k) { P[k].goals.forEach(function (G) { if (G.virtual || W.pillarOfGoal(ix.goals[G.id]) !== k) return; var sp = split(byGoal[G.id] || []); G.loose = sp.open; G.looseDone = sp.done; }); });
+    var out = [];
+    want.forEach(function (k) {
+      var Pk = P[k];
+      Pk.goals = Pk.goals.filter(function (G) { return !G.virtual || G.projects.length || G.doneProjects.length; });
+      Pk.goals.forEach(function (G) {
+        G.projects.sort(psort); G.doneProjects.sort(function (a, b) { return String(a.title).localeCompare(String(b.title)); });
+        var all = G.projects.concat(G.doneProjects), openT = G.loose.length + G.projects.reduce(function (s, p) { return s + p.open_count; }, 0);
+        var doneT = G.looseDone.length + all.reduce(function (s, p) { return s + p.done_count; }, 0), tot = openT + doneT, rawG = ix.goals[G.id];
+        var tasksAll = (byGoal[G.id] || []).concat([].concat.apply([], all.map(function (p) { return W.tasksOf(raw, ix, p.id); })));
+        var weekN = G.loose.concat([].concat.apply([], G.projects.map(function (p) { return p.tasks; }))).filter(function (t) { return t.date && t.date >= mon && t.date <= sun; }).length;
+        var nexts = []; G.projects.forEach(function (p) { var rp = ix.projects[p.id]; if (rp && p.status === "active") W.deadlinesOf(raw, ix, rp, today).slice(0, 1).forEach(function (d) { nexts.push({ date: d.date, title: d.kind === "project due" ? p.title + " due" : d.title }); }); });
+        G.projects.forEach(function (p) { if (p.next_due && p.status !== "done") { var nt = p.tasks.filter(function (t) { return t.date === p.next_due; })[0]; nexts.push({ date: p.next_due, title: nt ? nt.title + " · " + p.title : p.title + " due" }); } });
+        G.loose.forEach(function (t) { if (t.date && t.date >= today) nexts.push({ date: t.date, title: t.title }); });
+        if (G.due && G.due >= today) nexts.push({ date: G.due, title: "the goal is due" });
+        nexts.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+        G.status = !G.projects.length && G.doneProjects.length ? "done" : G.projects.some(function (p) { return p.status === "active"; }) ? "active" : G.projects.some(function (p) { return p.status === "waiting"; }) ? "waiting" : G.projects.length ? "paused" : G.loose.length ? "active" : "empty";
+        G.progress_pct = tot ? Math.round(100 * doneT / tot) : null; G.done_tasks = doneT; G.all_tasks = tot; G.open_tasks = openT;
+        G.projects_open = G.projects.length; G.projects_done = G.doneProjects.length; G.tasks_week = weekN; G.next_deadline = nexts[0] || null; G.last_activity = lastAct(tasksAll);
+        G.overdue = G.loose.filter(function (t) { return t.overdue; }).length + G.projects.reduce(function (s, p) { return s + p.overdue_tasks + (p.due && p.due < today ? 1 : 0); }, 0);
+        if (G.google) { G.progress_pct = null; G.tasks_week = null; G.last_activity = null; G.open_tasks = null; G.done_tasks = null; G.all_tasks = null; }   // Google: status and dates only
+        G.raw_created = rawG ? rawG.created_at : null;
+      });
+      if (sortP === "work") Pk.goals.sort(function (a, b) { return (a.virtual - b.virtual) || byAge({ created_at: a.created_at, title: a.title, id: a.id }, { created_at: b.created_at, title: b.title, id: b.id }); });
+      else Pk.goals.sort(function (a, b) { return (a.virtual - b.virtual) || PRI(a.priority) - PRI(b.priority) || String(a.due || (a.next_deadline || {}).date || "9999").localeCompare(String(b.due || (b.next_deadline || {}).date || "9999")) || String(a.title).localeCompare(String(b.title)); });
+      Pk.goals.forEach(function (G, i) { G.index = i; });
+      Pk.counts = { goals: Pk.goals.filter(function (G) { return !G.virtual; }).length, projects: Pk.goals.reduce(function (s, G) { return s + G.projects.length; }, 0), open: Pk.goals.reduce(function (s, G) { return s + (G.open_tasks || 0); }, 0), overdue: Pk.goals.reduce(function (s, G) { return s + G.overdue; }, 0) };
+      delete Pk.byId; out.push(Pk);
+    });
+    return { today: today, week: { from: mon, to: sun }, pillars: out, colours: col, no_pillar: W.noPillarProjects(raw) };
+  };
+  /* one goal's or project's colour now (stored, else its computed shade) and what it is: for the colour tools */
+  W.colourOf = function (raw, kind, id, base) { var c = W.colours(raw, base); return kind === "goal" ? c.goals[id] || null : c.projects[id] || null; };
 
   /* Voice: one or two sentences. */
   W.say = function (ov) {
