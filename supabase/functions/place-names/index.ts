@@ -79,7 +79,7 @@ Deno.serve(async (req: Request) => {
   // V2.9.1: a service that refused this server once (403) is skipped for the rest of the call, and the call stops after
   // 90 seconds (the function's limit is near); what is left is reported as pending for the next call
   const t0 = Date.now(), skip = new Set<string>(); let timedOut = 0;
-  const overpass = async (q: string) => { let r: Response | null = null; for (const u of OVERPASS) { try { r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) }); } catch { r = null; } if (r && r.ok && /json/.test(r.headers.get("content-type") || "")) return r; /* a busy server answers 200 with an HTML error page */ if (r && r.ok) r = new Response("", { status: 502 }); note("overpass " + (r ? r.status : "unreachable") + (u === OVERPASS[0] ? "" : " (mirror)")); } return r || new Response("", { status: 502 }); };
+  const overpass = async (q: string) => { let r: Response | null = null; for (const u of OVERPASS) { try { r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q), signal: AbortSignal.timeout(15000) }); } catch { r = null; } if (r && r.ok && /json/.test(r.headers.get("content-type") || "")) return r; /* a busy server answers 200 with an HTML error page */ if (r && r.ok) r = new Response("", { status: 502 }); note("overpass " + (r ? r.status : "unreachable") + (u === OVERPASS[0] ? "" : " (mirror)")); } return r || new Response("", { status: 502 }); };
   for (const [k, s] of cells) {
     if (done.has(k)) continue;
     if (Date.now() - t0 > 90000) { timedOut++; continue; }
@@ -90,10 +90,10 @@ Deno.serve(async (req: Request) => {
     try {
       // Nominatim first; when it refuses this server (403) or is busy, Photon (also OpenStreetMap data, no key)
       const refused = new Response("", { status: 403 });
-      let res = skip.has("nominatim") ? refused : await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }), via = "nominatim";
-      if (!res.ok) { if (res.status === 403) skip.add("nominatim"); note("nominatim " + res.status); res = skip.has("photon") ? refused : await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }); via = "photon"; }
+      let res = skip.has("nominatim") ? refused : await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(15000) }), via = "nominatim";
+      if (!res.ok) { if (res.status === 403) skip.add("nominatim"); note("nominatim " + res.status); res = skip.has("photon") ? refused : await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(15000) }); via = "photon"; }
       if (!res.ok) { if (res.status === 403) skip.add("photon"); note("photon " + res.status); res = await overpass(PP.overpassQuery(s.lat, s.lng)); via = "overpass"; }
-      if (!res.ok && GEOAPIFY) { note("overpass " + res.status); res = await fetch("https://api.geoapify.com/v1/geocode/reverse?format=json&lat=" + (+s.lat).toFixed(4) + "&lon=" + (+s.lng).toFixed(4) + "&apiKey=" + encodeURIComponent(GEOAPIFY), { headers: { Accept: "application/json" } }); via = "geoapify"; }
+      if (!res.ok && GEOAPIFY) { note("overpass " + res.status); res = await fetch("https://api.geoapify.com/v1/geocode/reverse?format=json&lat=" + (+s.lat).toFixed(4) + "&lon=" + (+s.lng).toFixed(4) + "&apiKey=" + encodeURIComponent(GEOAPIFY), { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }); via = "geoapify"; }
       if (!res.ok) { note(via + " " + res.status); failed++; if (res.status === 429) break; continue; }
       const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : via === "overpass" ? PP.fromOverpass(s.lat, s.lng, j) : via === "geoapify" ? fromGeoapify(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
       note("named by " + via);
