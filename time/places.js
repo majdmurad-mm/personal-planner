@@ -212,6 +212,9 @@
       var map = S.map, d = S.d; if (!map) return;
       Object.keys(G).forEach(function (k) { G[k].clearLayers(); });
       var msz = map.getSize();   // the heat layer needs a laid-out map (it throws at height 0); the resize observer draws it later
+      // V2.9.1: it also redraws on its own (zoom, move, a hidden tab); a canvas without a size is skipped instead of throwing
+      // IndexSizeError ("getImageData … source width is 0")
+      if (typeof L !== "undefined" && L.HeatLayer && !L.HeatLayer.prototype._ppSafe) { var hr0 = L.HeatLayer.prototype._redraw; L.HeatLayer.prototype._redraw = function () { var c = this._canvas; if (!this._map || !c || !c.width || !c.height) { this._frame = null; return; } return hr0.apply(this, arguments); }; L.HeatLayer.prototype._ppSafe = true; }
       if (S.layers.heat && d.vis.length && typeof L.heatLayer === "function" && msz.x > 0 && msz.y > 0) try {
         var hp = d.vis.map(function (v) { var h = Math.max(0.2, Math.min(12, (P.ms(v.end_time) - P.ms(v.start_time)) / 3600000)); return [+v.lat, +v.lng, Math.min(1, 0.3 + h / 8)]; });
         G.heat.addLayer(L.heatLayer(hp, { radius: 24, blur: 18, maxZoom: 13, minOpacity: 0.35, max: 1, gradient: o.theme === "dark" ? { 0.25: "#3B6FD8", 0.5: "#26B07A", 0.75: "#F2B233", 1: "#FF5A3C" } : { 0.25: "#2F5FCC", 0.5: "#1E9E6A", 0.75: "#E09A12", 1: "#D2301A" } }));

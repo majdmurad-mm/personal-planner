@@ -102,5 +102,141 @@
       tile(ctx, { key: "weight", label: "Weight", last: wl, avg: wa, unit: "kg", dec: 1, pts: wp }) +
       '</div><button type="button" class="pp-btn icon quiet hx-refresh" id="refresh" data-act="refresh" aria-label="Refresh health data" title="Refresh">' + U.icon("refresh") + "</button></section>";
   }
-  window.PPHStrip = { html: html, loadWeights: loadWeights, _w: W, BANDS: BANDS, band: band };
+
+  /* ---------- V2.9.1: the Health dashboard (the main Health page) ----------
+     Left: the stat cards in three rows, one per sub-pillar (Rest; Training; Food and Medical). Each card shows the
+     last-30-days average large and today's value small; a card opens its chart (or its page). Right: the Health score
+     (PPHealthScore, supabase/functions/_shared/healthscore.js) with the four area cards under it.
+     PPHStrip.score(ctx, x)  the score and the medical counts, from ctx.M and x = { notes, appts, actions, meals, items }
+     PPHStrip.dash(ctx, sc)  the three stat rows (sc from score())
+     PPHStrip.scoreCol(ctx, sc) the score column with the area cards
+     PPHStrip.chart(ctx, key) the chart behind one card */
+  var mean = function (a) { a = a.filter(function (v) { return v != null; }); return a.length ? a.reduce(function (p, q) { return p + q; }, 0) / a.length : null; };
+  function score(ctx, x) {
+    x = x || {}; var M = ctx.M, td = H.iso(ctx.now || new Date()), lib = window.PPHealthScore || null, d10 = function (v) { return String(v || "").slice(0, 10); };
+    var notes = (x.notes || []).filter(function (n) { return n.state !== "cleared"; });
+    var appts = (x.appts || []).filter(function (a) { return (a.status || "planned") === "planned"; });
+    var acts = (x.actions || []).filter(function (a) { return !a.done; });
+    var past = function (pick, cmp) { return acts.filter(function (a) { return a.date && cmp(d10(a.date)); }).length + appts.filter(function (a) { return cmp(d10(a.date)); }).length + notes.filter(function (n) { return n.next_checkup && cmp(d10(n.next_checkup)); }).length; };
+    var overdue = past(null, function (d) { return d < td; }), due = past(null, function (d) { return d <= td; });
+    var next = appts.filter(function (a) { return d10(a.date) >= td; }).sort(function (a, b) { return d10(a.date).localeCompare(d10(b.date)); })[0] || null;
+    var cond = (M.nextCheckup && !next) ? M.nextCheckup : null;
+    var status = lib ? lib.status(M.current, notes) : (M.current && M.current.status === "sick" ? "sick" : "healthy");
+    var kcal = {}; (x.items || []).forEach(function (it) { if (num(it.kcal) != null) kcal[it.meal_id] = (kcal[it.meal_id] || 0) + num(it.kcal); });
+    var meals = (x.meals || M.raw.meals || []).filter(function (m) { return !m.archived_at; }).map(function (m) { return { date: d10(m.date), kcal: kcal[m.id] != null ? kcal[m.id] : num(m.calories) }; });
+    var st = Object.assign({}, M.raw.settings || {}, x.settings || {});
+    var r = lib ? lib.compute({ today: td, days: M.raw.daily || [], sessions: (M.sessions || []).map(function (s) { return { date: H.iso(s.d), volume_kg: s.vol }; }), meals: meals,
+      status: status, openNotes: notes.length, recovering: notes.filter(function (n) { return n.state === "recovering"; }).length, overdueActions: overdue, calorieTarget: num(st.calorie_target) }) : null;
+    return { r: r, status: status, notes: notes, open: notes.length, recovering: notes.filter(function (n) { return n.state === "recovering"; }).length, overdue: overdue, due: due, next: next, cond: cond, acts: acts, appts: appts, today: td };
+  }
+  var STATUS_WORD = { healthy: "Healthy", pain: "Pain", sick: "Sick" };
+  /* the numbers behind each card: daily (or weekly) values for the chart, the 30-day average, today's value */
+  function series(ctx, key) {
+    var M = ctx.M, now = ctx.now || new Date(), days = M.days || [], lib = window.PPHealthScore, last60 = days.slice(-60);
+    var col = function (pick) { return last60.map(function (x) { return x.r ? pick(x.r) : null; }); };
+    var d60 = last60.map(function (x) { return x.d; }), out = null;
+    var avg30 = function (vals) { return mean(vals.slice(-31, -1)); };
+    if (key === "readiness") { var rv = last60.map(function (x) { return lib ? lib.readiness(M.raw.daily || [], x.iso) : null; }); out = { vals: rv, dates: d60, avg: avg30(rv), now: rv[rv.length - 1], unit: "", band: "readiness" }; }
+    else if (key === "battery") { var bv = col(function (r) { return num(r.body_battery_high); }); out = { vals: bv, dates: d60, avg: avg30(bv), now: num((M.T || {}).body_battery_now) != null ? num(M.T.body_battery_now) : bv[bv.length - 1], unit: "", band: "battery", note: "Morning high per day; today's value is the latest reading." }; }
+    else if (key === "sleep") { var sv = col(function (r) { return num(r.sleep_score); }); out = { vals: sv, dates: d60, avg: avg30(sv), now: sv[sv.length - 1], unit: "", band: "sleep" }; }
+    else if (key === "stress") { var tv = col(function (r) { return num(r.stress_avg); }); out = { vals: tv, dates: d60, avg: avg30(tv), now: tv[tv.length - 1], unit: "", band: "stress" }; }
+    else if (key === "sessions" || key === "volume") {
+      var mon = H.addDays(now, -((now.getDay() + 6) % 7)), wv = [], wd = [];
+      for (var i = 11; i >= 0; i--) { var a = H.addDays(mon, -7 * i), b = H.addDays(a, 7), ss = (M.sessions || []).filter(function (s) { return s.d >= a && s.d < b; }); wd.push(a); wv.push(key === "sessions" ? ss.length : Math.round(ss.reduce(function (p, s) { return p + (s.vol || 0); }, 0) / 100) / 10); }
+      var last28 = (M.sessions || []).filter(function (s) { var g = H.dayDiff(now, s.d); return g >= 0 && g < 28; });
+      var av = key === "sessions" ? last28.length / 4 : Math.round(last28.reduce(function (p, s) { return p + (s.vol || 0); }, 0) / 4 / 100) / 10;
+      out = { vals: wv, dates: wd, avg: (M.sessions || []).length ? av : null, now: (M.sessions || []).length ? wv[wv.length - 1] : null, unit: key === "sessions" ? "/wk" : "t", dec: key === "sessions" ? 1 : 1, weekly: true, nowLabel: "this week", note: key === "sessions" ? "Strength sessions per week (Hevy). The average covers the last 4 weeks." : "Tonnes lifted per week (Hevy volume). The average covers the last 4 weeks." };
+    }
+    else if (key === "since") {
+      var ses = (M.sessions || []).map(function (s) { return s.d; }), gv = last60.map(function (x) { var l = null; ses.forEach(function (d) { if (d <= x.d && (!l || d > l)) l = d; }); return l ? H.dayDiff(x.d, l) : null; });
+      out = { vals: gv, dates: d60, avg: mean(gv.slice(-30)), now: gv[gv.length - 1], unit: "d", dec: 1, nowLabel: "today", note: "Days since the last workout, day by day. Lower and steady is the aim." };
+    }
+    else if (key === "active") {
+      var im = days.map(function (x) { return x.r ? num(x.r.intensity_minutes) : null; }), roll = [];
+      for (var k = days.length - 60; k < days.length; k++) { var w7 = im.slice(Math.max(0, k - 6), k + 1), have = w7.filter(function (v) { return v != null; }); roll.push(have.length >= 4 ? have.reduce(function (p, q) { return p + q; }, 0) * 7 / have.length : null); }
+      out = { vals: roll, dates: d60, avg: mean(roll.slice(-30)), now: roll[roll.length - 1], unit: "min", nowLabel: "last 7 days", note: "Intensity minutes from Garmin, summed over the 7 days up to each day." };
+    }
+    else if (key === "weight") {
+      var ws = (W.rows || []).filter(function (m) { return num(m.value) != null; }), by = {};
+      ws.forEach(function (m) { by[String(m.date).slice(0, 10)] = num(m.value); });
+      var dd = [], vv = []; for (var j = 89; j >= 0; j--) { var dj = H.addDays(now, -j); dd.push(dj); vv.push(by[H.iso(dj)] == null ? null : by[H.iso(dj)]); }
+      var lastW = ws.length ? ws.slice().sort(function (a, b) { return String(a.measured_at || a.date).localeCompare(String(b.measured_at || b.date)); }).pop() : null;
+      out = { vals: vv, dates: dd, avg: mean(vv.slice(-30)), now: lastW ? num(lastW.value) : null, nowDate: lastW ? H.pd(String(lastW.date).slice(0, 10)) : null, unit: "kg", dec: 1, note: "Weigh-ins over 90 days. The full history is on the Measurements page." };
+    }
+    return out;
+  }
+  var f1 = function (v, dec) { return v == null ? "—" : dec ? (Math.round(v * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString("en-GB", { minimumFractionDigits: v % 1 ? dec : 0, maximumFractionDigits: dec }) : String(Math.round(v)); };
+  function card(ctx, key, label, o) {
+    o = o || {}; var sr = o.s || series(ctx, key) || {}, bd = sr.band ? band(sr.band, sr.avg) : null, nowB = sr.band ? band(sr.band, sr.now) : null;
+    var pts = []; (sr.vals || []).forEach(function (v, i) { if (v != null && (sr.weekly || H.dayDiff(ctx.now || new Date(), sr.dates[i]) <= 30)) pts.push({ d: sr.dates[i], v: v }); });
+    var big = o.big != null ? o.big : f1(sr.avg, sr.dec), unit = o.unit != null ? o.unit : sr.unit || "";
+    var small = o.small != null ? o.small : (sr.now == null ? "no reading today" : (sr.nowLabel || (sr.nowDate && H.dayDiff(ctx.now || new Date(), sr.nowDate) ? short(sr.nowDate) : "today")) + " " + f1(sr.now, sr.dec) + (unit && unit !== "/wk" ? " " + unit : "") + (nowB ? " · " + nowB : ""));
+    var say = label + ": " + (o.say || ((big === "—" ? "no 30-day average yet" : "30-day average " + big + (unit ? " " + unit : "")) + ". " + small));
+    var attrs = o.tab ? ' data-tab="' + o.tab + '"' : o.act ? ' data-bp="' + o.act + '"' : ' data-chart="' + key + '" aria-expanded="false"';
+    return '<button type="button" class="pp-stat hx-stat hx-card' + (bd ? " b-" + bd : " b-none") + (o.cls ? " " + o.cls : "") + '"' + attrs + ' aria-label="' + esc(say) + '" title="' + esc(say) + '">' +
+      '<span class="pp-lead"><span class="pp-label">' + esc(label) + "</span></span>" +
+      '<span class="pp-stat-v"><span class="hx-v">' + esc(big) + "</span>" + (unit && big !== "—" ? "<small>" + esc(unit) + "</small>" : "") + (o.word ? '<span class="hx-band neutral">' + esc(o.word) + "</span>" : bd && !o.big ? '<span class="hx-band">' + bd + "</span>" : "") + "</span>" +
+      (o.noSpark ? "" : spark(pts, sr.avg, sr.dec, label + (sr.weekly ? " per week" : " over the last 30 days"))) +
+      '<span class="pp-stat-a">' + (o.big == null && !o.tab && !o.act ? "30-day avg · " : "") + esc(small) + "</span></button>";
+  }
+  function row(name, cls, cards) { return '<section class="pp-frame hx-row ' + cls + '" aria-label="' + esc(name) + '"><span class="pp-frame-l">' + esc(name) + '</span><div class="hx-rowc">' + cards.join("") + "</div></section>"; }
+  function dash(ctx, sc) {
+    sc = sc || {}; var lib = window.PPHealthScore, food = sc.r ? sc.r.parts.food : null;
+    var rest = row("Rest", "r-rest", [card(ctx, "readiness", "Readiness"), card(ctx, "battery", "Body Battery"), card(ctx, "sleep", "Sleep"), card(ctx, "stress", "Stress")]);
+    var train = row("Training", "r-train", [card(ctx, "sessions", "Sessions a week"), card(ctx, "volume", "Weekly volume"), card(ctx, "since", "Days since workout"), card(ctx, "active", "Active minutes a week")]);
+    var nx = sc.next, nd = nx ? H.pd(String(nx.date).slice(0, 10)) : sc.cond ? sc.cond.next : null, gap = nd ? H.dayDiff(nd, ctx.now || new Date()) : null;
+    var stW = STATUS_WORD[sc.status] || "Healthy", cur = ctx.M.current;
+    var med = [
+      card(ctx, "weight", "Weight" + (food && food.active ? "" : "")),
+      card(ctx, "status", "My status", { big: stW, unit: "", noSpark: true, tab: "medical", cls: "s-" + (sc.status || "healthy"), small: cur && (cur.status === "sick" || cur.status === "injured") ? "since " + short(cur.from) : sc.status === "pain" ? "a pain note is open" : "nothing open", say: "Status " + stW }),
+      card(ctx, "notes", "Open body notes", { big: String(sc.open || 0), unit: "", noSpark: true, act: "notesfocus", small: sc.open ? (sc.recovering ? sc.recovering + " recovering" : "none recovering yet") : "none open", say: (sc.open || 0) + " open body notes" }),
+      card(ctx, "appt", "Next appointment", { big: nd ? short(nd) : "None", unit: "", noSpark: true, tab: "medical", small: nd ? (gap === 0 ? "today" : gap === 1 ? "tomorrow" : "in " + gap + " days") + " · " + (nx ? ({ appointment: "appointment", checkup: "check-up", test: "test", vaccination: "vaccination" })[nx.kind] || "appointment" : "check-up") : "nothing planned", say: nd ? "Next appointment " + short(nd) : "No appointment planned" })
+    ];
+    void lib;
+    return '<div class="hx-rows">' + rest + train + row("Food · Medical", "r-med", med) + '<div class="hx-chartbox pp-frame" id="hxChart" hidden></div></div>';
+  }
+  /* the chart behind one card, with a link to the page it belongs to */
+  var CHART_PAGE = { readiness: ["rest", "Rest"], battery: ["rest", "Rest"], sleep: ["rest", "Rest"], stress: ["rest", "Rest"], sessions: ["training", "Training"], volume: ["training", "Training"], since: ["training", "Training"], active: ["training", "Training"], weight: ["food", "Food"] };
+  var CHART_NAME = { readiness: "Readiness", battery: "Body Battery", sleep: "Sleep score", stress: "Average stress", sessions: "Sessions a week", volume: "Weekly volume (t)", since: "Days since the last workout", active: "Active minutes, 7-day sum", weight: "Weight (kg)" };
+  function chart(ctx, key) {
+    var sr = series(ctx, key); if (!sr) return "";
+    var pg = CHART_PAGE[key];
+    return '<span class="pp-frame-l">' + esc(CHART_NAME[key]) + '</span><div class="hx-chh"><span class="muted small">' + esc(sr.note || (sr.weekly ? "Per week, last 12 weeks." : "Last " + sr.vals.length + " days. Gaps mean no reading that day.")) + '</span><span class="hx-chb">' +
+      (pg ? '<button type="button" class="pp-link" data-tab="' + pg[0] + '">Open ' + pg[1] + "</button>" : "") + (key === "weight" ? '<button type="button" class="pp-link" data-act="go-measurements">Measurements</button>' : "") +
+      '<button type="button" class="pp-btn sm br" data-bp="chartclose">Close</button></span></div>' +
+      H.trend(sr.vals, sr.dates, { unit: sr.unit === "/wk" ? "" : sr.unit, dec: sr.dec, dots: sr.weekly || key === "weight", label: CHART_NAME[key], empty: "Not enough readings yet to draw this chart.", periods: ctx.M.periods });
+  }
+  var TREND = function (t) { return t == null ? "" : t >= 3 ? "↗ +" + t : t <= -3 ? "↘ " + t : "→ " + (t > 0 ? "+" + t : t); };
+  function scoreCol(ctx, sc, weightTxt) {
+    var r = sc && sc.r, U = window.PPUI;
+    if (!r) return '<section class="pp-frame hx-score" aria-label="Health score"><span class="pp-frame-l">Health score</span><p class="muted small">The score could not be computed.</p></section>';
+    var area = function (k, name, icon) {
+      var p = r.parts[k], inactive = k === "food" && !p.active;
+      var fig = inactive ? (weightTxt || "—") : p.score == null ? "—" : String(p.score), word = inactive ? "not active yet" : p.missing ? (p.paused ? "paused" : "no data") : p.word;
+      var line = inactive ? "Weight belongs here. Scores switch on after two weeks of logged meals." : p.missing ? (p.paused ? "Paused while sick." : "No data today: left out of the score.") : p.sentence;
+      return '<button type="button" class="hx-area a-' + k + (p.missing || inactive ? " off" : "") + '" data-tab="' + k + '" aria-label="' + esc(name + ": " + fig + (inactive ? "" : " of 100") + ", " + word + ". " + line) + '">' +
+        '<span class="hx-ah">' + (U ? U.icon(icon) : "") + "<span>" + name + "</span>" + (!inactive && r.weights[k] ? '<i class="hx-aw">' + Math.round(r.weights[k] * 100) + " %</i>" : "") + "</span>" +
+        '<span class="hx-af"><b>' + esc(fig) + "</b>" + (!inactive && p.score != null ? "<small>/100</small>" : "") + '<em class="hx-aword">' + esc(word) + "</em>" + (p.trend != null && !inactive ? '<i class="hx-at">' + TREND(p.trend) + "</i>" : "") + "</span>" +
+        '<span class="hx-as">' + esc(line) + "</span></button>";
+    };
+    return '<section class="pp-frame hx-score" aria-label="Health score"><span class="pp-frame-l">Health score</span>' +
+      '<div class="hx-sbig"><span class="hx-snum' + (r.score == null ? " nil" : "") + '">' + (r.score == null ? "—" : r.score) + "</span><small>/100</small></div>" +
+      '<p class="hx-sword">' + esc(r.score == null ? "not enough data" : r.word) + (r.trend != null ? ' <span class="hx-strend" title="Against 7 days ago">' + TREND(r.trend) + " vs last week</span>" : "") + "</p>" +
+      (r.missing.length ? '<p class="hx-smiss">' + esc(r.missing.join(" · ")) + "</p>" : "") +
+      '<nav class="hx-areas" aria-label="What the score is made of">' + area("training", "Training", "training") + area("rest", "Rest", "rest") + area("food", "Food", "food") + area("medical", "Medical", "medical") + "</nav></section>";
+  }
+  /* "How this score works", for each sub-page */
+  var HOW = {
+    rest: "Rest is a weighted mix of today's readings: readiness 40 %, sleep score 25 %, Body Battery (the morning high) 20 % and calm (100 minus average stress) 15 %. When one is missing, the others share its weight. Readiness leads when there is one. Without today's row, yesterday's is used (the nightly sync lands after midnight). Rest counts 35 % of the Health score.",
+    training: "Training rewards steadiness. Sessions this week against the pace of your usual week (the 4-week average) count 40 %, the last 7 days' volume against your 4-week weekly average 30 % (capped at 100 %, so a heavy day earns no bonus), and days since the last session 30 % (full marks up to 2 days, then 15 points less each day). While you are marked sick it is paused. Training counts 35 % of the Health score.",
+    food: "Food is not active yet. It switches on by itself once meals are logged on at least 4 days a week for two weeks in a row. Then it scores whether you are in a calorie deficit: 100 when the last 7 logged days average at or under your calorie target, 4 points less for each percent over. When it is active it counts 15 % and Rest, Training and Medical shrink in proportion (about 30 / 30 / 25).",
+    medical: "Medical starts at 100 when you are healthy and nothing is overdue. Being sick takes 40, an open pain or injury 10, each open body note 2 (at most 6) and each overdue health action, appointment or check-up 8 (at most 24). Medical counts 30 % of the Health score."
+  };
+  function how(ctx, sc, k) {
+    var r = sc && sc.r; if (!r) return "";
+    var p = r.parts[k], inactive = k === "food" && !p.active;
+    return '<section class="hs-card hx-how"><h2>' + ({ rest: "Rest", training: "Training", food: "Food", medical: "Medical" })[k] + ' score</h2><div class="hx-howh"><span class="hx-howv">' + (inactive ? "—" : p.score == null ? "—" : p.score) + (inactive || p.score == null ? "" : "<small>/100</small>") + '</span><span><b>' + esc(inactive ? "not active yet" : p.missing ? "no data today" : p.word) + "</b> · " + esc(inactive ? "weight and meals are shown below" : p.sentence) + "</span></div>" +
+      '<details class="hx-howd"><summary>How this score works</summary><p>' + esc(HOW[k]) + "</p></details></section>";
+  }
+  window.PPHStrip = { html: html, loadWeights: loadWeights, _w: W, BANDS: BANDS, band: band, score: score, dash: dash, scoreCol: scoreCol, chart: chart, how: how, series: series };
 })();

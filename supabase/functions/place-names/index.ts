@@ -8,6 +8,10 @@
 // (street or venue, area, city, country; no house numbers) is cached for that user. Reply: { names: [rows], looked, cached }.
 // - No valid token: 401. Wrong method: 405. Too large: 413. More than 6 calls a minute per user: 429.
 // - Logs never contain coordinates, names or tokens: only counts and status words.
+// V2.9.1: when Nominatim and Photon refuse this server (HTTP 403, as they do for Supabase's cloud addresses), OpenStreetMap's
+// Overpass API answers (no key; PPPlaces.overpassQuery / fromOverpass): the nearest named venue or street, the district
+// and city, and whether the spot is a passing point (motorway, trunk road, rail line, tunnel), saved as transit.
+// Geoapify (GEOAPIFY_KEY) stays the last resort. Each row also keeps the geocoder's class (osm_class).
 import { createClient } from "@supabase/supabase-js";
 import "../_shared/places.js";
 // deno-lint-ignore no-explicit-any
@@ -44,8 +48,23 @@ Deno.serve(async (req: Request) => {
   if (recent.length >= CALLS_PER_MIN) return reply(req, 429, { error: "too many requests; try again in a minute" });
   recent.push(now); calls.set(uid, recent);
   const text = await req.text(); if (text.length > MAX_BODY) return reply(req, 413, { error: "too large" });
-  let body: { spots?: { lat: number; lng: number }[] } = {};
+  let body: { spots?: { lat: number; lng: number }[]; unnamed?: boolean; min_visits?: number } = {};
   try { body = JSON.parse(text || "{}"); } catch { return reply(req, 400, { error: "send JSON" }); }
+  // V2.9.1 { unnamed: true }: the function finds the spots itself: every place in the owner's visits that is still
+  // "Unknown place" with min_visits (default 3) or more visits, most visited first, up to 25 per call
+  let pending = 0;
+  if (body.unnamed) {
+    const all = async (t: string, sel: string) => { let rows: unknown[] = []; for (let f = 0; f < 50000; f += 1000) { const r = await db.from(t).select(sel).eq("user_id", uid).range(f, f + 999); if (r.error) throw new Error(t); rows = rows.concat(r.data || []); if (!r.data || r.data.length < 1000) break; } return rows; };
+    try {
+      const [v, pl, nm] = await Promise.all([all("location_visits", "start_time,end_time,lat,lng,semantic_type,archived_at"), all("points_of_interest", "id,name,lat,lng,category,status,liked,archived_at"), all("location_names", "*")]);
+      const min = Math.max(1, Math.min(50, Number(body.min_visits) || 3));
+      // deno-lint-ignore no-explicit-any
+      const unk = PP.known(v, pl, nm, { min: 1, withTravel: true }).filter((r: any) => r.kind === "unknown" && r.visits >= min);
+      pending = Math.max(0, unk.length - MAX_SPOTS);
+      // deno-lint-ignore no-explicit-any
+      body.spots = unk.slice(0, MAX_SPOTS).map((r: any) => ({ lat: r.lat, lng: r.lng }));
+    } catch (_e) { console.log("place-names: could not read the visits"); return reply(req, 500, { error: "the visits could not be read" }); }
+  }
   const spots = (Array.isArray(body.spots) ? body.spots : []).filter((s) => s && isFinite(+s.lat) && isFinite(+s.lng) && Math.abs(+s.lat) <= 90 && Math.abs(+s.lng) <= 180).slice(0, MAX_SPOTS);
   if (!spots.length) return reply(req, 200, { names: [], looked: 0, cached: 0 });
   // one lookup per ~100 m cell; cells already cached are answered from the cache
@@ -66,9 +85,11 @@ Deno.serve(async (req: Request) => {
       // Nominatim first; when it refuses this server (403) or is busy, Photon (also OpenStreetMap data, no key)
       let res = await fetch(PP.reverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }), via = "nominatim";
       if (!res.ok) { note("nominatim " + res.status); res = await fetch(PP.photonReverseUrl(s.lat, s.lng), { headers: { "User-Agent": UA, Accept: "application/json" } }); via = "photon"; }
-      if (!res.ok && GEOAPIFY) { note("photon " + res.status); res = await fetch("https://api.geoapify.com/v1/geocode/reverse?format=json&lat=" + (+s.lat).toFixed(4) + "&lon=" + (+s.lng).toFixed(4) + "&apiKey=" + encodeURIComponent(GEOAPIFY), { headers: { Accept: "application/json" } }); via = "geoapify"; }
+      if (!res.ok) { note("photon " + res.status); res = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(PP.overpassQuery(s.lat, s.lng)) }); via = "overpass"; }
+      if (!res.ok && GEOAPIFY) { note("overpass " + res.status); res = await fetch("https://api.geoapify.com/v1/geocode/reverse?format=json&lat=" + (+s.lat).toFixed(4) + "&lon=" + (+s.lng).toFixed(4) + "&apiKey=" + encodeURIComponent(GEOAPIFY), { headers: { Accept: "application/json" } }); via = "geoapify"; }
       if (!res.ok) { note(via + " " + res.status); failed++; if (res.status === 429) break; continue; }
-      const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : via === "geoapify" ? fromGeoapify(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
+      const j = await res.json(), row = { ...(via === "photon" ? PP.fromPhoton(s.lat, s.lng, j) : via === "overpass" ? PP.fromOverpass(s.lat, s.lng, j) : via === "geoapify" ? fromGeoapify(s.lat, s.lng, j) : PP.fromNominatim(s.lat, s.lng, j)), user_id: uid, looked_up_at: new Date().toISOString() };
+      note("named by " + via);
       const up = await db.from("location_names").upsert(row, { onConflict: "user_id,key" });
       if (up.error) { note("cache write " + (up.error.code || "error")); failed++; continue; }
       if (row.name || row.area || row.city) out.push(row);
@@ -76,5 +97,6 @@ Deno.serve(async (req: Request) => {
   }
   console.log("place-names: spots " + spots.length + ", cached " + (cells.size - looked) + ", looked up " + looked + ", failed " + failed + (failed ? " (" + Object.keys(why).map((k) => k + " ×" + why[k]).join(", ") + ")" : ""));
   const blocked = looked > 0 && failed === looked && Object.keys(why).every((k) => / 403$/.test(k));
-  return reply(req, 200, { names: out, looked, cached: cells.size - looked, failed, blocked });
+  // which services answered or refused, as words and counts only (no places): e.g. { "nominatim 403": 3, "named by overpass": 3 }
+  return reply(req, 200, { names: out, looked, cached: cells.size - looked, failed, blocked, services: why, pending });
 });

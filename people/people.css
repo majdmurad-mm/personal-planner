@@ -98,6 +98,9 @@ details{margin-top:8px;font-size:14px;color:var(--ui-muted)}details summary{curs
 .sit>p{font-size:16px;line-height:1.5;margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 .sit>p.empty{font-size:14px}
 .hist li{padding:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+/* V2.9.1 Family Saturdays: a dot per Saturday of the year; gaps are plain, never red */
+.sat-dots{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 4px}.sat-dots i{width:9px;height:9px;border-radius:50%;background:var(--line,rgba(127,127,127,.25))}
+.sat-dots i.there{background:var(--area-people,#d0457a)}.sat-dots i.away{background:transparent;box-shadow:inset 0 0 0 1.5px var(--area-people,#d0457a);opacity:.6}.sat-dots i.future{opacity:.35}
 .pp-link{font-size:14px}.pp-label .pp-link,.by .pp-link{margin-left:10px;font-size:12px;text-transform:none;letter-spacing:0}
 textarea{width:100%;min-height:96px;margin-top:8px;border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius);background:var(--ui-sunk);box-shadow:var(--ui-press);padding:9px 10px;font-size:14px;resize:vertical}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}

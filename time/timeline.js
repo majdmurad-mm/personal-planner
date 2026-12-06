@@ -191,7 +191,7 @@
     function dayTip(n, d) {
       var s = ds(n), dt = new Date(n * DAY), head = WDN[dt.getUTCDay()] + " " + sayDate(s, "day"), lines = [];
       if (!d) return [head, "Nothing recorded"];
-      ORDER.forEach(function (ar) { if (d.by[ar]) lines.push(ar + " " + hrs(d.by[ar])); });
+      ORDER.forEach(function (ar) { if (d.by[ar]) lines.push((ar === "Maintenance" ? "Admin" : ar) + " " + hrs(d.by[ar])); });
       var out = [head, d.total ? hrs(d.total) + " recorded" : "", lines.join(" · ")];
       if (d.planned) out.push(hrs(d.planned) + " planned"); if (d.def) out.push(hrs(d.def) + " from default durations");
       return out.filter(Boolean);

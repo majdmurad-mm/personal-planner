@@ -75,7 +75,7 @@
     var f = function (attr, val, label, c, cur) { return '<button class="f" data-' + attr + '="' + esc(val) + '" aria-pressed="' + (cur === val) + '"><span>' + label + '</span><span class="c">' + c + "</span></button>"; };
     return '<aside class="rail"><input class="search" id="npQ" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(S.q) + '">' +
       '<div class="fgroup"><p class="lab">Kind</p>' + f("type", "", "All notes", S.notes.length, S.type) + TYPES.map(function (t) { return f("type", t[0], t[2] + " " + t[1], tc[t[0]] || 0, S.type); }).join("") + "</div>" +
-      '<div class="fgroup"><p class="lab">Area</p>' + AREAS.filter(function (a) { return ac[a]; }).map(function (a) { return f("area", a, a, ac[a], S.area); }).join("") + "</div></aside>";
+      '<div class="fgroup"><p class="lab">Area</p>' + AREAS.filter(function (a) { return ac[a]; }).map(function (a) { return f("area", a, a === "Maintenance" ? "Admin" : a, ac[a], S.area); }).join("") + "</div></aside>";
   }
   function activeFilters(S) {
     var a = []; if (S.type) a.push(["type", typeOf(S.type)[1]]); if (S.area) a.push(["area", S.area]); if (S.link) a.push(["link", S.link]); if (S.day) a.push(["day", fmtD(S.day)]); if (S.week) a.push(["week", "Week of " + fmtD(S.week, { day: "numeric", month: "short" })]);

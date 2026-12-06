@@ -50,7 +50,7 @@
       var p = {
         id: r.id, name: r.name || "Unnamed", ini: initials(r.name), circle: r.circle >= 1 && r.circle <= 5 ? r.circle : 4,
         quality: QL[r.quality] ? r.quality : "ok", qualitySet: !!QL[r.quality], energy: EN[r.energy] ? r.energy : "neutral", group: (r.group || "").trim(),
-        rel: r.relationship || "", loc: r.location || "", yearMet: r.yearMet || null, notes: r.notes || "", contact: r.contact || "",
+        rel: r.relationship || "", loc: r.location || "", yearMet: r.yearMet || null, homePlaceId: r.homePlaceId || null, notes: r.notes || "", contact: r.contact || "",
         last: last, lastDate: r.lastContactAt || null, kind: KIND[r.lastContactKind] ? r.lastContactKind : "other", rhythm: r.rhythmDays || null,
         bday: bday, bdayText: r.birthdayMonth && r.birthdayDay ? r.birthdayDay + " " + MON[r.birthdayMonth - 1] : "", bm: r.birthdayMonth || null, bd: r.birthdayDay || null,
         archived: !!r.archivedAt, inMemory: !!r.inMemory, sits: [], threads: [], up: [], mentions: [], links: [],

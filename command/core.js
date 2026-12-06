@@ -134,7 +134,8 @@
     var k = area ? C.AREA_KEY[area] : null; return k || "none";
   };
   /* the name to show for an area: its pillar in pillar mode, the area itself otherwise */
-  C.areaText = function (area, item) { if (!C.pillarMode) return area; var k = C.areaKey(area, item); return k === "none" ? "" : C.PILLAR_NAME[k]; };   // never the old area name in pillar mode
+  C.areaShow = function (a) { return a === "Maintenance" ? "Admin" : a; };   // V2.9.1: the old name shows as the pillar's
+  C.areaText = function (area, item) { if (!C.pillarMode) return C.areaShow(area); var k = C.areaKey(area, item); return k === "none" ? "" : C.PILLAR_NAME[k]; };   // never the old area name in pillar mode
   C.legendKeys = function () { return C.pillarMode ? C.PILLAR_KEYS.concat(["none"]) : ["task", "work", "health", "growth", "people", "sol", "none"]; };
   C.areaVars = function (area, item) { var k = C.areaKey(area, item); return "--c:var(--area-" + k + ");--cs:var(--area-" + k + "-soft);--ct:var(--area-" + k + "-text);" + (k === "sol" ? "--co:var(--area-sol-line);" : ""); };
   var LEGACY_NAME = C.AREA_NAME = { task: "Tasks & money", work: "Work", health: "Health", growth: "Growth & knowledge", people: "People", sol: "Sol", none: "No area" };

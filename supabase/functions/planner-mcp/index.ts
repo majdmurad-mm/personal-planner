@@ -42,6 +42,8 @@ import "../_shared/people.js"; // sets globalThis.PPPeopleScore: the connection 
 import "../_shared/places.js"; // sets globalThis.PPPlaces: stays, trips and days away (the Day timeline and the Life map use the same code)
 import "../_shared/work.js"; // sets globalThis.PPWork: Work's two sides and the standard project template (the Work page uses the same code)
 import "../_shared/music.js"; // V2.8: sets globalThis.PPMusic: top lists, a day's plays and an artist's history (the Music page uses the same code)
+import "../_shared/healthscore.js"; // V2.9.1: sets globalThis.PPHealthScore: the Health score, its four parts and muscle recovery (the Health page and Home use the same code)
+import "../_shared/home.js"; // V2.9.1: sets globalThis.PPHomeBrief: Home's three answers (how am I, what needs me, the week by pillar); the Home page uses the same code
 import { healthDayFields } from "../_shared/healthday.ts"; // V2.8: one Garmin day -> health_daily, shared with the nightly sync (health-ingest)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
 // deno-lint-ignore no-explicit-any
@@ -74,7 +76,7 @@ const CATEGORIES = ["Health", "Finance", "Career", "Maintenance", "Growth", "Rel
 const AREA_ALIASES: Record<string, string> = { Money: "Finance", Work: "Career", People: "Relationships", Home: "Maintenance", Admin: "Maintenance", Learning: "Growth", Self: "Growth", Life: "Sol" };
 const AREA_INPUT = [...CATEGORIES, ...Object.keys(AREA_ALIASES)] as unknown as readonly [string, ...string[]];
 // Which area to set (the Command Center colours follow it): yellow tasks & money, orange work, green health, purple growth, blue people, white Sol.
-const AREA_GUIDE = "area (sets the colour): Finance = money, bills, banking (yellow); Maintenance = admin, home, paperwork, errands, appointments that are chores (yellow); Career = job, client work, career (orange); Health = sleep, workouts, gym, energy, body, medical (green only for health); Growth = learning, reading, papers, concerts, club nights, culture, hobbies, events you go to for yourself (purple); Relationships = family, friends, calls, messages, meetings and meals with people, birthdays (blue); Sol = the owner's own Sol category (white). Page names also work: Money, Work, People, Home, Admin, Learning, Self, Life.";
+const AREA_GUIDE = "area (sets the colour): Finance = money, bills, banking (yellow); Admin = admin, home, paperwork, errands, appointments that are chores (yellow; stored as 'Maintenance', which is still accepted); Career = job, client work, career (orange); Health = sleep, workouts, gym, energy, body, medical (green only for health); Growth = learning, reading, papers, concerts, club nights, culture, hobbies, events you go to for yourself (purple); Relationships = family, friends, calls, messages, meetings and meals with people, birthdays (blue); Sol = the owner's own Sol category (white). Page names also work: Money, Work, People, Home, Admin, Learning, Self, Life.";
 const normArea = (a: unknown) => typeof a === "string" && AREA_ALIASES[a] ? AREA_ALIASES[a] : a;
 // Stamped by .github/workflows/deploy-connector.yml at deploy time; left as placeholders for a dashboard deploy.
 const BUILD_COMMIT = "__BUILD_COMMIT__", BUILD_TIME = "__BUILD_TIME__";
@@ -184,15 +186,49 @@ async function geoLast(query: string, limit: number, why: string): Promise<{ hit
       if (r.ok) { const j = await r.json(); const hits = ((j && j.results) || []).map((x: any) => ({ lat: Number(x.lat), lng: Number(x.lon), displayName: String(x.formatted || query) })).filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng)); if (hits.length) return { hits }; why += "; Geoapify found no match"; }
       else why += "; Geoapify returned HTTP " + r.status;
     }
+    // V2.9.1: a street address ("Street 12, 10115 Town" or "Street, Town") through OpenStreetMap's Overpass API (no key,
+    // and it answers cloud servers): the building with that street and house number (or the street itself) in that town
+    const ov = await overpassAddress(query, limit);
+    if (ov.hits.length) return { hits: ov.hits };
+    if (ov.why) why += "; " + ov.why;
     const name = String(query).split(",")[0].trim();
     const r2 = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=" + limit + "&language=en&format=json&name=" + encodeURIComponent(name), { headers: { Accept: "application/json" } });
     if (r2.ok) { const j2 = await r2.json(); const hits = ((j2 && j2.results) || []).map((x: any) => ({ lat: Number(x.latitude), lng: Number(x.longitude), displayName: [x.name, x.admin1, x.country].filter(Boolean).join(", ") + " (town only: Open-Meteo)" })).filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng));
-      if (hits.length && !/d/.test(query)) return { hits };
+      if (hits.length && !/\d/.test(query)) return { hits };
       return { hits: [], error: "address lookup failed: " + why + (key ? "" : " (no GEOAPIFY_KEY set)") + "; Open-Meteo finds towns only" + (hits.length ? ", not street addresses" : " and found none") + ". Pass lat and lng instead." };
     }
     return { hits: [], error: "address lookup failed: " + why + "; Open-Meteo returned HTTP " + r2.status + ". Pass lat and lng instead." };
   } catch {
     return { hits: [], error: "address lookup failed: " + why + "; Open-Meteo was unreachable. Pass lat and lng instead." };
+  }
+}
+// V2.9.1: "Street 12, 10115 Town", "Street 12, Town" or "Street, Town" -> Overpass. Quotes in the query are dropped.
+export function parseAddress(q: string): { street: string; number: string | null; town: string } | null {
+  const parts = String(q || "").replace(/["\\]/g, "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  const m = /^(.+?)\s+(\d+\s?[a-zA-Z]?(?:-\d+)?)$/.exec(parts[0]);
+  const town = parts.slice(1).map((p) => p.replace(/^\d{4,5}\s+/, "").trim()).filter((p) => p && !/^(germany|deutschland)$/i.test(p))[0];
+  if (!town) return null;
+  return m ? { street: m[1].trim(), number: m[2].replace(/\s/g, ""), town } : { street: parts[0], number: null, town };
+}
+async function overpassAddress(query: string, limit: number): Promise<{ hits: GeoHit[]; why?: string }> {
+  const a = parseAddress(query);
+  if (!a) return { hits: [] };
+  const esc = (s: string) => s.replace(/[\\"]/g, "");
+  const area = 'area[name="' + esc(a.town) + '"][boundary=administrative]->.t;';
+  const q = "[out:json][timeout:20];" + area + (a.number
+    ? 'nwr(area.t)["addr:street"="' + esc(a.street) + '"]["addr:housenumber"="' + esc(a.number) + '"];out center ' + limit + ";"
+    : 'way(area.t)[highway][name="' + esc(a.street) + '"];out center 1;');
+  try {
+    const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json", "User-Agent": NOMINATIM_UA }, body: "data=" + encodeURIComponent(q) });
+    if (!r.ok) return { hits: [], why: "Overpass (overpass-api.de) returned HTTP " + r.status };
+    const j = await r.json();
+    // deno-lint-ignore no-explicit-any
+    const hits = ((j && j.elements) || []).map((e: any) => { const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon; return { lat: Number(lat), lng: Number(lng), displayName: a.street + (a.number ? " " + a.number : "") + ", " + a.town + " (OpenStreetMap)" }; })
+      .filter((h: GeoHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng)).slice(0, limit);
+    return hits.length ? { hits } : { hits: [], why: "Overpass found no such address" };
+  } catch {
+    return { hits: [], why: "Overpass (overpass-api.de) was unreachable" };
   }
 }
 function validCoords(lat: unknown, lng: unknown): boolean {
@@ -464,6 +500,65 @@ function tool(name: string, def: any, audience?: Audience) {
 
 // ============================ READ TOOLS ====================================
 
+// ---- V2.9.1: Home's three answers (PPHomeBrief, _shared/home.js; the Home page builds them with the same code) ----
+// deno-lint-ignore no-explicit-any
+const PPHomeBrief: any = (globalThis as any).PPHomeBrief;
+// deno-lint-ignore no-explicit-any
+async function homeBrief(c: { date: string; evs: any[]; due: any[]; overdue: any[]; main: any; health: any; sync: any[] }): Promise<any> {
+  const B = PPHomeBrief, today = c.date, now = berlinNow(new Date()), P = PPPillars;
+  // deno-lint-ignore no-explicit-any
+  const rows = async (q: any) => { try { const r = await q; return r.error ? [] : (r.data || []); } catch { return []; } };
+  const mon = B.monday(today), from = B.addDays(mon, -7 * B.WEEKS), yday = B.addDays(today, -1) + "T00:00:00";
+  const [sRaw, tRaw, spend, moments, pillars, props, mail, summaries, newExp, newTrips, newArtists, hs] = await Promise.all([
+    spiritRaw(60).catch(() => null), timeRaw().catch(() => null),
+    rows(owned("fin_transactions").select("date,amount,kind,internal,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
+    rows(owned("person_moments").select("date,person_id,is_contact,kind,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
+    pillarRows().catch(() => PPPillars.LIST),
+    rows(owned("agent_proposals").select("id,status").eq("status", "pending")),
+    rows(owned("comm_accounts").select("id,status,last_error,archived_at").is("archived_at", null)),
+    rows(owned("day_summaries").select("date,cards,archived_at").is("archived_at", null).eq("date", today)),
+    rows(owned("experiences").select("id,title,created_at,archived_at").is("archived_at", null).gte("created_at", yday)),
+    rows(owned("milestones").select("id,title,kind,created_at,archived_at").is("archived_at", null).gte("created_at", yday)),
+    rows(owned("music_artists").select("name,first_played_at").gte("first_played_at", yday).limit(5)),
+    healthScoreNow().catch(() => null),
+  ]);
+  // 1. how am I
+  let mood = null, curveWord = null;
+  try { if (sRaw) { mood = PPSpirit.moods(sRaw)[today] || null; const st = PPSpirit.stat(sRaw, today); curveWord = st.curve ? st.curve.word : null; } } catch { /* not in yet */ }
+  let score = null; try { score = hs && hs.result ? PPHealthScore.out(hs.result) : null; } catch { score = null; }
+  const how = B.howAmI({ health: c.health, mood, curveWord, score });
+  // 2. what needs me
+  const occs = [
+    ...c.evs.map((e) => ({ id: e.id, title: e.title, kind: "event", time: e.all_day ? null : hhmm(e.time_of_day), minutes: e.duration_minutes || null, allDay: !!e.all_day, pillar: P.of(e), done: false, table: "events" })),
+    ...c.due.map((a) => ({ id: a.id, title: a.title, kind: ccKind(a, "actions"), time: a.all_day ? null : hhmm(a.time_of_day), minutes: a.duration_minutes || null, allDay: !!a.all_day, pillar: P.of(a), done: a.recurrence ? (a.recurrence_done || []).includes(today) : !!a.done, repeats: !!a.recurrence, table: "actions" })),
+  ];
+  const ts = tRaw ? PPTime.settings(tRaw.settings) : null, wd = new Date(today + "T12:00:00Z").getUTCDay() || 7;
+  const work = ts && ts.workSet && ts.workDays.includes(wd) ? { start: PPTime.hhmm(ts.workStart), end: PPTime.hhmm(ts.workEnd) } : null;
+  const waiting: string[] = [];
+  if (props.length) waiting.push(props.length + (props.length === 1 ? " suggestion to approve" : " suggestions to approve"));
+  // deno-lint-ignore no-explicit-any
+  const badMail = (mail as any[]).filter((m) => m.status === "error" || (m.last_error && m.status !== "ok" && m.status !== "connected"));
+  if (badMail.length) waiting.push(badMail.length === 1 ? "a mail account did not sync" : badMail.length + " mail accounts did not sync");
+  const syncLine = B.syncProblem(c.sync);
+  // deno-lint-ignore no-explicit-any
+  (c.sync || []).forEach((s: any) => { if (B.failing(s) && !/^(garmin|spotify)$/.test(s.service) && !/bank|fin|gocardless|enable/i.test(s.service)) waiting.push("the " + s.service + " sync failed"); });
+  const needs = B.needsMe({ today, nowMin: today === now.today ? now.nowMin : null, occs, overdue: c.overdue.map((a) => ({ id: a.id, title: a.title, date: a.date, priority: a.priority, pillar: P.of(a) })), work, waiting, main: c.main ? { id: c.main.id, title: c.main.title } : null });
+  // 3. the week by pillar
+  const week = B.week({ today, pillars, raw: { workouts: tRaw ? tRaw.workouts : [], spend, moments, experiences: sRaw ? sRaw.experiences : [], actions: tRaw ? tRaw.actions : [], projects: tRaw ? tRaw.projects : [], goals: tRaw ? tRaw.goals : [], T: tRaw }, T: PPTime });
+  // since yesterday, at most one line
+  const since = B.sinceYesterday([
+    // deno-lint-ignore no-explicit-any
+    ...(newExp as any[]).map((e) => ({ kind: "experience", text: "a new experience, " + e.title, at: e.created_at })),
+    // deno-lint-ignore no-explicit-any
+    ...(newTrips as any[]).filter((m) => /trip|travel/i.test(String(m.kind || ""))).map((m) => ({ kind: "trip", text: "a trip found, " + m.title, at: m.created_at })),
+    // deno-lint-ignore no-explicit-any
+    ...(newArtists as any[]).map((a) => ({ kind: "music", text: "new music, " + a.name, at: a.first_played_at })),
+  ]);
+  const nudge = today === now.today ? B.summaryNudge({ nowMin: now.nowMin, summaries }) : null;
+  const brief = { how_am_i: how, needs_me: needs, week, since_yesterday: since, sync_problem: syncLine, summary_nudge: nudge };
+  return { ...brief, say: B.say(brief) };
+}
+
 // One small call for a spoken or quick check-in ("what's my day?"): times and titles only, no ids
 // beyond the main thing, so a voice answer can be read straight from it.
 tool("get_today_overview", {
@@ -477,7 +572,7 @@ tool("get_today_overview", {
     const [actionsR, eventsR, sleepR, next, syncR] = await Promise.all([
       owned("actions"), owned("events"), owned("health_daily").eq("date", date).maybeSingle(),
       date === berlinToday() ? hvNextSession().catch(() => null) : Promise.resolve(null),
-      owned("sync_status").select("service,reason,fail_streak,last_failed_at,last_ok_at").then((r: any) => r, () => ({ data: [] })),
+      owned("sync_status").select("service,reason,fail_streak,last_failed_at,last_ok_at,meta").then((r: any) => r, () => ({ data: [] })),
     ]);
     // V2.8: a sync that failed after its last success is part of the morning overview
     // deno-lint-ignore no-explicit-any
@@ -505,6 +600,10 @@ tool("get_today_overview", {
       bed: hhmm(n.bed_time_corrected || n.bed_time), wake: hhmm(n.wake_time_corrected || n.wake_time), score: n.sleep_score ?? null,
     } : null;
     const nx: any = next;
+    // V2.9.1: Home's three answers, in Home's order (how am I, what needs me, the week by pillar), for today only
+    // deno-lint-ignore no-explicit-any
+    let home: any = null;
+    if (date === berlinToday()) { try { home = await homeBrief({ date, evs, due, overdue, main, health: n, sync: (syncR && syncR.data) || [] }); } catch (e) { home = { error: "Home's answers could not be built: " + String((e as Error).message || e).slice(0, 120) }; } }
     const say = [
       schedule.length ? schedule.length + (schedule.length === 1 ? " timed thing" : " timed things") + ", first at " + schedule[0].time : "nothing at a fixed time",
       untimed.length ? untimed.length + (untimed.length === 1 ? " task" : " tasks") + " without a time" : "",
@@ -512,6 +611,7 @@ tool("get_today_overview", {
     ].filter(Boolean).join(", ") + ".";
     return ok({
       date, weekday: new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" }),
+      ...(home && !home.error ? { how_am_i: home.how_am_i, needs_me: home.needs_me, week: home.week, since_yesterday: home.since_yesterday, sync_problem: home.sync_problem, summary_nudge: home.summary_nudge, home_say: home.say } : home ? { home_error: home.error } : {}),
       summary: say.charAt(0).toUpperCase() + say.slice(1),
       mainThing: main ? { id: main.id, title: main.title, time: hhmm(main.time_of_day), chosen: !!focused } : null,
       schedule: schedule.slice(0, 15), allDay: allDay.slice(0, 6),
@@ -1088,7 +1188,7 @@ tool("get_day_places", {
     const stays = x.stays.map((s: any) => ({ from: s.from, to: s.to, minutes: s.minutes, place: s.name, named_by: s.kind === "place" ? "saved place" : s.kind === "area" ? "map area" : "unknown", km_from_home: s.km_from_home, source: s.source, liked_place: s.liked || undefined }));
     // deno-lint-ignore no-explicit-any
     const trips = x.trips.map((t: any) => ({ from: t.from, to: t.to, minutes: t.minutes, mode: t.modeLabel, km: t.distance_m == null ? null : Math.round(t.distance_m / 100) / 10 }));
-    return ok({ date: d, source: x.source === "import" ? "Google Timeline import" : x.source === "live" ? "phone (live points)" : null, stays, trips, note: stays.length || trips.length ? undefined : "No location data for this day." });
+    return ok({ date: d, source: x.source === "import" ? "Google Timeline import" : x.source === "live" ? "phone (live points)" : x.source === "import+live" ? "Google Timeline import, then phone (live points)" : null, stays, trips, note: stays.length || trips.length ? undefined : "No location data for this day." });
   },
 });
 
@@ -6126,7 +6226,7 @@ tool("list_knowledge_sources", {
   handler: () => odCall("/status"),
 });
 tool("get_sync_status", {
-  description: "When each source last synced. V2.8: garmin.nightly and spotify say when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data), and how many failures in a row; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
+  description: "When each source last synced. V2.8: garmin.nightly and spotify say when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data; V2.9.1 also: no sync key in the GitHub secret, the key looks wrong, the planner did not accept the key, no Garmin tokens) with what to do, how many failures in a row and on how many separate days (failure_days); the Garmin sync runs at 09:00 and 17:00 Berlin; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
   inputSchema: z.object({}),
   handler: async () => {
     // deno-lint-ignore no-explicit-any
@@ -6138,16 +6238,16 @@ tool("get_sync_status", {
       one(owned("fin_imports").order("created_at", { ascending: false }).limit(1).select("created_at")),
       // deno-lint-ignore no-explicit-any
       (odCall("/status") as any).then((r: any) => { try { return JSON.parse(r.content[0].text); } catch { return null; } }, () => null),
-      one(owned("sync_status").select("service,last_ok_at,last_failed_at,last_failed_for,reason_code,reason,fail_streak,last_days,detail")),
+      one(owned("sync_status").select("service,last_ok_at,last_failed_at,last_failed_for,reason_code,reason,fail_streak,last_days,detail,meta")),
     ]);
     // deno-lint-ignore no-explicit-any
     const job = (k: string) => { const s = ((ss || []) as any[]).find((x) => x.service === k); if (!s) return null;
       const failing = s.fail_streak > 0 && (!s.last_ok_at || s.last_failed_at > s.last_ok_at);
-      return { last_ok: s.last_ok_at, last_failure: s.last_failed_at, failure_reason: failing ? s.reason_code : undefined, notice: failing ? s.reason : undefined, failures_in_a_row: s.fail_streak || 0, last_count: s.last_days, detail: s.detail || undefined }; };
+      return { last_ok: s.last_ok_at, last_failure: s.last_failed_at, failure_reason: failing ? s.reason_code : undefined, notice: failing ? s.reason : undefined, failures_in_a_row: s.fail_streak || 0, failure_days: failing && s.meta && Array.isArray(s.meta.fail_days) ? s.meta.fail_days.length : undefined, last_count: s.last_days, detail: s.detail || undefined }; };
     // deno-lint-ignore no-explicit-any
     const hs = (h || []) as any[], partial = hs.filter((x) => String(x.date).slice(0, 10) < berlinToday() && (!x.synced_at || new Date(x.synced_at).getTime() < PPPlaces.dayStart(addDays(String(x.date).slice(0, 10), 1)))).map((x) => String(x.date).slice(0, 10));
     return ok({
-      garmin_nightly: job("garmin") || { note: "the nightly sync has not run yet" },
+      garmin_nightly: job("garmin") || { note: "the Garmin sync (09:00 and 17:00 Berlin) has not reported yet: no run has reached the planner. Check that PLANNER_SYNC_KEY and GARMIN_TOKENS are set in GitHub and start a run." },
       spotify: job("spotify") || { note: "Spotify is not connected yet" },
       timeline: job("timeline"),
       garmin: hs.length ? { last_sync: hs[0].synced_at, latest_day: String(hs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0].date).slice(0, 10), partial_days: partial.length ? partial : undefined } : null,
@@ -6577,7 +6677,7 @@ tool("get_food", {
 
 // ---- the Body page in short ----
 tool("get_body", {
-  description: "The Health Body page in short: the status bar (readiness, Body Battery, last night's sleep score, average stress, weight; each with its 30-day average and a trend), the active body notes (each with its 2D place and its part of the 3D body), medical items marked on parts, and muscle load (working sets in the last 7 days per muscle from Hevy; a primary muscle counts each set, a secondary one half). Missing values are null.",
+  description: "The Health page in short: the Health score with its four sub-pillar scores (rest, training, medical, food: score, word, sentence, weight), the status word (healthy, pain or sick), health actions (open, due, overdue counts and the next appointment), the status bar (readiness, Body Battery, last night's sleep score, average stress, weight; each with its 30-day average and a trend), the active body notes (each with its 2D place and its part of the 3D body), medical items marked on parts, muscle recovery (per muscle: fresh, recovering or today, with fatigue 0–1 and hours until recovered; about 48–72 h after a session, longer for more sets) and muscle load (working sets in the last 7 days per muscle from Hevy; a primary muscle counts each set, a secondary one half). Missing values are null.",
   inputSchema: z.object({}),
   handler: async () => {
     const today = berlinToday(), from = addDays(today, -31);
@@ -6623,6 +6723,10 @@ tool("get_body", {
     // muscle load, last 7 days
     const mm: Record<string, any> = {}; ((map.data || []) as any[]).forEach((r) => { mm[String(r.exercise_key).toLowerCase()] = r; });
     const ids = ((wk.data || []) as any[]).map((w) => w.id), load: Record<string, number> = {}, unmapped = new Set<string>();
+    // V2.9.1: recovery per muscle, from when each session ended (its start + duration; a day without a time counts from 18:00 Berlin)
+    // deno-lint-ignore no-explicit-any
+    const wAt: Record<string, number> = {}; ((wk.data || []) as any[]).forEach((w) => { const st = w.started_at ? Date.parse(w.started_at) : Date.parse(w.date + "T18:00:00+01:00"); wAt[w.id] = st + (Number(w.duration_minutes) || 0) * 60000; });
+    const hits: { muscle: string; sets: number; at: number }[] = [];
     if (ids.length) {
       const sets = await db.from("workout_sets").select("exercise,set_type,workout_id").eq("user_id", OWNER).in("workout_id", ids).is("superseded_at", null);
       ((sets.data || []) as any[]).filter((s) => s.set_type !== "warmup").forEach((s) => {
@@ -6631,15 +6735,20 @@ tool("get_body", {
         if (m.kind === "cardio" || !m.primary_muscle || m.primary_muscle === "none") return;
         load[m.primary_muscle] = (load[m.primary_muscle] || 0) + 1;
         (m.secondary_muscles || []).forEach((x: string) => { load[x] = (load[x] || 0) + 0.5; });
+        if (wAt[s.workout_id]) { hits.push({ muscle: m.primary_muscle, sets: 1, at: wAt[s.workout_id] }); (m.secondary_muscles || []).forEach((x: string) => hits.push({ muscle: x, sets: 0.5, at: wAt[s.workout_id] })); }
       });
     }
+    // deno-lint-ignore no-explicit-any
+    const rec: Record<string, any> = PPHealthScore.recovery(hits, Date.now(), "Europe/Berlin");
+    const recovery = Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, { state: v.state, fatigue: v.fatigue, hoursLeft: v.state === "fresh" ? 0 : Math.max(0, v.hours), lastTrained: new Date(v.lastAt).toISOString(), sets: v.sets }]));
+    const hsNow = await healthScoreNow();
     const N = (notes.data || []) as any[];
     return ok({
-      date: today, status,
+      date: today, health: PPHealthScore.out(hsNow.result), status_word: hsNow.status, healthActions: { ...hsNow.actions, nextAppointment: hsNow.nextAppointment }, status,
       notes: N.filter((x) => x.state !== "cleared").map(noteOut), clearedCount: N.filter((x) => x.state === "cleared").length,
       medicalMarks: marks.error ? undefined : ((marks.data || []) as any[]).map((m) => ({ part: m.part_name, partId: m.part, item: m.item_kind, itemId: m.item_id })),
-      muscleLoad7d: Object.fromEntries(Object.entries(load).sort((p, q) => q[1] - p[1])), unmappedExercises: unmapped.size ? Array.from(unmapped) : undefined,
-      note: "Readiness uses the Health page's formula. Weight is the latest reading; its average covers the 30 days before it.",
+      muscleRecovery: recovery, muscleLoad7d: Object.fromEntries(Object.entries(load).sort((p, q) => q[1] - p[1])), unmappedExercises: unmapped.size ? Array.from(unmapped) : undefined,
+      note: "The Health score and recovery come from _shared/healthscore.js (the page uses the same code). Readiness uses the Health page's formula. Weight is the latest reading; its average covers the 30 days before it. A muscle needs about 30 + 8 × its sets hours to recover (24–84 h).",
     });
   },
 });
@@ -6738,13 +6847,18 @@ async function msPeopleOf(ids: string[]): Promise<Record<string, { id: string; n
 }
 /* set (exactly these people), add (one or more) or remove (one or more) people on a milestone; names must match one person */
 // deno-lint-ignore no-explicit-any
-async function msPeopleSet(mid: string, o: { set?: string[]; add?: string[]; remove?: string[]; role?: string | null }): Promise<{ error?: string; added: string[]; removed: string[] }> {
-  const res = { added: [] as string[], removed: [] as string[] };
+async function msPeopleSet(mid: string, o: { set?: string[]; add?: string[]; remove?: string[]; role?: string | null }): Promise<{ error?: string; added: string[]; removed: string[]; role_changed?: string[] }> {
+  const res = { added: [] as string[], removed: [] as string[], role_changed: [] as string[] };
   const find = async (list: string[]) => { const ids: { id: string; name: string }[] = []; for (const ref of list) { const f = await findPerson(ref); if (f.error) return { error: ref + ": " + f.error }; ids.push({ id: f.person.id, name: f.person.name }); } return { ids }; };
   const cur = ((await msPeopleOf([mid]))[mid] || []).map((x) => ({ person_id: x.id, people: { name: x.name } })) as any[];
   let addL: { id: string; name: string }[] = [], remL: { id: string; name: string }[] = [];
   if (o.set) { const f = await find(o.set); if ("error" in f) return { ...res, error: f.error }; addL = f.ids!.filter((p) => !cur.some((c) => c.person_id === p.id)); remL = cur.filter((c) => !f.ids!.some((p) => p.id === c.person_id)).map((c) => ({ id: c.person_id, name: c.people ? c.people.name : "" })); }
-  if (o.add) { const f = await find(o.add); if ("error" in f) return { ...res, error: f.error }; addL = addL.concat(f.ids!.filter((p) => !cur.some((c) => c.person_id === p.id) && !addL.some((x) => x.id === p.id))); }
+  if (o.add) { const f = await find(o.add); if ("error" in f) return { ...res, error: f.error }; addL = addL.concat(f.ids!.filter((p) => !cur.some((c) => c.person_id === p.id) && !addL.some((x) => x.id === p.id)));
+    // V2.9.1: someone already on it with a role given: the role changes ("I stayed with Sam on the second trip")
+    if (o.role) for (const p of f.ids!.filter((p) => cur.some((c) => c.person_id === p.id))) {
+      const up = await db.from("milestone_people").update({ role: o.role, updated_at: new Date().toISOString() }).eq("milestone_id", mid).eq("person_id", p.id).eq("user_id", OWNER).is("archived_at", null);
+      if (up.error) return { ...res, error: up.error.message }; res.role_changed.push(p.name);
+    } }
   if (o.remove) { const f = await find(o.remove); if ("error" in f) return { ...res, error: f.error }; remL = remL.concat(f.ids!.filter((p) => cur.some((c) => c.person_id === p.id) && !remL.some((x) => x.id === p.id))); }
   for (const p of addL) { const ins = await db.from("milestone_people").insert({ user_id: OWNER, milestone_id: mid, person_id: p.id, role: o.role || "with", source: whoAmI() === "voice" ? "voice" : "claude" }); if (ins.error) return { ...res, error: ins.error.message }; res.added.push(p.name); }
   for (const p of remL) { const up = await db.from("milestone_people").update({ archived_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("milestone_id", mid).eq("person_id", p.id).eq("user_id", OWNER).is("archived_at", null); if (up.error) return { ...res, error: up.error.message }; res.removed.push(p.name); }
@@ -6888,7 +7002,7 @@ tool("milestone", {
     people: z.array(z.string().max(120)).max(20).optional().describe("V2.7: exactly these people are on it (names or ids); [] takes everyone off"),
     add_person: z.array(z.string().max(120)).max(20).optional().describe("V2.7: add these people to it"),
     remove_person: z.array(z.string().max(120)).max(20).optional().describe("V2.7: take these people off it (the link is archived)"),
-    role: z.enum(["with", "visiting", "stayed with"]).optional().describe("V2.7: how the added people were there (default with)"),
+    role: z.enum(["with", "visiting", "stayed with"]).optional().describe("V2.7: how the added people were there (default with). V2.9.1: with add_person for someone already on it, changes their role"),
   }),
   // deno-lint-ignore no-explicit-any
   handler: async (a: any) => {
@@ -7392,7 +7506,7 @@ tool("experience", {
 });
 async function spiritStatNow() { const raw = await spiritRaw(); const st = PPSpirit.stat(raw, raw.today); return { stat: PPPillars.spiritStat(st), say: PPSpirit.say(st), st }; }
 tool("get_spirit_stat", {
-  description: "The Spirit stat: mood over the past week (average amplitude as low, neutral or good, the main emotion, a short summary in words, trend), life force today (0-100, trend, days since the last experience) and V2.7 curve: the Spirit curve the Life timeline and the Spirit page draw (today and the 7-day average from -1 to +1, 0 = baseline, with a word; from_mood is how much of it the daily mood sets, the rest is the high and low moments). 'say' is one or two gentle sentences for 'how am I doing?'. No journal text.",
+  description: "The Spirit stat: mood over the past week (average amplitude as low, neutral or good, the main emotion, a short summary in words, trend), life force today (0-100, trend, days since the last experience) and V2.7 curve: the Spirit curve the Life timeline and the Spirit page draw (today and the 7-day average from -1 to +1, 0 = baseline, with a word; from_mood is how much of it the daily mood sets, the rest is the high and low moments; V2.9.1: where mood is logged it leads and a low or high stretch only pulls gently, and the word never contradicts the recent logged days). 'say' is one or two gentle sentences for 'how am I doing?'. No journal text.",
   inputSchema: z.object({}),
   handler: async () => { const s = await spiritStatNow(); return ok({ ...s.stat, say: s.say }); },
 });
@@ -7507,13 +7621,50 @@ async function pillarRows(): Promise<any[]> {
   const r = await db.from("pillars").select("key,name,colour_token,icon,position,stat_function,holds,archived_at").is("archived_at", null).order("position");
   return !r.error && r.data && r.data.length ? r.data : PPPillars.LIST;
 }
+// ---- V2.9.1: the Health score, from the same tables the Health page reads ----
+// deno-lint-ignore no-explicit-any
+const PPHealthScore: any = (globalThis as any).PPHealthScore;
+// health actions: tasks with pillar health, category Health or written by the Health page (check-up reminders)
+// deno-lint-ignore no-explicit-any
+const isHealthAction = (a: any) => a && (a.pillar === "health" || String(a.category || "").toLowerCase() === "health" || a.source === "health");
+// deno-lint-ignore no-explicit-any
+async function healthScoreNow(): Promise<any> {
+  const today = berlinToday();
+  // deno-lint-ignore no-explicit-any
+  const rows = async (q: any) => { const r = await q; return r.error ? [] : (r.data || []); };
+  const [days, wk, meals, status, notes, acts, appts, hs] = await Promise.all([
+    rows(owned("health_daily").select("date,sleep_score,sleep_minutes,sleep_minutes_corrected,resting_hr,hrv_avg,body_battery_high,body_battery_now,stress_avg").is("archived_at", null).gte("date", addDays(today, -42))),
+    rows(owned("workouts").select("id,date,started_at,duration_minutes,volume_kg").is("archived_at", null).gte("date", addDays(today, -40))),
+    rows(owned("meals").select("date,calories").is("archived_at", null).gte("date", addDays(today, -49))),
+    rows(owned("health_status").select("status,start_date,end_date").is("archived_at", null).order("start_date", { ascending: false })),
+    rows(owned("body_notes").select("id,kind,state,next_checkup").is("archived_at", null)),
+    rows(owned("actions").select("id,title,date,done,pillar,category,source").is("archived_at", null).eq("done", false)),
+    rows(owned("health_appointments").select("id,date,title,kind,status").is("archived_at", null)),
+    db.from("health_settings").select("calorie_target").eq("user_id", OWNER).maybeSingle().then((r: { data: unknown }) => r.data || null, () => null),
+  ]);
+  // deno-lint-ignore no-explicit-any
+  const period = (status as any[]).find((p) => p.start_date <= today && (!p.end_date || p.end_date >= today)) || null;
+  // deno-lint-ignore no-explicit-any
+  const open = (notes as any[]).filter((n) => n.state !== "cleared"), st = PPHealthScore.status(period, open);
+  // deno-lint-ignore no-explicit-any
+  const hActs = (acts as any[]).filter(isHealthAction), planned = (appts as any[]).filter((a) => (a.status || "planned") === "planned");
+  const overdue = hActs.filter((a) => a.date && a.date < today).length + planned.filter((a) => a.date < today).length + open.filter((n) => n.next_checkup && n.next_checkup < today).length;
+  const due = hActs.filter((a) => a.date && a.date <= today).length + planned.filter((a) => a.date <= today).length + open.filter((n) => n.next_checkup && n.next_checkup <= today).length;
+  // deno-lint-ignore no-explicit-any
+  const result = PPHealthScore.compute({ today, days, sessions: (wk as any[]).map((w) => ({ date: w.date, volume_kg: w.volume_kg })), meals: (meals as any[]).map((m) => ({ date: m.date, kcal: m.calories })),
+    // deno-lint-ignore no-explicit-any
+    status: st, openNotes: open.length, recovering: open.filter((n: any) => n.state === "recovering").length, overdueActions: overdue, calorieTarget: hs && (hs as { calorie_target?: number }).calorie_target });
+  // deno-lint-ignore no-explicit-any
+  const next = planned.filter((a) => a.date >= today).sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)))[0] || null;
+  return { today, days, workouts: wk, result, status: st, period, openNotes: open.length, actions: { open: hActs.length + planned.filter((a) => a.date >= today).length, due, overdue }, nextAppointment: next ? { date: next.date, kind: next.kind } : null };
+}
 // deno-lint-ignore no-explicit-any
 const PILLAR_STATS: Record<string, () => Promise<any>> = {
+  // V2.9.1: the Health score (PPHealthScore, _shared/healthscore.js), the same number as the Health page and Home;
+  // readiness stays alongside it
   get_health_stat: async () => {
-    const today = berlinToday(), from = addDays(today, -36);
-    const r = await db.from("health_daily").select("date,sleep_score,resting_hr,hrv_avg,body_battery_high,stress_avg").eq("user_id", OWNER).is("archived_at", null).gte("date", from);
-    if (r.error) throw new Error(r.error.message);
-    return PPPillars.healthStat(r.data || [], today);
+    const h = await healthScoreNow();
+    return { ...PPHealthScore.stat(h.result, PPPillars), parts: PPHealthScore.out(h.result).parts, weights: h.result.weights, missing: h.result.missing, status_word: h.status, readiness: PPPillars.healthStat(h.days, h.today) };
   },
   get_money_stat: async () => {
     const raw = await finRaw(1); if (!raw.accounts.length) return PPPillars.moneyStat({});
@@ -7543,7 +7694,7 @@ tool("get_character", {
   handler: async () => ok({ pillars: await characterNow(), data_parts: PPPillars.DATA.map((d: { name: string; holds: string }) => ({ name: d.name, holds: d.holds })) }),
 });
 tool("get_health_stat", {
-  description: "The Health stat in short: readiness (0–100, the Health page's formula), its trend against the 30-day average, and the date it is from. For the full status bar use get_body.",
+  description: "The Health stat in short: the Health score (0–100; Rest 35 %, Training 35 %, Medical 30 %, Food 15 % once active, re-weighted over the parts with data), its word and 7-day trend, the four sub-pillar scores (rest, training, medical, food) each with its word, one plain sentence and its weight, the parts left out (\"Training: no data\"), the status word (healthy, pain or sick) and readiness. For the stat cards and the body use get_body.",
   inputSchema: z.object({}),
   handler: async () => { try { return ok(await PILLAR_STATS.get_health_stat()); } catch (e) { return fail(String((e as Error).message || e)); } },
 });
@@ -7553,7 +7704,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.13.0";
+const CONNECTOR_VERSION = "2.14.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -7701,7 +7852,7 @@ merged("comm_status", "Communication page. views: sources (iCloud Mail and Whats
 const VOICE_TOKEN = Deno.env.get("VOICE_MCP_TOKEN") ?? "";
 const mcpVoice = new McpServer({ name: "personal-planner-voice", version: "1.0.0", schemaAdapter });
 const VOICE_TOOLS: string[] = [];
-const VOICE_INSTRUCTIONS = "Your planner, voice edition. Europe/Berlin time. Call today first for anything about the day. Answers are spoken: be brief, times and titles first, never read ids. Archive, never delete.";
+const VOICE_INSTRUCTIONS = "Your planner, voice edition. Europe/Berlin time. Call today first for anything about the day. Answers are spoken: be brief, times and titles first, never read ids. Archive, never delete. Near the end of any conversation where something happened (a decision, a plan, how the owner felt, news about someone), save it with save_summary without being asked; \"save my day\" means do it now. Saving again the same day adds to that day, it never makes a second one.";
 // deno-lint-ignore no-explicit-any
 const vOut = (r: any) => { try { return JSON.parse(r.content[0].text); } catch { return { error: "unexpected answer" }; } };
 // deno-lint-ignore no-explicit-any
@@ -7769,9 +7920,11 @@ const vBoost = (r: any) => { const t = berlinToday(); return (r.recurrence ? ccD
 // deno-lint-ignore no-explicit-any
 const vWhich = (xs: any[]) => "Did you mean " + xs.map((r) => (r.title || r.name) + (vWhen(r) ? ", " + vWhen(r) : "")).join(", or ") + "? Nothing changed.";
 
-vtool("today", "Today at a glance: the main thing, what's next with times, free time from now, and the workout.", z.object({}), async () => {
+vtool("today", "Today in Home's order: how you are (sleep, mood, Body Battery, Spirit), what needs you (the main thing, what's next with times, tasks, overdue, what waits on you), and how the week is going by pillar.", z.object({}), async () => {
   const t = berlinToday(), now = vNowMin(), o = vOut(await ALL_DEFS.get_today_overview.handler({}));
   if (o.error) return "I couldn't read today: " + o.error;
+  // V2.9.1: the same three answers as Home, in the same order (PPHomeBrief.say); the older sentence below is the fallback
+  if (o.home_say) return o.weekday + ". " + o.home_say;
   // deno-lint-ignore no-explicit-any
   const sched = (o.schedule || []) as any[], next = sched.filter((x) => { const s = vMin(x.time); return s + (x.minutes || 30) > now; });
   const set = await db.from("planner_settings").select("work_days,work_start,work_end").eq("user_id", OWNER).maybeSingle();
@@ -7851,31 +8004,39 @@ vtool("next_workout", "When the next workout is and which routine is due.", z.ob
   const last = n.lastWorkoutDate ? " Last one was " + (n.lastRoutine || "a workout") + ", " + vDay(n.lastWorkoutDate) + "." : "";
   return (head + when + last).trim();
 });
-vtool("health", "One line on readiness: energy, sleep, last workout and any pains.", z.object({}), async () => {
+vtool("health", "One line on health: the Health score, my status (healthy, pain or sick), sleep and Body Battery, the last workout, and how many body notes are open and health actions due (never their details). To set the status say status: 'sick' (\"I'm sick today\"), 'injured', or 'healthy' (\"I'm healthy again\": closes the open sick or injured period).", z.object({ status: z.enum(["sick", "injured", "healthy"]).optional().describe("set my status; leave out to just hear how I'm doing") }), async (a) => {
   const t = berlinToday();
-  const [days, wk, flags, st] = await Promise.all([
+  if (a.status) {
+    const res = vOut(await ALL_DEFS.set_health_status.handler({ status: a.status === "healthy" ? "normal" : a.status }));
+    if (res.error) return "I couldn't change that: " + res.error;
+    const h0 = await healthScoreNow();
+    if (a.status === "healthy") return (res.closed ? "Good to hear. Marked as healthy again." : "You weren't marked as sick or injured.") + (h0.status === "pain" ? " A pain note is still open on the body page." : "") + (h0.result.score != null ? " Health score " + h0.result.score + "." : "");
+    return "Marked as " + a.status + " from " + vDay(t) + ". Training targets are paused." + (h0.result.score != null ? " Health score " + h0.result.score + "." : "");
+  }
+  const [days, wk, h] = await Promise.all([
     db.from("health_daily").select("date,sleep_minutes,sleep_minutes_corrected,sleep_score,body_battery_now,body_battery_high,training_readiness").eq("user_id", OWNER).is("archived_at", null).gte("date", ccAdd(t, -1)).order("date", { ascending: false }).limit(2),
     db.from("workouts").select("date,routine,title").eq("user_id", OWNER).is("archived_at", null).order("date", { ascending: false }).limit(1),
-    db.from("health_flags").select("region,state").eq("user_id", OWNER).is("archived_at", null),
-    db.from("health_status").select("status,start_date,end_date").eq("user_id", OWNER).is("archived_at", null).order("start_date", { ascending: false }).limit(1),
+    healthScoreNow(),
   ]);
   // deno-lint-ignore no-explicit-any
   const d: any = (days.data || [])[0], out: string[] = [];
-  const s = st.data && st.data[0]; if (s && s.status !== "normal" && (!s.end_date || s.end_date >= t)) out.push("Marked as " + s.status + " since " + vDay(s.start_date) + ".");
+  const r = h.result; out.push(r.score != null ? "Health score " + r.score + ", " + r.word + "." : "Not enough data for a health score yet.");
+  out.push(h.status === "sick" ? "Marked as sick" + (h.period ? " since " + vDay(h.period.start_date) : "") + "." : h.status === "pain" ? "Status: pain." : "Status: healthy.");
   if (d) {
     const bb = d.body_battery_now ?? d.body_battery_high; if (bb != null) out.push("Body battery " + bb + (d.body_battery_now == null ? " at its high" : " now") + ".");
-    if (d.training_readiness != null) out.push("Training readiness " + d.training_readiness + ".");
     const sm = d.sleep_minutes_corrected ?? d.sleep_minutes; if (sm != null) out.push("Slept " + vMins(sm) + (d.sleep_score != null ? ", score " + d.sleep_score : "") + ".");
   } else out.push("No watch data for today yet.");
   const w = wk.data && wk.data[0]; if (w) out.push("Last workout " + vDay(w.date) + ", " + (w.routine || w.title || "a session") + ".");
-  // deno-lint-ignore no-explicit-any
-  const p = (flags.data || []).filter((f: any) => f.state !== "cleared"); if (p.length) out.push("Watching: " + vAnd(p.slice(0, 3).map((f: any) => String(f.region).replace(/_/g, " ") + " (" + f.state + ")")) + ".");
+  const bits: string[] = [];
+  if (h.openNotes) bits.push(h.openNotes + (h.openNotes === 1 ? " open note" : " open notes"));
+  if (h.actions.due) bits.push(h.actions.due + (h.actions.due === 1 ? " health action due" : " health actions due"));
+  if (bits.length) out.push(vAnd(bits).charAt(0).toUpperCase() + vAnd(bits).slice(1) + ".");
   return out.join(" ");
 });
 vtool("day", "How one day went, in a sentence: sleep score, mood, stress, workout, tasks done, spending and the first note. Give a date as YYYY-MM-DD, or leave it out for today.", z.object({ date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional() }), async (a) => {
   const d = a.date || berlinToday(); return PPDay.say(PPDay.build(d, await dayRaw(d, d)));
 });
-vtool("save_summary", "Save a short summary of this voice conversation to today's Day page: 3 to 8 short points, and a few topics. Use it at the end of a conversation or when asked to remember what was discussed.", z.object({ summary: z.array(z.string().min(3).max(300)).min(3).max(8), topics: z.array(z.string().max(40)).max(8).optional(), date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional() }), async (a) => {
+vtool("save_summary", "Save a short summary of this voice conversation to today's Day page: 3 to 8 short points, and a few topics. Call it yourself near the end of any conversation where something happened, and right away when the owner says \"save my day\" or asks to remember what was discussed. Points already on the day are skipped, so saving twice is safe.", z.object({ summary: z.array(z.string().min(3).max(300)).min(3).max(8), topics: z.array(z.string().max(40)).max(8).optional(), date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional() }), async (a) => {
   const r = await saveDaySummary(a, "voice"); return r.error ? "I couldn't save the summary: " + r.error : "Saved a summary with " + r.bullets + " points to your day page.";
 });
 vtool("money", "Money in a sentence or two: net worth, cash against the floor and debt.", z.object({}), async () => {
@@ -7883,9 +8044,41 @@ vtool("money", "Money in a sentence or two: net worth, cash against the floor an
   const M = PPFin.model(raw, berlinToday()), eur = (v: number | null) => v == null ? "unknown" : Math.round(v).toLocaleString("en-GB") + " euros";
   return "Net worth " + eur(M.netWorth) + (M.change != null ? ", " + (M.change >= 0 ? "up " : "down ") + eur(Math.abs(M.change)) + " since last month" : "") + ". Cash " + eur(M.cash) + (M.cash == null ? "" : M.cash >= M.cashFloor ? ", above your floor of " + eur(M.cashFloor) : ", below your floor of " + eur(M.cashFloor)) + ", and debt " + eur(M.debts) + ".";
 });
-vtool("checkin", "Log how you feel today: energy and mood from 1 to 5, an optional emotion (happy, calm, sad, angry, anxious, tired, overwhelmed) and an optional note.", z.object({ energy: z.number().int().min(1).max(5), mood: z.number().int().min(1).max(5), emotion: EMOTION_ANY.optional(), note: z.string().max(300).optional() }), async (a) => {
-  const res = vOut(await ALL_DEFS.log_checkin.handler({ energy: a.energy, mood: a.mood, emotion: a.emotion, note: ("Mood " + a.mood + "/5" + (a.note ? ". " + a.note.trim() : "")).slice(0, 400), source: "claude" }));
-  return res.error ? "I couldn't log that: " + res.error : "Logged: energy " + a.energy + ", mood " + a.mood + (a.note ? ", with your note" : "") + ".";
+// V2.9.1: the evening check-in. Called with nothing, it gives the three questions to ask, one at a time. With the answers,
+// the owner's own word sets the day's mood (confirmed, it wins over the reading) and the answers go into today's
+// summary cards (merged into the day's cards, never doubled). The old energy / mood 1-5 log still works.
+export const CHECKIN_QUESTIONS = ["How did the day feel? One word is enough.", "What stood out today?", "Anything for tomorrow?"];
+export function moodFromWord(w: string): { amplitude?: number; emotion?: string } {
+  const t = String(w || "").toLowerCase().trim();
+  const emo = ["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"].find((e) => new RegExp("\\b" + e + "\\b").test(t));
+  const amp = /\b(amazing|great|fantastic|wonderful|excellent|very good|super|brilliant)\b/.test(t) ? 2
+    : /\b(not (so |too |very )?(good|great)|meh|so-so|mixed|okay-ish)\b/.test(t) ? -1
+    : /\b(good|nice|fine and good|happy|calm|relaxed|productive|solid|lovely)\b/.test(t) ? 1
+    : /\b(awful|terrible|horrible|bad|rough|hard|heavy|low|sad|exhausting|draining|shit)\b/.test(t) ? -2
+    : /\b(ok|okay|fine|normal|average|alright|neutral)\b/.test(t) ? 0 : undefined;
+  return { amplitude: amp, emotion: emo };
+}
+vtool("checkin", "The evening check-in. Call it with nothing first: it gives the three short questions (how the day felt, what stood out, anything for tomorrow); ask them one at a time, then call it again with the answers in the owner's own words (felt, stood_out, tomorrow). The owner's word sets today's mood and the answers go into today's summary cards. Also still logs energy and mood from 1 to 5 when given.", z.object({ felt: z.string().min(1).max(120).optional().describe("how the day felt, in the owner's own word(s)"), stood_out: z.string().max(400).optional(), tomorrow: z.string().max(300).optional(), energy: z.number().int().min(1).max(5).optional(), mood: z.number().int().min(1).max(5).optional(), emotion: EMOTION_ANY.optional(), note: z.string().max(300).optional() }), async (a) => {
+  if (a.energy && a.mood && !a.felt && !a.stood_out && !a.tomorrow) {
+    const res = vOut(await ALL_DEFS.log_checkin.handler({ energy: a.energy, mood: a.mood, emotion: a.emotion, note: ("Mood " + a.mood + "/5" + (a.note ? ". " + a.note.trim() : "")).slice(0, 400), source: "claude" }));
+    return res.error ? "I couldn't log that: " + res.error : "Logged: energy " + a.energy + ", mood " + a.mood + (a.note ? ", with your note" : "") + ".";
+  }
+  if (!a.felt && !a.stood_out && !a.tomorrow) return "Evening check-in. Ask these one at a time, then call checkin again with the answers: 1. " + CHECKIN_QUESTIONS[0] + " 2. " + CHECKIN_QUESTIONS[1] + " 3. " + CHECKIN_QUESTIONS[2];
+  const said: string[] = [];
+  if (a.felt) {
+    const m = moodFromWord(a.felt), emotion = a.emotion && (EMOTION.options as readonly string[]).includes(a.emotion) ? a.emotion : m.emotion;
+    if (m.amplitude !== undefined || emotion) {
+      const res = vOut(await ALL_DEFS.mood.handler({ amplitude: m.amplitude, emotion, note: ("In my words: " + a.felt.trim()).slice(0, 300) }));
+      said.push(res.error ? "I couldn't set the mood (" + res.error + ")" : "today's mood is set from your word, " + a.felt.trim());
+    } else said.push("I kept your word, " + a.felt.trim() + ", in the summary; tell me if the day was good, okay or low to set the mood");
+  }
+  const parts: string[] = [];
+  if (a.felt) parts.push("How the day felt, in my words: " + a.felt.trim() + ".");
+  if (a.stood_out) parts.push("What stood out: " + a.stood_out.trim().replace(/\.?$/, "."));
+  if (a.tomorrow) parts.push("For tomorrow: " + a.tomorrow.trim().replace(/\.?$/, "."));
+  const r = await saveDaySummary({ cards: [{ title: "Evening check-in", summary: parts.join(" "), kind: "personal", pillar: "spirit", source: "voice" }], source: "voice" }, "voice");
+  said.push(r.error ? "I couldn't save the summary card (" + r.error + ")" : "the answers are on today's day page");
+  return said.join("; ").replace(/^./, (c) => c.toUpperCase()) + ".";
 });
 vtool("note", "Save a quick idea or note to Knowledge.", z.object({ text: z.string().min(2).max(2000) }), async (a) => {
   const title = a.text.trim().split(/\s+/).slice(0, 8).join(" ");
@@ -8214,19 +8407,20 @@ vtool("milestone", "Add or change a milestone on the life timeline. add: what ha
   people: z.array(z.string().max(120)).max(20).optional().describe("exactly these people were on it (names)"),
   add_person: z.array(z.string().max(120)).max(20).optional().describe("add these people to it (\"I was in Rome with Sam\")"),
   remove_person: z.array(z.string().max(120)).max(20).optional().describe("take these people off it (\"take Alex off that trip\")"),
+  role: z.enum(["with", "visiting", "stayed with"]).optional().describe("how the people in add_person were there; for someone already on it this changes their role (\"I stayed with Sam on that trip\")"),
 }), async (a) => {
   const span =(m: { date: string; precision: string; until: string | null; until_precision: string | null; ongoing: boolean }) => m.ongoing ? ", from " + PPTime.sayDate(m.date, m.precision) + ", still going" : m.until ? ", " + PPTime.sayDate(m.date, m.precision) + " to " + PPTime.sayDate(m.until, m.until_precision || "day") : ", " + PPTime.sayDate(m.date, m.precision);
   if ((a.action || "add") === "edit") {
     if (!a.milestone) return "Which milestone? Say its title.";
     if (a.when && !timeWhen(a.when)) return "When was it? Say a year, a month and year, or a full date.";
-    const res = vOut(await ALL_DEFS.milestone.handler({ action: "edit", milestone: a.milestone.trim(), title: a.title?.trim(), date: a.when?.trim(), until: a.until === undefined ? undefined : a.until === null ? null : a.until.trim(), ongoing: a.ongoing, kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, people: a.people, add_person: a.add_person, remove_person: a.remove_person }));
+    const res = vOut(await ALL_DEFS.milestone.handler({ action: "edit", milestone: a.milestone.trim(), title: a.title?.trim(), date: a.when?.trim(), until: a.until === undefined ? undefined : a.until === null ? null : a.until.trim(), ongoing: a.ongoing, kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, people: a.people, add_person: a.add_person, remove_person: a.remove_person, role: a.role }));
     if (res.error) return "I couldn't change that milestone: " + res.error;
     const m = res.milestone, who = (m.people || []).map((x: { name: string }) => x.name);
     return "Changed " + m.title + span(m) + (a.line || a.kind ? ", on " + m.line.replace(/\..*$/, "").replace("work", "study and work") : "") + (a.people || a.add_person || a.remove_person ? (who.length ? ", with " + who.join(", ") : ", with nobody on it now") : "") + ".";
   }
   if (!a.title || !a.when) return "What happened, and when? A year is enough.";
   const w = timeWhen(a.when); if (!w) return "When was it? Say a year, a month and year, or a full date.";
-  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, until: a.until ? a.until.trim() : undefined, ongoing: a.ongoing, people: a.people, add_person: a.add_person }));
+  const res = vOut(await ALL_DEFS.milestone.handler({ action: "add", title: a.title.trim(), date: a.when.trim(), kind: a.kind, direction: a.direction, strength: a.strength, line: a.line, until: a.until ? a.until.trim() : undefined, ongoing: a.ongoing, people: a.people, add_person: a.add_person, role: a.role }));
   if (res.error) return "I couldn't add that milestone: " + res.error;
   return (res.result === "already there" ? "That milestone is already there: " : "Added the milestone ") + a.title.trim() + span(res.milestone) + ".";
 });
@@ -8244,12 +8438,13 @@ const SERVER_INSTRUCTIONS = [
   "The journal is the owner's. Never write a note to it unless the owner asks for that note (add_note with owner_asked: true); otherwise use suggest_journal, which shows on Spirit and becomes an entry only when they accept. Your own observations go to agent memory (From Claude) or a day summary.",
   "Spirit: at the end of a day or when asked, save_day_summary with small cards: practical ones (work, projects, prompting, admin) and personal ones (how the owner felt, what was on their mind) kept apart; for personal cards add tone and emotion as your guess. mood sets or corrects a day (the owner's word always wins); log_checkin takes the owner's emotion; experience logs travel, concerts, events, nice things and inspiration (they fill life force); get_spirit_stat and explain_life_force answer how they are doing. The Spirit curve (the Spirit row on the Life timeline, curve in get_spirit_stat) follows the daily mood where it is logged and the high and low moments everywhere else; around a hard time (a loss, grief) never speak of scores, recovery or improving. Never read journal text aloud unless asked.",
   "The user's personal planner (one person, Europe/Berlin time).",
+  "Day summary (V2.9.1): near the end of any conversation where something happened (a decision, a plan, how the owner felt, news about someone), save or update the day's summary cards with save_day_summary without being asked; \"save my day\" means do it now. The same bullet is skipped and a card with the same title is replaced, so saving again is safe. Home shows a nudge after 21:00 when the day has no summary.",
   "For 'what's my day', a morning check-in or any voice conversation, call get_today_overview first: one small call with times and titles. Use get_agenda, list_* or search tools only when more detail is needed.",
   "In voice mode the answer is spoken: keep it short, lead with times and titles, never read out ids, JSON or long lists, and prefer one tool call over several.",
   "To add something said aloud, quick_add takes plain language (\"call the landlord Wed 10:00\").",
   "Archive, never delete. Health notes and notes about other people are private: summarise them, and only read details aloud when asked.",
   "Health: what the owner ate goes to log_meal (you estimate each item, with how sure you are), aches, injuries and conditions to body_note (it asks which side when unclear), weight, waist and blood pressure to log_measurement. get_body and get_food read them back.",
-  "Garmin arrives by itself every morning (a nightly sync, V2.8): you no longer read Garmin in the browser each day. Read it in the browser and send it with upsert_health only when get_sync_status (garmin_nightly) or get_today_overview (syncProblems) shows a failed sync, or when the owner asks. If the reason is 'login expired', tell the owner to run the login script again (tools/garmin_login.py).",
+  "Garmin arrives by itself twice a day (09:00 and 17:00 Berlin, V2.9.1): you no longer read Garmin in the browser each day. Read it in the browser and send it with upsert_health only when get_sync_status (garmin_nightly) or get_today_overview (syncProblems) shows a failed sync, or when the owner asks. If the reason is 'login expired' or 'no Garmin tokens', tell the owner to run the login script again (tools/garmin_login.py); if the key was not accepted, looks wrong or is missing, tell them to make a new key in Settings › Health and paste it into the GitHub secret PLANNER_SYNC_KEY.",
   "Music (V2.8): get_music for top artists and tracks of a period, what was played on a day, or one artist's history with the concerts linked to them; experience takes artists so a concert or festival links to the artists it had. Spotify syncs every two hours by itself.",
   "For money from the banks, the owner signs in to each bank in the browser and approves 2FA; you read balances and transactions and send them with push_finance (get_finance view freshness lists what to read and how). Read-only: never click anything that moves money, and never keep a full IBAN or card number.",
   "Money: get_money_stat for the stat, get_finance views net_worth, spending, loans and investments for detail; finance_to_check and categorise for transactions the rules could not place; update_balance or log_transaction for a number the owner tells you. If a read missed an account or a month, say so rather than guessing.",

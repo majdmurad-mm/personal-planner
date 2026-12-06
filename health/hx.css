@@ -300,3 +300,112 @@
   .hx-doors .pp-door-num .pp-door-sub2{display:block;overflow:hidden;text-overflow:ellipsis;min-width:0}
 }
 .pp-door-num .pp-crop.sm .pp-cm{display:none}
+
+/* ---------- V2.9.1: the Health page as a dashboard ----------
+   Top: the stat cards in three rows on the left (Rest; Training; Food and Medical), the Health score on the right
+   (a narrow column: one big green number, its word and trend, then the four area cards). Below: the 3D body, the
+   body notes (status word on top, the list at half its old height) and My actions. The page scrolls now. */
+.hx-bodypage{height:auto;min-height:var(--hx-vh,100vh);overflow:visible}
+.hx-bp{grid-template-rows:none;gap:16px}
+.hx-dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:16px;align-items:stretch;min-width:0}
+.hx-statcol,.hx-rows{display:grid;gap:16px;min-width:0;align-content:start}
+.hx-row{padding:15px 10px 10px}
+.hx-rowc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;min-width:0}
+.hx-card{min-height:96px;width:100%}
+.hx-card .pp-stat-a{white-space:normal}
+.hx-card.on{border-color:var(--glow-c,var(--ui-accent));box-shadow:var(--elev-2,var(--ui-elev-2)),0 0 0 1px var(--glow-c,var(--ui-accent))}
+.hx-card.s-healthy .hx-v{color:var(--hx-good)}.hx-card.s-pain .hx-v{color:var(--hx-okay)}.hx-card.s-sick .hx-v{color:var(--hx-poor)}
+.hx-chartbox{padding:18px 12px 10px}
+.hx-chartbox[hidden]{display:none}
+.hx-chh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-bottom:6px}
+.hx-chb{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px}
+.hx-chartbox svg{width:100%;height:auto;display:block}
+/* the score column */
+.hx-score{display:grid;align-content:start;gap:6px;padding:18px 12px 12px}
+.hx-sbig{display:flex;align-items:baseline;gap:6px}
+.hx-snum{font:600 64px/1 var(--ui-mono);color:var(--ui-accent);text-shadow:0 0 18px color-mix(in srgb,var(--ui-accent) 28%,transparent)}
+.hx-snum.nil{color:var(--ui-faint);text-shadow:none}
+.hx-sbig small{font:400 15px/1 var(--ui-mono);color:var(--ui-muted)}
+.hx-sword{margin:0;font:500 14px/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track)}
+.hx-strend{margin-left:6px;font:400 12.5px/1.3 var(--ui-mono);text-transform:none;letter-spacing:0;color:var(--ui-muted)}
+.hx-smiss{margin:0;font:400 12.5px/1.35 var(--ui-mono);color:var(--ui-watch)}
+.hx-areas{display:grid;gap:8px;margin-top:6px}
+.hx-area{display:grid;gap:2px;width:100%;padding:7px 10px 8px;text-align:left;color:var(--ui-ink);font:inherit;cursor:pointer;background:var(--surface-1,var(--ui-card)) var(--sheen,none);border:1px solid var(--frame-line,var(--ui-line));border-radius:var(--ui-radius);box-shadow:var(--elev-1,var(--ui-elev-1));transition:box-shadow var(--depth-ms,.15s) ease,transform var(--depth-ms,.15s) ease,border-color var(--depth-ms,.15s) ease}
+.hx-area:hover{border-color:color-mix(in srgb,var(--glow-c,var(--ui-accent)) 55%,var(--frame-line,var(--ui-line)));box-shadow:var(--elev-2,var(--ui-elev-2)),var(--glow-soft,none);transform:translateY(-1px)}
+.hx-area:focus-visible{outline:none;box-shadow:var(--ui-focus)}
+.hx-ah{display:flex;align-items:center;gap:6px;font:500 var(--ui-fs-label)/1.2 var(--ui-mono);text-transform:uppercase;letter-spacing:var(--ui-track);color:var(--ui-muted)}
+.hx-ah .pp-icon{width:16px;height:16px}
+.hx-aw{margin-left:auto;font-style:normal;color:var(--ui-faint)}
+.hx-af{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px}
+.hx-af b{font:500 26px/1.05 var(--ui-mono)}
+.hx-af small{font:400 12px/1 var(--ui-mono);color:var(--ui-muted)}
+.hx-aword{font:500 12px/1 var(--ui-mono);font-style:normal;text-transform:uppercase;letter-spacing:.04em}
+.hx-af .hx-at{font:400 12px/1 var(--ui-mono);font-style:normal;color:var(--ui-muted)}
+.hx-as{font:400 13px/1.35 var(--ui-sans);color:var(--ui-muted)}
+.hx-area.off .hx-af b{color:var(--ui-muted)}
+/* the body section: a fixed height on wide screens; notes (status on top) and My actions share the side */
+.hx-main{height:clamp(460px,76vh,880px)}
+.hx-side{display:flex;flex-direction:column;gap:16px;min-height:0}
+.hx-notesframe{flex:0 1 auto;max-height:62%;grid-template-rows:auto minmax(0,1fr);align-content:start}
+.hx-actsframe{flex:1 1 0;min-height:150px}
+.hx-notesframe .bp-list{max-height:clamp(92px,16vh,190px);overflow:auto;scrollbar-width:thin}
+.hx-status{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 10px;padding:4px 8px 8px;border-bottom:1px solid var(--ui-line)}
+.hx-stw{display:inline-flex;align-items:center;gap:6px;grid-row:span 2}
+.hx-stw b{font:600 20px/1 var(--ui-mono);text-transform:uppercase;letter-spacing:.04em}
+.hx-status.s-healthy .hx-stw b{color:var(--hx-good)}.hx-status.s-pain .hx-stw b{color:var(--hx-okay)}.hx-status.s-sick .hx-stw b{color:var(--hx-poor)}
+.hx-sty{font:400 13px/1.3 var(--ui-mono);color:var(--ui-ink)}
+.hx-sth{font:400 12px/1.3 var(--ui-mono);color:var(--ui-muted)}
+.hx-ex{margin:0 0 4px;padding:3px 8px;border:1px dotted var(--ui-line-strong);border-radius:var(--ui-radius);font:400 12px/1.4 var(--ui-mono);color:var(--ui-muted)}
+.hx-ex b{color:var(--ui-ink);text-transform:uppercase;letter-spacing:var(--ui-track)}
+.hx-actsframe{display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:8px;min-height:0;padding:16px 8px 8px}
+.hx-acts{display:grid;align-content:start;gap:4px;margin:0;padding:0;list-style:none;min-height:0;overflow:auto;scrollbar-width:thin}
+.hx-act{display:flex;align-items:center;gap:10px;padding:5px 6px;border:1px solid var(--frame-line,var(--ui-line));border-radius:var(--ui-radius);background:var(--surface-1,var(--ui-card)) var(--sheen,none);box-shadow:var(--elev-list,none)}
+.hx-act.over{box-shadow:inset 3px 0 0 var(--ui-watch)}
+.hx-act.done .hx-at b{text-decoration:line-through;color:var(--ui-muted)}
+.hx-tick{flex:none;width:22px;height:22px;padding:0;border:1.5px solid var(--ui-line-strong);border-radius:4px;background:var(--surface-well,var(--ui-sunk));cursor:pointer}
+.hx-tick[aria-pressed=true]{background:var(--ui-accent);border-color:var(--ui-accent);box-shadow:inset 0 0 0 3px var(--ui-card)}
+.hx-tick:hover{border-color:var(--ui-accent)}
+.hx-at{display:grid;min-width:0}
+.hx-at b{font:500 14px/1.3 var(--ui-sans);overflow-wrap:anywhere}
+.hx-at small{font:400 12px/1.3 var(--ui-mono);color:var(--ui-muted)}
+.hx-act.over .hx-at small{color:var(--ui-watch)}
+.hx-actadd{display:flex;gap:6px;min-width:0}
+.hx-actadd input[name=t]{flex:1;min-width:0;min-height:32px;padding:4px 8px}
+.hx-actadd input[name=d]{flex:0 0 132px;min-height:32px;padding:4px 6px}
+/* the recovery legend: three swatches on the same green → amber → red scale as the model */
+.hx-rec{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.hx-rec>span{display:inline-flex;align-items:center;gap:6px}
+.hx-rsw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--ui-line-strong)}
+.hx-rsw.r0{background:var(--ui-load-lo)}.hx-rsw.r1{background:var(--ui-load-mid)}.hx-rsw.r2{background:var(--ui-load-hi)}
+.hx-mseg{padding:2px}
+.hx-mseg button{min-height:24px;padding:1px 6px;font-size:11.5px}
+/* "How this score works" on each sub-page */
+.hx-how{display:grid;gap:6px}
+.hx-howh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.hx-howv{font:600 34px/1 var(--ui-mono);color:var(--ui-accent)}
+.hx-howv small{font:400 13px var(--ui-mono);color:var(--ui-muted)}
+.hx-howd summary{cursor:pointer;font:500 12.5px/1.3 var(--ui-mono);text-transform:uppercase;letter-spacing:.04em}
+.hx-howd p{margin:6px 0 0;max-width:78ch;font:400 14px/1.5 var(--ui-sans)}
+/* short windows: smaller cards */
+@media (max-height:760px){
+  .hx-card{min-height:84px}
+  .hx-snum{font-size:52px}
+  .hx-af b{font-size:22px}
+}
+/* narrower screens: the four cards of a row in two columns */
+@media (max-width:1180px) and (min-width:761px){
+  .hx-rowc{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* phones: the score column moves above the stat rows; each row scrolls sideways */
+@media (max-width:760px){
+  .hx-dash{grid-template-columns:minmax(0,1fr)}
+  .hx-score{order:-1}
+  .hx-areas{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hx-rowc{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:thin}
+  .hx-rowc>.hx-card{flex:0 0 min(46%,190px);scroll-snap-align:start}
+  .hx-main{height:auto}
+  .hx-figcol{height:62vh;min-height:360px}
+  .hx-notesframe{max-height:none}
+  .hx-actsframe{flex:none}
+  .hx-snum{font-size:56px}
+}

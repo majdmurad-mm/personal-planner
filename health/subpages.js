@@ -39,17 +39,19 @@
       run("health_appointments", t("health_appointments").is("archived_at", null).order("date")),
       run("health_doc_links", t("health_doc_links").is("archived_at", null)),
       run("body_notes", t("body_notes").is("archived_at", null).order("created_at")),
-      run("measurements", s.from("measurements").select("date,measured_at,value").eq("user_id", c.userId).eq("metric", "weight").is("archived_at", null).gte("date", since(70)).order("measured_at")),
+      run("measurements", s.from("measurements").select("date,measured_at,value,metric").eq("user_id", c.userId).in("metric", ["weight", "waist"]).is("archived_at", null).gte("date", since(100)).order("measured_at")),
       run("health_settings", t("health_settings").limit(1)),
       run("knowledge_items", s.from("knowledge_items").select("id,title,type,zone,remote_path,web_url,url,created_at,remote_modified_at").eq("user_id", c.userId).is("archived_at", null).order("remote_modified_at", { ascending: false }).limit(2000)),
       run("health_status", t("health_status").is("archived_at", null).order("start_date", { ascending: false })),
+      // V2.9.1: health actions, so the Medical score here is the same as on the main page
+      run("actions", s.from("actions").select("id,title,date,done,done_at,category,pillar,source,kind").eq("user_id", c.userId).is("archived_at", null).eq("done", false).or("pillar.eq.health,category.eq.Health,source.eq.health").limit(300)),
     ]).then(function (r) {
       var meals = r[0], ids = meals.map(function (m) { return m.id; }), chunks = [];
       for (var i = 0; i < ids.length; i += 60) chunks.push(ids.slice(i, i + 60));
       return Promise.all(chunks.map(function (ch) { return run("meal_items", s.from("meal_items").select("*").in("meal_id", ch).is("archived_at", null).order("position")); })).then(function (parts) {
         var items = [].concat.apply([], parts);
-        S.ex = { meals: meals, items: items, saved: r[1], appts: r[2], links: r[3], notes: r[4], weights: r[5], settings: r[6][0] || null,
-          docs: r[7].filter(function (k) { return HEALTH_DOC.test((k.title || "") + " " + (k.remote_path || "")); }), allDocs: r[7], status: r[8], missing: missing };
+        S.ex = { meals: meals, items: items, saved: r[1], appts: r[2], links: r[3], notes: r[4], weights: r[5].filter(function (m) { return (m.metric || "weight") === "weight"; }), waist: r[5].filter(function (m) { return m.metric === "waist"; }), settings: r[6][0] || null,
+          docs: r[7].filter(function (k) { return HEALTH_DOC.test((k.title || "") + " " + (k.remote_path || "")); }), allDocs: r[7], status: r[8], actions: (r[9] || []).filter(function (a) { return a.kind !== "block"; }), missing: missing.filter(function (m) { return m !== "actions"; }) };
         S.exFor = c.userId; S.loading = false; done();
       });
     });
@@ -62,7 +64,7 @@
     });
     return { meals: meals, items: items, saved: [{ id: "ss1", name: "Sample usual breakfast", meal_type: "breakfast", items: [{ name: "Sample oats", amount: 80, unit: "g", kcal: 300, protein_g: 10, carbs_g: 54, fat_g: 6, confidence: "high" }], use_count: 4 }],
       appts: [{ id: "a1", date: d(-10), time_of_day: "09:30", kind: "checkup", title: "Sample yearly check-up", practice: "Sample practice", status: "planned", body_note_id: null, note: null }],
-      links: [], notes: [], weights: [0, 7, 14, 21, 28, 35].map(function (n, i) { return { date: d(n), measured_at: d(n) + "T07:00:00Z", value: 82 - i * 0.2 }; }), settings: { calorie_target: 2200, protein_min: 140, sessions_min: 2, sessions_goal: 3, sessions_bonus: 4 },
+      links: [], notes: [], actions: [], waist: [0, 14, 28, 42].map(function (n, i) { return { date: d(n), measured_at: d(n) + "T07:00:00Z", value: 92 - i * 0.4, metric: "waist" }; }), weights: [0, 7, 14, 21, 28, 35].map(function (n, i) { return { date: d(n), measured_at: d(n) + "T07:00:00Z", value: 82 - i * 0.2 }; }), settings: { calorie_target: 2200, protein_min: 140, sessions_min: 2, sessions_goal: 3, sessions_bonus: 4 },
       docs: [{ id: "k1", title: "Sample lab result.pdf", remote_path: "/Sample/Health" }], allDocs: [], status: [], missing: [] };
   }
 
@@ -223,7 +225,18 @@
       var its = sm.items || [], k = its.reduce(function (a, i) { return a + (num(i.kcal) || 0); }, 0), p = its.reduce(function (a, i) { return a + (num(i.protein_g) || 0); }, 0);
       return '<li data-saved="' + esc(sm.id) + '"><div><b>' + esc(sm.name) + '</b><span class="hs-sub">' + (sm.meal_type ? MEAL_LABEL[sm.meal_type] + " · " : "") + its.length + (its.length === 1 ? " item" : " items") + " · " + fx(k) + " kcal · " + fx(p) + " g protein" + (sm.use_count ? " · used " + sm.use_count + "×" : "") + '</span></div><button class="hs-btn" data-hs="use-saved">Log for ' + (day === today() ? "today" : dlong(day)) + '</button><button class="hs-x" data-hs="archive-saved" aria-label="Archive ' + esc(sm.name) + '">×</button></li>';
     }).join("") + "</ul>" : '<p class="hs-sub">None yet. Save a meal you eat often, then log it with one phrase: “log my usual breakfast”.</p>';
-    return '<div class="hs-grid2 food">' + card("The day", totals) + card("Saved meals", saved + msg("saved")) + "</div>" + card("Meals", mealsHTML + addMeal + msg("meal")) + card("Weekly view", foodWeekly(kT));
+    return bodyCard() + '<div class="hs-grid2 food">' + card("The day", totals) + card("Saved meals", saved + msg("saved")) + "</div>" + card("Meals", mealsHTML + addMeal + msg("meal")) + card("Weekly view", foodWeekly(kT));
+  }
+  /* V2.9.1: weight belongs to Food: the weight and waist charts here (90 days); the full history stays on Measurements */
+  function bodyCard() {
+    var now = S.ctx.now || new Date(), w = Math.max(280, Math.min(560, (hostW() - 60) / (hostW() > 700 ? 2 : 1)));
+    var fig = function (rows, label, unit) {
+      var by = {}; (rows || []).forEach(function (m) { if (num(m.value) != null) by[String(m.date).slice(0, 10)] = num(m.value); });
+      var dates = [], vals = []; for (var i = 89; i >= 0; i--) { var d = addDays(now, -i); dates.push(d); vals.push(by[iso(d)] == null ? null : by[iso(d)]); }
+      var have = vals.filter(function (v) { return v != null; }), last = have.length ? have[have.length - 1] : null;
+      return '<figure class="hs-bodyfig"><figcaption>' + label + (last != null ? " · latest <b>" + fx(last, 1) + " " + unit + "</b>" : "") + "</figcaption>" + H.trend(vals, dates, { unit: unit, dec: 1, dots: true, w: w, h: 170, label: label + ", last 90 days", empty: have.length ? "One reading so far. The line starts with the second." : "No " + label.toLowerCase() + " readings in the last 90 days. Tell Claude, or log one on Measurements." }) + "</figure>";
+    };
+    return card("Weight and waist", '<div class="hs-pair">' + fig(S.ex.weights, "Weight", "kg") + fig(S.ex.waist, "Waist", "cm") + '</div><p class="hs-fine">Last 90 days. <button type="button" class="hs-link" data-act="go-measurements">Full history on Measurements</button></p>');
   }
   function itemFields() {
     return '<div class="hs-row"><label class="grow">Item<input name="name" maxlength="120" placeholder="e.g. rice"></label><label>Amount<input name="amount" type="number" step="any" min="0"></label><label>Unit<input name="unit" maxlength="12" placeholder="g"></label></div>' +
@@ -307,6 +320,13 @@
     return '<div class="hs-grid2">' + apptCard + perCard + "</div>" + condCard + docCard + (mile ? '<div class="hs-legacy">' + mile + "</div>" : "");
   }
 
+  /* V2.9.1: this page's score and "How this score works" (PPHStrip.how, the same score as the main page) */
+  function howHTML() {
+    var P = window.PPHStrip; if (!P || !P.score || !window.PPHealthScore) return "";
+    var bp = window.PPBodyPage && window.PPBodyPage.state, be = S.ctx.sample && bp && bp.extraFor === "sample" ? bp.extra : null;   // the demo keeps one set of invented notes
+    var sc = P.score(S.ctx, { notes: be ? be.notes : S.ex.notes, appts: be ? Object.keys(be.items.appointment).map(function (k) { return be.items.appointment[k]; }) : S.ex.appts, actions: be ? be.actions : S.ex.actions, meals: S.ex.meals, items: S.ex.items, settings: S.ex.settings });
+    return P.how(S.ctx, sc, S.tab);
+  }
   /* ---------- paint and events ---------- */
   function paint(keep) {
     if (!S.host) return;
@@ -314,7 +334,8 @@
     if (keep && ae && S.host.contains(ae) && ae.dataset && ae.dataset.hs) focus = '[data-hs="' + ae.dataset.hs + '"]';
     var miss = S.ex && S.ex.missing.length ? '<p class="hs-warn" role="note">Some tables could not be read (' + esc(S.ex.missing.join(", ")) + "). The page shows what it can.</p>" : "";
     var body = !S.ex ? '<p class="hs-sub">Loading…</p>' : S.tab === "training" ? trainingTop() : S.tab === "rest" ? restTop() : S.tab === "food" ? foodPage() : medicalPage();
-    S.host.innerHTML = miss + body + '<div class="hs-tip" hidden></div>';
+    S.host.innerHTML = miss + (S.ex ? howHTML() : "") + body + '<div class="hs-tip" hidden></div>';
+    if (H.wireCharts) H.wireCharts();
     Array.prototype.forEach.call(S.host.querySelectorAll("[data-tip][role=img]"), function (el) { el.setAttribute("aria-label", el.getAttribute("data-tip")); });   // keyboard and screen reader users get the same text as the tooltip
     if (focus) { var el = S.host.querySelector(focus); if (el) el.focus({ preventScroll: true }); }
   }

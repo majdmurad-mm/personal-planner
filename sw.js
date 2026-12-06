@@ -6,9 +6,26 @@
 // connection; this just gets the UI itself on screen fast and offline-tolerant.
 // Bump BUILD on every release (the old caches are dropped on activate). Code files go network-first anyway, so a new
 // deploy shows on a normal reload even if this is forgotten; the bump only clears out old copies.
-var BUILD = "2026-12-06-v2.8";
+var BUILD = "2026-12-06-v2.9.1";
 var CACHE_NAME = "planner-shell-v7-" + BUILD;
 var SHELL_FILES = ["./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+
+// V2.9.1: first open. Network-first still, but when the network has not answered within a moment and a cached copy
+// exists, the cached copy is shown and the network answer only refreshes the cache (the next open has it). On a good
+// connection nothing changes; on a slow one the page no longer waits seconds for a file it already has.
+var SHELL_WAIT_MS = 1200, CODE_WAIT_MS = 900;
+function netOrCache(req, opts, key, waitMs){
+  var net = fetch(req, opts).then(function(res){
+    if(res && res.ok){ var copy = res.clone(); caches.open(CACHE_NAME).then(function(cache){ cache.put(key, copy); }); }
+    return res;
+  });
+  var late = new Promise(function(resolve){
+    setTimeout(function(){ caches.match(key).then(function(c){ if(c) resolve(c); }); }, waitMs);
+  });
+  return Promise.race([net.catch(function(){ return caches.match(key); }), late]).then(function(r){ return r || net; });
+}
+// The app's own folder (GitHub Pages serves it under /personal-planner/, the dev server at /).
+function scopePath(){ try{ return new URL(self.registration.scope).pathname; }catch(e){ return "/"; } }
 
 self.addEventListener("install", function(event){
   self.skipWaiting();
@@ -55,20 +72,15 @@ self.addEventListener("fetch", function(event){
   // with unrelated content) and, on any failure, fell back to a possibly very stale cached shell
   // instead of just failing normally. Bypass the shell logic entirely for anything else.
   if(req.mode === "navigate"){
-    if(url.pathname === "/" || url.pathname === "/index.html"){
+    var base = scopePath();
+    if(url.pathname === base || url.pathname === base + "index.html" || url.pathname === "/" || url.pathname === "/index.html"){
       // "no-store" here, not just this handler's own network-first intent: GitHub Pages serves
       // index.html with Cache-Control: max-age=600, so a plain fetch(req) can silently return the
       // browser's own HTTP-cached (stale) response for up to 10 minutes after a deploy â€” the app
       // never touches the network at all, and a just-shipped feature looks "missing" until that
       // window expires. Forcing no-store makes every load actually hit the network, matching what
       // "network-first" is supposed to mean.
-      event.respondWith(
-        fetch(req, { cache: "no-store" }).then(function(res){
-          var copy = res.clone();
-          caches.open(CACHE_NAME).then(function(cache){ cache.put("./index.html", copy); });
-          return res;
-        }).catch(function(){ return caches.match("./index.html"); })
-      );
+      event.respondWith(netOrCache(req, { cache: "no-store" }, "./index.html", SHELL_WAIT_MS));
       return;
     }
     event.respondWith(fetch(req, { cache: "no-store" }));
@@ -79,12 +91,7 @@ self.addEventListener("fetch", function(event){
   // sends If-None-Match, so an unchanged file is a cheap 304), falling back to the cached copy only when offline.
   // Before this, code was cache-first: a file whose URL did not change (no ?v bump) stayed old until a hard refresh.
   if(/\.(js|mjs|css|json|html|svg|md)$/i.test(url.pathname) || url.search){
-    event.respondWith(
-      fetch(req, { cache: "no-cache" }).then(function(res){
-        if(res && res.ok){ var copy = res.clone(); caches.open(CACHE_NAME).then(function(cache){ cache.put(req, copy); }); }
-        return res;
-      }).catch(function(){ return caches.match(req); })
-    );
+    event.respondWith(netOrCache(req, { cache: "no-cache" }, req, CODE_WAIT_MS));
     return;
   }
 

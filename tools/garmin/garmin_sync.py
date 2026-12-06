@@ -10,16 +10,22 @@
 
 The repository is public, so the Action log is public: this script prints ONE line, "sync ok, N days" or
 "sync failed: <plain reason>". It never prints a health value, a date-by-date list, an account detail or a token.
-Exit codes: 0 ok, 1 failed (the workflow retries once after 15 minutes; the second attempt reports the failure).
+Exit codes: 0 ok (or skipped), 1 failed (the workflow retries once after 15 minutes; the second attempt reports the
+failure). A key problem is not retried: the job tells the planner through /ping, with only the reason code (V2.9.1).
+
+V2.9.1 schedule: GitHub cron is UTC only, so the workflow has four cron lines (07:00, 08:00, 15:00, 16:00 UTC) and this
+script runs only for the one that is 09:00 or 17:00 in Berlin that day (winter or summer time); the others print
+"skipped" and stop. A late start does not matter: the check uses the cron line that started the run.
 """
 import json
 import logging
+import re
 import os
 import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 logging.disable(logging.CRITICAL)
 sys.excepthook = lambda *a: print("sync failed: unexpected error")   # never a traceback in the public log
@@ -32,12 +38,18 @@ except Exception:   # pragma: no cover
 
 PLANNER = os.environ.get("PLANNER_INGEST_URL", "https://eqguvoaysqspogtdmpun.supabase.co/functions/v1/health-ingest")
 PAUSE_BACKFILL = float(os.environ.get("GARMIN_PAUSE", "3"))
+BERLIN_HOURS = (9, 17)   # the two runs a day, Berlin time
+KEY_RE = re.compile(r"^pps_[A-Za-z0-9_-]{40,60}$")
 REASONS = {
     "login_expired": "the Garmin login expired",
     "changed": "Garmin changed something",
     "unreachable": "Garmin could not be reached",
     "refused": "the planner refused the data",
     "not_connected": "the sync key or the Garmin tokens are missing",
+    "no_key": "there is no sync key in the GitHub secret PLANNER_SYNC_KEY",
+    "key_malformed": "the GitHub secret PLANNER_SYNC_KEY does not look like a planner sync key",
+    "key_rejected": "the planner did not accept the sync key (make a new one in Settings > Health and update the secret)",
+    "no_tokens": "there are no Garmin tokens (run tools/garmin_login.py and set the secret GARMIN_TOKENS)",
     "other": "an unexpected error",
 }
 
@@ -48,20 +60,64 @@ class SyncError(Exception):
         self.code = code
 
 
+KEY_CODES = ("no_key", "key_malformed", "key_rejected")
+
+
 # ---------- planner calls ----------
-def planner(path, body):
-    key = os.environ.get("PLANNER_SYNC_KEY", "")
+def clean_key(k):
+    """The key as pasted: spaces, line breaks, quotes and invisible characters around it are not part of it."""
+    k = re.sub("[\u200b-\u200d\ufeff]", "", k or "").strip()
+    return k.strip("\"'`").strip()
+
+
+def sync_key():
+    key = clean_key(os.environ.get("PLANNER_SYNC_KEY", ""))
     if not key:
-        raise SyncError("not_connected")
-    req = urllib.request.Request(PLANNER + path, data=json.dumps(body).encode(), method="POST",
-                                 headers={"content-type": "application/json", "authorization": "Bearer " + key})
+        raise SyncError("no_key")
+    if not KEY_RE.match(key):
+        raise SyncError("key_malformed")
+    return key
+
+
+def post(path, body, key=None):
+    headers = {"content-type": "application/json"}
+    if key:
+        headers["authorization"] = "Bearer " + key
+    req = urllib.request.Request(PLANNER + path, data=json.dumps(body).encode(), method="POST", headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read().decode() or "{}")
+
+
+def planner(path, body):
+    key = sync_key()
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return json.loads(r.read().decode() or "{}")
+        return post(path, body, key)
     except urllib.error.HTTPError as e:
-        raise SyncError("not_connected" if e.code in (401, 403) else "refused")
+        raise SyncError("key_rejected" if e.code in (401, 403) else "refused")
     except Exception:
         raise SyncError("refused")
+
+
+def ping(code, test=False):
+    """Tell the planner about a key problem without a key: only the reason code is sent."""
+    try:
+        post("/ping", {"code": code, "test": bool(test)})
+    except Exception:
+        pass
+
+
+def slot_ok(schedule, now=None):
+    """True when the cron line that started this run is 09:00 or 17:00 Berlin today. No schedule (started by hand) = True."""
+    m = re.match(r"^\s*(\d+)\s+(\d+)\s", schedule or "")
+    if not m:
+        return True
+    now = now or datetime.now(timezone.utc)
+    hour_utc = int(m.group(2))
+    # the cron moment today in UTC (a late start can push 'now' past midnight; use the day the cron fired)
+    fired = now.replace(hour=hour_utc, minute=int(m.group(1)), second=0, microsecond=0)
+    if fired > now + timedelta(minutes=5):
+        fired -= timedelta(days=1)
+    return fired.astimezone(BERLIN).hour in BERLIN_HOURS
 
 
 # ---------- shaping Garmin's answers ----------
@@ -222,6 +278,8 @@ def build_day(day, summary, sleep, stress, hr, hrv, readiness):
 
 # ---------- Garmin ----------
 def classify(e):
+    if isinstance(e, SyncError):
+        return e.code
     try:
         from garminconnect import (GarminConnectAuthenticationError, GarminConnectConnectionError,
                                    GarminConnectTooManyRequestsError)
@@ -250,6 +308,8 @@ def classify(e):
 def login(token_sets):
     from garminconnect import Garmin
     last = None
+    if not any(token_sets):
+        raise SyncError("no_tokens")
     for tok in token_sets:
         if not tok:
             continue
@@ -307,12 +367,37 @@ def run(attempt=1):
     return sent
 
 
+def note_output(name, value):
+    """Tell the workflow (GITHUB_OUTPUT) e.g. retry=false for a key problem, which a second try can't fix."""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        try:
+            with open(path, "a") as f:
+                f.write(name + "=" + value + "\n")
+        except OSError:
+            pass
+
+
 def main(argv):
     attempt = 2 if "--final" in argv else 1
+    if not slot_ok(os.environ.get("RUN_SCHEDULE", "")):
+        note_output("retry", "false")
+        print("skipped: not 09:00 or 17:00 in Berlin today")
+        return 0
     if "--force-fail" in argv:   # test hook for the failure notice (workflow input force_fail)
-        code = "login_expired"
-        planner("/finish", {"ok": False, "code": code, "final": True, "test": True})
-        print("sync failed: " + REASONS[code] + " (forced test)")
+        try:
+            key = sync_key()
+            code = "login_expired"
+            try:
+                post("/finish", {"ok": False, "code": code, "final": True, "test": True}, key)
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    raise SyncError("key_rejected")
+                raise
+        except SyncError as e:
+            code = e.code
+            ping(code, test=True)
+        print("sync failed: " + REASONS.get(code, REASONS["other"]) + " (forced test)")
         return 1
     try:
         n = run(attempt)
@@ -320,11 +405,16 @@ def main(argv):
         return 0
     except Exception as e:
         code = classify(e)
-        if attempt == 2 and os.environ.get("PLANNER_SYNC_KEY"):
+        if code in KEY_CODES:
+            ping(code)                     # the planner can't hear it any other way
+            note_output("retry", "false")  # a second try in 15 minutes would fail the same way
+        elif attempt == 2 or code == "no_tokens":
             try:
                 planner("/finish", {"ok": False, "code": code, "final": True})
             except Exception:
                 pass
+            if code == "no_tokens":
+                note_output("retry", "false")
         print("sync failed: " + REASONS.get(code, REASONS["other"]))
         return 1
 

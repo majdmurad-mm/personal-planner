@@ -1,6 +1,6 @@
 /* The planner's area colours: the single source of truth.
    shared/areas.css is generated from this table (node shared/build-areas.js); edit the colours here.
-     yellow  tasks & money      (Finance, Maintenance)
+     yellow  tasks & money      (Finance, Maintenance — shown as Admin since V2.9.1)
      orange  work               (Career)
      green   health only        (Health)
      purple  knowledge & growth (Growth, incl. concerts and culture)

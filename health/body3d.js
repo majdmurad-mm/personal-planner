@@ -52,7 +52,7 @@
   /* start: all three layers on; muscles and organs half see-through so the skeleton shows through them */
   var DEFAULT_OPACITY = { outer: 1, muscles: 0.5, skeleton: 1, organs: 0.5 };
   var TURN_MS = 45000, RESUME_MS = 5000, ELEV = 12 * Math.PI / 180, AZIM = 30 * Math.PI / 180;   // 12° above, 30° round: three-quarter front
-  var SWAY_MS = 40000, SWAY = 30 * Math.PI / 180, FILL = 0.6;   // one sway in 40 s, ±30°; FILL: camera distance against the body's height (smaller = bigger body)
+  var SWAY_MS = 40000, SWAY = 30 * Math.PI / 180, FILL = 0.6, FILL_SMALL = 1.3, LIFT_SMALL = 0.26;   // one sway in 40 s, ±30°; FILL: camera distance against the body's height (smaller = bigger body)
   /* GLTFLoader cleans node names the way three.js PropertyBinding does: spaces → _, and . : / [ ] dropped */
   function key(n) { return String(n).replace(/\s/g, "_").replace(/[\[\]\.:\/]/g, ""); }
   // what people type → parts (matched against clear names); "left"/"right" in the text narrows to one side
@@ -167,6 +167,9 @@
       if (fly || turning()) { if (!raf) raf = requestAnimationFrame(frame); } else ROT.last = 0;
       if (markers) markers.children.forEach(function (m) { if (m.userData.billboard) m.quaternion.copy(cam.quaternion); });
     }
+    /* V2.9.1: on a phone the find box and views on top and the Muscles / Skeleton / Organs chips below cover part of
+       the stage, so the camera stands further back there and the whole body fits clear of them */
+    function fillFor() { var w = stage.clientWidth || 800, h = stage.clientHeight || 600; return w < 600 || h < 480 ? FILL_SMALL : FILL; }
     function size() { var w = stage.clientWidth, h = stage.clientHeight; if (!renderer || !w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
     function material(l) {
       var m = new T.MeshStandardMaterial({ color: BASE_COLOR[theme][l], roughness: ROUGH[l] || 0.8, metalness: 0, side: T.DoubleSide });
@@ -369,7 +372,8 @@
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);
       size();
       return Promise.all(START.map(function (l) { return setLayer(l, true); })).then(function (loaded) {
-        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * FILL;
+        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * fillFor();
+        if (fillFor() === FILL_SMALL) c.y -= s.y * LIFT_SMALL;   // small screens: aim a little lower so the body sits above the layer menu
         home = { c: c, d: d, floor: b.min.y }; cam.position.copy(c.clone().add(homeDir().multiplyScalar(d))); controls.target.copy(c); controls.update();
         addFloor(c, b.min.y);
         wait.hidden = true; V.ready = true; draw();

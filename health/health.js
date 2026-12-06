@@ -309,13 +309,21 @@
     Ts.forEach(function (T) { var cur = T.days.filter(function (x) { return x.date === day; })[0]; if (cur) cur.summary = text; else T.days.push({ date: day, summary: text }); });
     var db = sb(); if (db) db.from("tracker_days").upsert({ user_id: S.opts.userId, date: day, summary: text }, { onConflict: "user_id,date" }).then(function (r) { if (r.error && window.console) console.warn("Day summary save failed", r.error); });
   }
+  /* V2.9.1: the Health score (supabase/functions/_shared/healthscore.js, shared with Home and the connector), loaded once
+     before the first draw; the page still draws without it (no score shown) if it cannot load */
+  function scoreLib() {
+    if (window.PPHealthScore) return Promise.resolve();
+    if (S.scoreP) return S.scoreP;
+    S.scoreP = new Promise(function (res) { var el = document.createElement("script"); el.src = BASE + "../supabase/functions/_shared/healthscore.js?v=" + VER; el.onload = res; el.onerror = function () { S.scoreP = null; res(); }; document.head.appendChild(el); });
+    return S.scoreP;
+  }
   function fail(err) {
     S.hp.innerHTML = '<div class="err" role="alert"><b>Health data couldn’t be loaded</b><span>' + esc((err && err.message) || "The connection dropped or the server didn’t answer.") + '</span><span>Nothing was changed. Your data is safe.</span><button class="btn" id="retry">Try again</button></div>';
     $("#retry").onclick = function () { load(true); };
   }
   function load(force, after) {
     var o = S.opts; if (S.busy) return; if (!force && S.M && Date.now() - S.loadedAt < FRESH_MS) return;
-    var now = o.now || new Date(), done = function (raw) { S.busy = false; S.loadedAt = Date.now(); render(raw); if (after) after(); };
+    var now = o.now || new Date(), done = function (raw) { S.busy = false; S.loadedAt = Date.now(); scoreLib().then(function () { render(raw); if (after) after(); }); };
     if (o.raw) return done(o.raw);
     if (!o.sb || !o.userId) return done(H.sample(now));
     S.busy = true; if (!S.M) S.hp.innerHTML = '<div class="loading" role="status">Loading your health data…</div>';
@@ -351,5 +359,6 @@
     var uh = uiFromHash(location.hash); if (uh && S.M && hashOf(uh) !== hashOf(S.ui)) { S.ui = uh; paintPage(); }
     load(changed);
   }
+  H.wireCharts = wireCharts;   // V2.9.1: the Body page's stat charts use the same hover
   window.PPHealth = { mount: mount, reload: function () { load(true); }, sample: H.sample, state: S, go: function (d, x) { go(d, x); }, route: { fromHash: uiFromHash, hashOf: hashOf } };
 })();

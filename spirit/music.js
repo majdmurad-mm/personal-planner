@@ -49,6 +49,10 @@
     var sb = ctx.sb, want = [S.period, "all"].filter(function (x, i, a) { return a.indexOf(x) === i; });
     var jobs = want.filter(function (k) { return force || !S.stats[k]; }).map(function (k) { return rpc(sb, k, ctx.today).then(function (d) { S.stats[k] = d; }); });
     jobs.push(sb.from("sync_status").select("*").eq("service", "spotify").maybeSingle().then(function (r) { S.status = r.data || null; }, function () { S.status = null; }));
+    // V2.9.1: does Spotify give genres at all? (In development mode it answers artists without them.)
+    if (force || !S.genres) jobs.push(sb.from("music_artists").select("genres").not("fetched_at", "is", null).limit(200).then(function (r) {
+      var rows = (r && r.data) || []; S.genres = { looked: rows.length, with: rows.filter(function (a) { return a.genres && a.genres.length; }).length };
+    }, function () { S.genres = null; }));
     return Promise.all(jobs);
   }
 
@@ -144,7 +148,9 @@
       '<section class="card"><div class="sum"><div><b>' + num(st && st.summary ? st.summary.plays : 0) + '</b><span class="soft">plays</span></div><div><b>' + (st && st.summary ? st.summary.hours : 0) + '</b><span class="soft">hours</span></div><div><b>' + num(st && st.summary ? st.summary.days : 0) + '</b><span class="soft">days with music</span></div></div><p class="note">' + esc(P.label) + (st && st.genre_top && st.genre_top.length ? " · mostly " + esc(st.genre_top.slice(0, 3).map(function (g) { return g.name; }).join(", ")) : "") + "</p></section>" +
       artistBlock() +
       '<div class="two"><section class="card"><h3>Top artists</h3>' + topList(st && st.artists, "artist") + '</section><section class="card"><h3>Top tracks</h3>' + topList(st && st.tracks, "track") + "</section></div>" +
-      '<section class="card"><h3>Genres over time</h3>' + genresChart(S.stats.all) + "</section>" +
+      // V2.9.1: Spotify gives this app no genres (every artist comes back without them): the card is hidden, with the reason
+      (S.genres && S.genres.looked >= 5 && !S.genres.with ? '<p class="soft mu-nogenre">Genres are hidden: Spotify no longer gives genres to this app (it answers every artist without them).</p>'
+        : '<section class="card"><h3>Genres over time</h3>' + genresChart(S.stats.all) + "</section>") +
       '<div class="two"><section class="card"><h3>When you listen</h3>' + whenBlock(st) + '</section><section class="card"><h3>New discoveries</h3>' + discBlock(st) + "</section></div>" +
       '<div class="two"><section class="card"><h3>On this day</h3>' + dayBlock(ctx) + '</section><section class="card"><h3>Concerts and festivals</h3>' + concertsBlock(ctx) + "</section></div>" +
       '<section class="card"><h3>Best and hardest days</h3>' + moodBlock() + "</section></div>";

@@ -3272,3 +3272,179 @@ a fake Spotify, PPTimeline, PPMusic, PPZip: 31 checks), `tools/garmin/test_garmi
 connector suites still pass (V2.7's only change: the version number). In the signed-in planner on this computer:
 Settings (Health, Music, Location), Numbers, Spirit › Music opened from `#spirit/music`, the upload dialog, the Day page
 and the forced failure on Health and Home.
+
+## V2.9.1 — Spirit curve
+
+**Problem.** The V2.7 rule made a stretch a bound on mood days: an ongoing low stretch kept the line at least as low as
+the stretch, so two weeks of good logged days still read "below your baseline".
+
+**Mood leads, stretches only pull** (`_shared/spirit.js`, `PPSpirit.curve`). On days with daily mood:
+`value = (1 − w) × moments + w × (mood + pull)` with
+`pull = stretch value(d) × 0.25 × 0.5 ^ (days since the stretch began ÷ 182)` (strongest high pull + strongest low
+pull). So a stretch adds at most a quarter of its depth and that share halves every six months; it never clamps. A run
+of good days lifts the line above the baseline and a hard day still shows as hard.
+
+**Mood weight.** The 7-day mood average is weighted 1 2 3 4 3 2 1 (the day itself counts most) so a single hard day
+inside a good run dips clearly instead of being smoothed away. `w = min(1, 2 × logged days ÷ days counted)`: from half
+the days logged the mood sets the line, so the first days of a logged run are not dragged down by an old stretch; with
+no mood near (most of the past) w is 0 and the highs, lows and stretches shape the line exactly as in V2.7.
+
+**Keeping a hard time visible.** A low stretch (dated or ongoing) is drawn as a soft shaded band behind the Spirit
+curve on the Spirit page (`PPSpirit.lowBands`, `.cvl .lowband`), next to the existing milestone markers. No score and
+no wording about getting better.
+
+**Words.** `PPSpirit.curveWord(value, recent)` with `recent = PPSpirit.recentMood` (mean amplitude, −2..+2, of the
+last 7 logged days within three weeks). recent ≥ +0.3 → never "below your baseline"; recent ≤ −0.3 → never "above";
+in those cases it says "near your baseline". `get_spirit_stat` and the Spirit page both use it.
+
+**Tests.** `_Memory/tests/mcptest/v291_spirit.mjs` (made-up data, 22 checks).
+
+## V2.9.1 — Home
+
+**Three answers, top to bottom.** Home answers How am I today, What needs me and How is the week going, in that order,
+on desktop and on a phone. The answers are built by one shared file, `supabase/functions/_shared/home.js`
+(`PPHomeBrief`): the page calls it with its own rows and `get_today_overview` / the voice tool `today` call it with the
+same rows, so what is heard matches what is seen. `PPHomeBrief.say()` is the spoken paragraph, in the same order.
+The old Character grid is kept as its own small view behind the link at the bottom of Home (`PPHome.mountCharacter`).
+
+**Layout.** Phone (about 390 px): a one-line head ("Today" and the date), then block 1 (the body at about a third of
+the width on the left, four short lines on the right), then block 2 starts on the first screen. Desktop (900 px and
+wider): block 1 and block 3 on the left, the timeline on the right. Same paper, type, depth tokens and pillar colours
+as before. Each block draws as soon as its own data is in; the 3D body (`health/body3d.js`, muscles only, no
+controls, its slow sway) loads last, when the browser is idle after the three blocks, and a quiet figure stands in
+until it is ready or when the device cannot show it. A tap opens Health › Body.
+
+**Block 1.** Sleep: last night's score and hours (today's `health_daily` row; corrected minutes win). Mood: the
+owner's word when logged (a day set or a check-in), else the reading, marked "a reading, not logged" (`PPSpirit.moods`,
+the same day mood as everywhere). Body Battery: now, else the day's high. Spirit: the Spirit curve word. A missing
+number reads "not in yet", never 0. No mood score and no trend words on Home. The Health score is computed for the
+connector (`how_am_i.health_score`) but not shown on Home.
+
+**Block 2.** Events, time blocks and the work block (only when work hours are set and today is a work day) are bars
+with their length; tasks with a time are points; a now line; what is past is greyed. Untimed tasks due today sit in a
+short list (six at most). Overdue is one count with the top three (priority, then oldest; repeats are not counted, as
+in the connector). Waiting on me, one line: suggestions to approve, a mail account that did not sync, a failed sync
+other than Garmin, Spotify or the bank (those have the line at the top). Emails marked to act on: there is no such
+mark in the data yet, so they are not counted. Ticking off goes through `commandPatch` (undo and the change log; a
+repeat is done for today only).
+
+**Block 3: one measure per pillar.** This week so far against the usual week, the mean of the last eight full weeks,
+counted only from the first week with any data for that measure. The sentence compares with the usual by the same
+weekday ("about usual" within 15 % or a small fixed margin); the faint mark on the bar is the usual whole week.
+- Health: workouts this week (rows in `workouts`), the Health page's training count.
+- Money: spending this week (outgoing, not between my own accounts, not invested), the Money page's spending. Said in
+  words only ("spent less than usual"), never an amount.
+- Time and Place: free hours this week (`PPTime.week`), the Time page's key number; a whole-week value against the
+  usual week's.
+- Work: hours on work this week (`PPTime.hoursByPillar`), the Work page's hours, and like there only once work hours
+  are set.
+- People: people I was in touch with this week (`person_moments` marked as a contact, each person once).
+- Spirit: experiences this week (what feeds life force). Not the mood, so there is no mood score on Home.
+- Admin: admin tasks done this week (`done_at`, each repeat on its day), the Admin page's week counter.
+A pillar without a measure (a new or parked pillar in the pillars table) shows as coming, never with a value. A measure
+with no rows at all says so ("no transactions read yet").
+
+**Below the week.** At most one "since yesterday" line (a new experience, a trip milestone, a new artist), then the
+21:00 nudge: after 21:00 (Berlin) with no summary card for today, "No summary yet today: say 'save my day' in your next
+chat."
+
+**Sync line.** One thin line at the top only when it matters: Garmin after failures on three separate days
+(`meta.fail_days`, distinct Berlin dates since the last good run; the old `fail_streak ≥ 3` when it is absent),
+Spotify and the bank as soon as they fail, each with what to do. The Health tile in the Character view uses the same
+Garmin rule.
+
+**Connector.** `get_today_overview` (today only) adds `how_am_i`, `needs_me`, `week`, `since_yesterday`,
+`sync_problem`, `summary_nudge` and `home_say`, placed first; every older field stays. The voice tool `today` speaks
+`home_say`. Tests: `_Memory/tests/mcptest/v291_home.mjs` (made-up data).
+
+## V2.9.1 — Health dashboard, scores and 3D recovery
+
+**One score, one place.** `supabase/functions/_shared/healthscore.js` (`PPHealthScore`) is the only score code. The
+Health page loads it, and the connector imports it (`get_health_stat`, which also gives `get_character` and Home its
+health number, plus `get_body` and voice `health`). `compute({today, days, sessions, meals, status, openNotes,
+overdueActions})` returns `{score, word, trend, weights, parts:{rest,training,medical,food}, missing}`.
+Words: 75 and up is good, 50 to 74 steady, under 50 low. The trend compares with the same calculation run for 7 days ago.
+
+**Parts.**
+- Rest = readiness 40 · sleep score 25 · Body Battery (high, else now) 20 · calm (100 − average stress) 15. It is
+  weighted only over the readings that exist. It uses today's row, or yesterday's when the nightly sync has not landed.
+  Readiness is the page's own formula: sleep 30, resting HR 25, HRV 20, Body Battery 15, yesterday's stress 10,
+  measured against the 30-day medians and returned only when at least 45 % of that weight is present.
+- Training = sessions 40 · volume 30 · recency 30.
+  - usual = sessions in the 4 weeks before this Monday ÷ 4.
+  - sessions = clamp((done this week + 0.5) / (usual × days elapsed ÷ 7 + 0.5)).
+  - volume = clamp(last 7 days tonnes ÷ (days 7–34 tonnes ÷ 4)). It has no bonus above 1 and is left out if there is no volume.
+  - recency = 1 up to 2 days since the last session, then − 0.15 a day.
+  - It is paused (left out) while a sick period is open.
+- Medical = 100 − 40 if sick − 10 if pain − 2 per open note (at most − 6) − 8 per overdue health action, appointment or
+  check-up (at most − 24).
+- Food = 100 − 4 per % over the calorie target, averaged over the last 7 logged days (100 in a deficit). It is off
+  until meals are logged on at least 4 days of a Monday week, two weeks in a row (within the last 6). It also needs a target.
+
+**Weights.** With Food off: Rest 35 · Training 35 · Medical 30. With Food on: 15, and the others scaled by 0.85 to
+29.75 / 29.75 / 25.5. A part with no data is left out, the rest are re-weighted, and the gap is named
+("Training: no data"); it is never counted as 0. With neither Rest nor Training there is no score.
+
+**Status word.** It is sick if an open period is sick, and pain if a period is injured or a pain or injury note is on
+watch. Otherwise it is healthy; a recovering note or a long-term condition does not change it. Voice `health` takes
+`status: sick | injured | healthy`, which opens or closes the period through `set_health_status`. Home and voice only
+give counts, never note details.
+
+**Health actions.** Actions where pillar = health, category = Health or source = health, and that are not done.
+"My actions" on the body page ticks them in place (done and done_at). Planned appointments tick to done. It shows
+items done in the last 3 days, struck through.
+
+**Recovery model (3D and 2D).** Each session needs `clamp(30 + 8 × sets, 24, 84)` hours per muscle: 46 h for 2 sets,
+62 h for 4 and 70 h for 5. A primary muscle counts 1 per working set and a secondary one counts 0.5. Sets from one
+session add up first. Fatigue falls in a straight line from 1 to 0 over that time, and a muscle takes its highest.
+The states are worked today, recovering and fresh. The 7-day load stays as its own "Load" toggle. `get_body` returns
+`muscleRecovery` and `muscleLoad7d`.
+
+**Dashboard.** The stat cards show the 30-day average large and today's value small, and a tap opens the chart.
+There is no VO₂ max. The score column sits on the right, and on a phone it moves above the rows, which scroll
+sideways. The notes list is half its old height. "How this score works" heads every sub-page. On small stages
+(width < 600 or height < 480) the 3D camera sits farther back (1.3 against 0.6) and aims 26 % of the body height
+lower, so the whole body clears the layer menu at 390 × 844.
+
+**Sample notes.** They come only from the empty demo state (no database, or no health tables or rows). They are
+never mixed with real notes, start with "Sample:" and sit under an "Examples" label.
+
+**No migration.** Everything reads existing tables. The connector version is not bumped here. HEALTH_VER is 33.
+Tests: `_Memory/tests/mcptest/v291_health.mjs` (36 unit and 9 connector checks, made-up data).
+
+## V2.9.1 — Garmin sync
+
+- **Reasons.** The planner now tells four key and token problems apart: `no_key` (the PLANNER_SYNC_KEY secret is empty), `key_malformed` (it doesn't look like a planner key, which usually means it was pasted with a space, quote or line break), `key_rejected` (the planner doesn't know this key: it was replaced or mistyped) and `no_tokens` (the GARMIN_TOKENS secret is missing). Each comes with one line on what to do.
+- **How a failure reaches the planner: the unauthenticated ping.** I chose a ping over the `last_used_at` heuristic. A heuristic can only guess "no run for a while"; a ping says *why* (which secret is wrong) on the very run that failed. To keep it safe on a public repo: `POST /health-ingest/ping` takes only a reason code from those three key codes (no text, no data), writes one line to `sync_status`, and records at most one ping every 20 minutes. Anyone could send it, but the worst they can do is show a "key not accepted" warning.
+- **Key clean-up on both sides.** Zero-width characters, spaces and quotes are stripped from the key before it is checked, in the sync script and in the function. Run #5's 401 was most likely a garbled paste.
+- **Schedule.** 09:00 and 17:00 Berlin time. GitHub cron is UTC only, so there are four lines (winter 08:00 and 16:00 UTC, summer 07:00 and 15:00 UTC), and the script skips any run whose cron line isn't 09:00 or 17:00 Berlin today. A manual run is never skipped.
+- **Home warning after three days.** `meta.fail_days` keeps the distinct Berlin dates with a failure (at most 31). Home warns only when there are three or more; one good run clears the list. Settings › Health always shows the latest result.
+- **Key problems are not retried.** The second attempt in the workflow only runs when the failure could be temporary; a wrong key would fail again.
+- **Actions.** `actions/checkout@v7` and `actions/setup-python@v7`, the current majors.
+- **Login script.** On Windows it prints `Get-Content … -Raw | gh secret set GARMIN_TOKENS …`, because PowerShell has no `<` redirect.
+
+## V2.9.1 — Place names, round two
+
+- **Naming without the paid service.** Nominatim and Photon refuse Supabase's servers (HTTP 403) and GEOAPIFY_KEY is not set, so I added the Overpass API (OpenStreetMap, no key) as the next step. It returns the venue at the spot when there is one, else the road. Footpaths count for less than named venues, and noise (benches, bins, lamp posts) is filtered out. Geoapify is still tried last when its key is set.
+- **Server-side batch.** `place-names {unnamed: true, min_visits: 3}` finds the clusters with 3 or more visits that have no name and names up to 25 per call. No coordinates are logged, only "named by X" and status codes.
+- **Same name within 150 m = one row.** When same-name rows are far apart, the row gets a qualifier: the district when the districts differ, else north/south or east/west, else a number. Qualifiers are worked out after the one-visit rows are filtered out, so no "(2)" points to a hidden row.
+- **Transit.** A cluster whose name or OSM class is a motorway, trunk road, rail line or tunnel is travel. It is left out of "most visited" and the Places list unless asked for (`withTravel`). The geocoder's class is stored in `location_names.osm_class` and `transit` (migration `20261223022100_v291_places`).
+- **Homes reach 120 m**, other saved places 75 m. This moved 8 visits onto the saved home. A cluster about 220 m from the old flat's pin was **not** moved: it is outside 120 m and Google never marked it home. Moving it by voice is a data correction, which is yours to make.
+- **OwnTracks joins the import.** On a day with imported visits, live points outside them now add stays and trips (source "import+live"). A point inside an imported stay or trip (±5 minutes) is skipped, so a stay is never counted twice. Before, any imported visit in the window hid all of that day's live points. Days away (`P.days`) use the same rule.
+- **Phone's last point.** Settings › Location already showed the time (only the time, never the place). It now also warns when the phone has been quiet for 18 hours or more while tracking is on. I picked 18 hours because OwnTracks sends nothing while you sit still, so overnight silence is normal.
+
+## V2.9.1 — Small fixes and additions
+
+- **"Maintenance" shows as "Admin"** wherever it appears (chips, filters, memory cards, the Command Center, the timeline, connector text). The stored value stays "Maintenance" and is still accepted, because old rows and old voice phrases use it.
+- **Places canvas IndexSizeError.** The heat layer redrew while its canvas had no size (a hidden tab or a closed panel). Its redraw now skips a canvas of size 0.
+- **Music genres.** Checked in the data: Spotify sends no genres for any of the 25 artists or the 150 on the top lists (the images come through). So the Genres card is hidden and says why, instead of staying empty. `music-sync` records `artists_with_genres`, so it can come back if Spotify starts sending them again.
+- **Trip companion role by voice.** `add_person` with `role` for someone already on the milestone changes their role (`role_changed` in the reply). Nobody is added twice.
+- **Family Saturdays.** The dots show on the page of a person whose home is a saved place. That place is the person's `home_place_id`, else a saved place named after their first name or a family word for their role (dad, baba, papa…), but never one marked old or former. A Saturday counts when there was a stay there; days on a trip are excused, not missed. The row only appears once there are two Saturdays, so it stays hidden until the data says something.
+- **Evening check-in by voice.** `checkin` with nothing returns three questions. With the answers, your own word sets the mood: "good" is +1, "great" +2, "rough" −2, and an emotion word is used when you say one. The answers become an "Evening check-in" card on Spirit. Running it again the same evening updates the card; it doesn't make a second day.
+- **Save my day.** Both connectors' instructions now tell Claude to save the day's summary near the end of any conversation where something happened. "Save my day" does it on request. Saving twice is safe: the same bullet is skipped and a card with the same title is replaced.
+
+## V2.9.1 — Speed
+
+- **First open.** The service worker's shell check compared the path with "/", but the live site lives under `/personal-planner/`, so the cached shell was never used on the live site. It now uses its own scope.
+- **Network or cache, whichever answers.** It still goes to the network first, but if the network hasn't answered after 1.2 s (the shell) or 0.9 s (a code file), the cached copy is shown and the network answer only refreshes the cache. On a good connection nothing changes.
+- **Tradeoff.** On a slow connection, the open right after a release can show the previous version once.

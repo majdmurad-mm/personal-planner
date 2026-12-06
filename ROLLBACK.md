@@ -1,3 +1,33 @@
+# Rolling back V2.9.1: the closing release (written 6 Dec 2026, not run)
+
+`live-before-v2.9.1` (`43e566c`) is the live state before this round. `v2.9.1-live` is what went live.
+
+## 1. The website and the connector
+
+```powershell
+git checkout master
+git pull
+git rm -r -q .
+git checkout live-before-v2.9.1 -- .
+git commit -m "Roll back to live-before-v2.9.1"
+git push origin master
+```
+
+- The push redeploys Pages and the functions: the connector goes back to 2.13.0, and `health-ingest`, `place-names` and `music-sync` go back to V2.8.
+- The Garmin workflow goes back to its V2.8 schedule.
+- If the sync key was replaced in the meantime, the new key still works with the V2.8 function, so nothing has to be redone.
+
+## 2. The database (only if needed)
+
+Run the down files in reverse order in the SQL editor:
+
+1. `supabase/migrations/rollback/20261223022100_v291_places.down.sql`: copies `location_names.osm_class` and `transit` to `backup_20261223.location_names_v291_cols`, then drops both columns.
+2. `supabase/migrations/rollback/20261223022000_v291_backup.down.sql`: only drops the backup schema. Run it last, and only once nothing in it is needed any more.
+
+Place names written by the new batch are ordinary `location_names` rows (a name cache). The V2.8 code reads them as well, so they can stay.
+
+The snapshot taken before the round is the schema `backup_20261223`, holding the location tables, milestones, day summaries, health status, body notes, actions and music artists. The full export is `backups/production-backup-2026-12-06-v291.json` (local, gitignored).
+
 # Rolling back V2.8: Garmin nightly sync, Timeline upload, Location on Numbers, Music (written 6 Dec 2026, not run)
 
 `live-before-v2.8` is the live state before this round (`cebe05d`, V2.7). `v2.8-live` is what went live.

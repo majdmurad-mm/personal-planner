@@ -97,6 +97,47 @@
   function refocus(id) { var g = id && $("#sky").querySelector('.nd[data-id="' + id + '"]'); if (g && S.view === "sky") focusNode(g); }
 
   /* ---------- data ---------- */
+  // V2.9.1 Family Saturdays: Saturday evenings at the person's home place, from the location history (PPPlaces.saturdays).
+  // Gaps are plain dots (no red), a Saturday away on a trip is excused, a Saturday without location data is just empty.
+  function satRow(p) {
+    S.sat = S.sat || {};
+    var c = S.sat[p.id];
+    if (c === undefined) { S.sat[p.id] = null; satLoad(p); }
+    if (!c) return "";
+    if (c.weeks.filter(function (w) { return w.state === "there"; }).length < 2) return "";
+    var DOT = { there: "there", away: "away", missed: "gap", unknown: "gap", future: "future" };
+    var lab = { there: "there", away: "away on a trip", missed: "", unknown: "", future: "" };
+    return '<div class="row fam-sat"><div class="pp-label">Saturday evenings at ' + esc(c.place) + ' <small>' + c.year + "</small></div>" +
+      '<div class="sat-dots" role="img" aria-label="' + c.total + " Saturday evenings there this year, streak " + c.streak + '">' +
+      c.weeks.map(function (w) { return '<i class="' + DOT[w.state] + '" title="' + C.fmtDay(w.date) + (lab[w.state] ? " · " + lab[w.state] : "") + '"></i>'; }).join("") + "</div>" +
+      '<p class="soft">' + c.total + (c.total === 1 ? " Saturday" : " Saturdays") + " this year" + (c.streak > 1 ? " · " + c.streak + " in a row now" : c.streak === 1 ? " · last Saturday too" : "") + (c.away ? " · " + c.away + " away on trips" : "") + "</p></div>";
+  }
+  // their home: the saved place set as their home, else a saved place named after them ("Sam's place") or after their
+  // family role ("Dad's place" for a father: dad, baba, papa, father; mum, mama, mom, mother for a mother)
+  var KIN_WORDS = { father: ["dad", "baba", "papa", "father", "vater"], mother: ["mum", "mom", "mama", "mother", "mutter"], grandfather: ["grandpa", "opa", "jiddo"], grandmother: ["grandma", "oma", "teta"] };
+  function satPlace(p, places) {
+    if (p.homePlaceId) { var own = places.filter(function (x) { return x.id === p.homePlaceId; })[0]; if (own) return own; }
+    var first = String(p.name || "").split(" ")[0].toLowerCase(), words = [first].concat(KIN_WORDS[p.kinRole] || []).filter(function (w) { return w && w.length > 1; });
+    return places.filter(function (x) { var n = String(x.name || "").toLowerCase(); return words.some(function (w) { return n.indexOf(w) === 0 && /^(['’]s)?(\s|$)/.test(n.slice(w.length)); }) && !/\bold\b|former/.test(n); })[0] || null;
+  }
+  function satLoad(p) {
+    var o = S.opts, today = rawNow().today, year = today.slice(0, 4);
+    var need = window.PPPlaces ? Promise.resolve() : new Promise(function (res, rej) { var s = document.createElement("script"); s.src = "supabase/functions/_shared/places.js?v=" + (o.ver || "291"); s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+    need.then(function () {
+      return Promise.all([o.sb.from("points_of_interest").select("id,name,lat,lng,archived_at").is("archived_at", null).limit(500),
+        o.sb.from("location_visits").select("start_time,end_time,lat,lng,archived_at").is("archived_at", null).gte("start_time", year + "-01-01").order("start_time").limit(5000)]);
+    }).then(function (r) {
+      var pl = satPlace(p, r[0].data || []), vis = r[1].data || []; if (!pl || pl.lat == null) { S.sat[p.id] = false; return; }
+      var lastVisit = vis.length ? vis[vis.length - 1].end_time : year + "-01-01T00:00:00Z";
+      // live points after the import (OwnTracks): grouped into stays the same way as the Day page
+      return o.sb.from("gps_pings").select("recorded_at,lat,lng,source").gt("recorded_at", lastVisit).order("recorded_at").limit(20000).then(function (g) {
+        var live = window.PPPlaces.group(g.data || []).stays.map(function (s) { return { start: s.start, end: s.end, lat: s.lat, lng: s.lng }; });
+        var res = window.PPPlaces.saturdays(vis.concat(live), pl, year, today);
+        S.sat[p.id] = { place: pl.name, year: year, weeks: res.weeks, total: res.total, streak: res.streak, away: res.weeks.filter(function (w) { return w.state === "away"; }).length };
+        if (S.st && S.st.sel) panel();
+      });
+    }).catch(function () { S.sat[p.id] = false; });
+  }
   function rawNow() {
     var o = S.opts, ctx = o.ctx ? o.ctx() : {}, today = ctx.today || new Date().toISOString().slice(0, 10);
     S.sample = !o.userId || !(o.people || []).length;
@@ -368,6 +409,8 @@
     var tg = (S.together || {})[p.id] || [], trips = tg.filter(function (x) { return x.kind === "trip"; }), shared = tg.filter(function (x) { return x.kind !== "trip"; });
     var tline = function (x) { var a = C.fmtDay(x.from), b = x.to && x.to !== x.from ? " – " + C.fmtDay(x.to) : ""; return "<p>" + esc(String(x.title).replace(/,\s*\d.*$/, "")) + ' <span class="soft">· ' + a + b + (x.role && x.role !== "with" ? " · " + esc(x.role) : "") + "</span></p>"; };
     h += '<div class="row"><div class="pp-label">Trips together' + (trips.length ? " <small>" + trips.length + "</small>" : "") + "</div>" + (trips.length ? trips.slice(0, 12).map(tline).join("") : '<p class="empty">No trips together yet. Tell Claude: “I was in Rome with ' + esc(first) + '”.</p>') + "</div>";
+    // V2.9.1 Family Saturdays: when their home is a saved place, the Saturday evenings spent there this year (a dot each)
+    h += satRow(p);
     if (shared.length) h += '<div class="row"><div class="pp-label">Experiences shared <small>' + shared.length + "</small></div>" + shared.slice(0, 10).map(tline).join("") + "</div>";
     var up = p.up.filter(function (u) { return !u.bday; });
     if (up.length) h += '<div class="row"><div class="pp-label">Upcoming</div>' + up.map(function (u) { return "<p>" + esc(u.t) + ' <span class="soft">· ' + C.fmtDay(u.date) + "</span></p>"; }).join("") + "</div>";

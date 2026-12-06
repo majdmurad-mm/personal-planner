@@ -125,14 +125,20 @@
         moodGraph(M) + ctxLine() + curveLine(M) + "</section>";   // Data pass: a two-week line graph instead of the week of dots
     }
     /* V2.7: the Spirit curve, six months: the same line as the Spirit row on the Life timeline (PPSpirit.curve). Where the
-       daily mood is logged it sets the line; before that the high and low moments shape it. No numbers, just where it is. */
+       daily mood is logged it sets the line; before that the high and low moments shape it. No numbers, just where it is.
+       V2.9.1: a low stretch (dated or ongoing) is a soft shaded band behind the line instead of holding the line down;
+       the word under it never contradicts the logged days (PPSpirit.curveWord with PPSpirit.recentMood). */
     function curveLine(M) {
       var cv = M.curve || []; if (!cv.length || !cv.some(function (x) { return x.value !== 0; })) return "";
       var W = 600, H = 70, pad = 6, n = cv.length, x = function (i) { return pad + (W - 2 * pad) * i / (n - 1); }, y = function (v) { return H / 2 - v * (H / 2 - 8); };
       var pts = cv.map(function (c, i) { return x(i).toFixed(1) + "," + y(c.value).toFixed(1); }).join(" ");
       var mi = -1; cv.forEach(function (c, i) { if (mi < 0 && c.w > 0) mi = i; });
-      var now = cv[n - 1], word = SP.curveWord(now.value);
-      return '<div class="cvw"><p class="pp-label">Spirit curve <small>six months</small></p><svg class="cvl" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc("Spirit curve over the last six months; today it is " + word + ". " + SP.CURVE_LEGEND) + '">' +
+      var now = cv[n - 1], word = SP.curveWord(now.value, SP.recentMood ? SP.recentMood(M.moods, today) : null);
+      var bands = SP.lowBands ? SP.lowBands(SP.moments(S.raw.milestones, S.raw.chapters), cv[0].date, now.date).map(function (b) {
+        var a = x(SP.days(cv[0].date, b.start)), z = x(SP.days(cv[0].date, b.end));
+        return '<rect class="lowband" x="' + a.toFixed(1) + '" y="2" width="' + Math.max(2, z - a).toFixed(1) + '" height="' + (H - 4) + '" rx="3"/>';
+      }).join("") : "";
+      return '<div class="cvw"><p class="pp-label">Spirit curve <small>six months</small></p><svg class="cvl" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc("Spirit curve over the last six months; today it is " + word + ". " + SP.CURVE_LEGEND + (bands ? " The shaded part marks a hard stretch." : "")) + '">' + bands +
         '<line class="base" x1="' + pad + '" x2="' + (W - pad) + '" y1="' + H / 2 + '" y2="' + H / 2 + '"/>' + (mi > 0 ? '<line class="from" x1="' + x(mi).toFixed(1) + '" x2="' + x(mi).toFixed(1) + '" y1="4" y2="' + (H - 4) + '"/>' : "") +
         '<polyline class="ln" points="' + pts + '"/></svg><p class="soft cvs">Today ' + esc(word) + ". " + esc(SP.CURVE_LEGEND) + "</p></div>";
     }

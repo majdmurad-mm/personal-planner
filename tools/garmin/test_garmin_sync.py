@@ -5,7 +5,7 @@ import os
 import sys
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -73,7 +73,8 @@ class Build(unittest.TestCase):
 
 class Run(unittest.TestCase):
     def setUp(self):
-        os.environ["PLANNER_SYNC_KEY"] = "test-key-not-real"
+        os.environ["PLANNER_SYNC_KEY"] = "pps_" + "x" * 43   # made up, the shape of a planner key
+        os.environ["RUN_SCHEDULE"] = ""
         os.environ["GARMIN_TOKENS"] = ""
         self.calls = []
 
@@ -130,12 +131,102 @@ class Run(unittest.TestCase):
         self.assertEqual(gs.classify(KeyError("x")), "changed")
         self.assertEqual(gs.classify(gs.SyncError("refused")), "refused")
 
+    def fake_post(self, path, body, key=None):
+        self.calls.append((path, body, key))
+        return {"ok": True}
+
     def test_force_fail(self):
         out = io.StringIO()
-        with mock.patch.object(gs, "planner", self.fake_planner), redirect_stdout(out):
+        with mock.patch.object(gs, "post", self.fake_post), redirect_stdout(out):
             self.assertEqual(gs.main(["--force-fail"]), 1)
         self.assertIn("forced test", out.getvalue())
+        self.assertEqual(self.calls[0][0], "/finish")
         self.assertTrue(self.calls[0][1]["test"])
+
+
+class KeysAndSchedule(unittest.TestCase):
+    """V2.9.1: which key problem it is, told to the planner without a key; the 09:00 / 17:00 Berlin runs."""
+    def setUp(self):
+        os.environ["GARMIN_TOKENS"] = ""
+        os.environ["RUN_SCHEDULE"] = ""
+        self.calls = []
+
+    def fake_post(self, path, body, key=None):
+        self.calls.append((path, body, key))
+        if key and key != "pps_" + "a" * 43:
+            raise gs.urllib.error.HTTPError("u", 401, "no", {}, None)
+        return {"ok": True}
+
+    def run_main(self, key):
+        os.environ["PLANNER_SYNC_KEY"] = key
+        out = io.StringIO()
+        with mock.patch.object(gs, "post", self.fake_post), redirect_stdout(out):
+            code = gs.main([])
+        return code, out.getvalue()
+
+    def test_missing_key(self):
+        code, out = self.run_main("")
+        self.assertEqual(code, 1)
+        self.assertIn("no sync key", out)
+        self.assertEqual(self.calls, [("/ping", {"code": "no_key", "test": False}, None)])
+
+    def test_malformed_key(self):
+        code, out = self.run_main("not a key")
+        self.assertIn("does not look like", out)
+        self.assertEqual(self.calls[0][1]["code"], "key_malformed")
+        self.assertIsNone(self.calls[0][2])                       # the ping never carries a key
+
+    def test_rejected_key(self):
+        code, out = self.run_main("pps_" + "b" * 43)
+        self.assertIn("did not accept", out)
+        self.assertEqual([c[0] for c in self.calls], ["/start", "/ping"])
+        self.assertEqual(self.calls[1][1]["code"], "key_rejected")
+        self.assertNotIn("b" * 43, out)                          # the value is never printed
+
+    def test_key_is_cleaned(self):
+        self.assertEqual(gs.clean_key(' "pps_abc" \n'), "pps_abc")
+        self.assertEqual(gs.clean_key(chr(0xFEFF) + "pps_abc" + chr(13) + chr(10)), "pps_abc")
+
+    def test_no_tokens(self):
+        os.environ["PLANNER_SYNC_KEY"] = "pps_" + "a" * 43
+        out = io.StringIO()
+        planner_calls = []
+        def fake_planner(path, body):
+            planner_calls.append((path, body))
+            return {"dates": [DAY], "backfill": [], "tokens": None} if path == "/start" else {"ok": True}
+        with mock.patch.object(gs, "planner", fake_planner), redirect_stdout(out):
+            self.assertEqual(gs.main([]), 1)
+        self.assertIn("no Garmin tokens", out.getvalue())
+        self.assertEqual(planner_calls[-1][1]["code"], "no_tokens")
+
+    def test_slots(self):
+        from datetime import timezone as tz
+        winter = datetime(2030, 1, 15, 8, 3, tzinfo=tz.utc)       # 09:03 Berlin
+        summer = datetime(2030, 7, 15, 7, 40, tzinfo=tz.utc)      # 09:40 Berlin, a late start
+        self.assertTrue(gs.slot_ok("0 8 * * *", winter))
+        self.assertFalse(gs.slot_ok("0 7 * * *", winter))         # 08:00 Berlin in winter: skipped
+        self.assertTrue(gs.slot_ok("0 7 * * *", summer))
+        self.assertFalse(gs.slot_ok("0 8 * * *", datetime(2030, 7, 15, 8, 1, tzinfo=tz.utc)))   # 10:00 in summer
+        self.assertTrue(gs.slot_ok("0 16 * * *", datetime(2030, 1, 15, 16, 30, tzinfo=tz.utc)))
+        self.assertTrue(gs.slot_ok("0 15 * * *", datetime(2030, 7, 15, 15, 2, tzinfo=tz.utc)))
+        self.assertTrue(gs.slot_ok("", winter))                   # started by hand
+
+    def test_skipped_run_prints_skipped(self):
+        os.environ["RUN_SCHEDULE"] = "0 7 * * *"
+        os.environ["PLANNER_SYNC_KEY"] = "pps_" + "a" * 43
+        out = io.StringIO()
+        with mock.patch.object(gs, "datetime") as dt, mock.patch.object(gs, "post", self.fake_post), redirect_stdout(out):
+            dt.now.return_value = datetime(2030, 1, 15, 7, 1, tzinfo=timezone.utc)
+            self.assertEqual(gs.main([]), 0)
+        self.assertIn("skipped", out.getvalue())
+        self.assertEqual(self.calls, [])
+
+    def test_windows_command(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import garmin_login as gl
+        self.assertEqual(gl.secret_command(True), 'Get-Content "$HOME' + chr(92) + '.garminconnect' + chr(92) + 'garmin_tokens.json" -Raw | gh secret set GARMIN_TOKENS --repo majdmurad-mm/personal-planner')
+        self.assertNotIn("<", gl.secret_command(True))
+        self.assertIn("<", gl.secret_command(False))
 
 
 if __name__ == "__main__":

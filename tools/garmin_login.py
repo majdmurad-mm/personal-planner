@@ -26,6 +26,16 @@ except ImportError:
 TOKEN_DIR = Path(os.path.expanduser("~/.garminconnect"))
 TOKEN_FILE = TOKEN_DIR / "garmin_tokens.json"
 REPO = "majdmurad-mm/personal-planner"
+SECRETS_PAGE = "https://github.com/" + REPO + "/settings/secrets/actions"
+
+
+def secret_command(windows=None) -> str:
+    """The command that hands the token file to GitHub. PowerShell has no '<' redirect, so Windows gets a pipe."""
+    if windows is None:
+        windows = os.name == "nt"
+    if windows:
+        return 'Get-Content "$HOME\\.garminconnect\\garmin_tokens.json" -Raw | gh secret set GARMIN_TOKENS --repo ' + REPO
+    return 'gh secret set GARMIN_TOKENS --repo ' + REPO + ' < "' + str(TOKEN_FILE) + '"'
 
 
 def main() -> int:
@@ -49,11 +59,11 @@ def main() -> int:
         password = None   # noqa: F841  (drop the reference as soon as possible)
     client.client.dump(str(TOKEN_DIR))
     print("\nLogged in. The session tokens are saved in " + str(TOKEN_FILE) + " (only your user can read it).")
-    print("\nNext, give them to the nightly job as a GitHub secret. In this terminal run:\n")
-    print('    gh secret set GARMIN_TOKENS --repo ' + REPO + ' < "' + str(TOKEN_FILE) + '"\n')
+    print("\nNext, give them to the sync job as a GitHub secret. In this terminal run:\n")
+    print("    " + secret_command() + "\n")
     print("(gh reads the file directly, so the tokens never appear on screen.)")
     print("If you have not yet added the planner's sync key, make one in the planner under Settings > Health")
-    print("(Garmin sync > Make sync key) and run:  gh secret set PLANNER_SYNC_KEY --repo " + REPO)
+    print("(Garmin sync > Make sync key) and paste it as PLANNER_SYNC_KEY on " + SECRETS_PAGE)
     print("Then start a test run:  gh workflow run garmin-sync.yml --repo " + REPO)
     return 0
 

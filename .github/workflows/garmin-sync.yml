@@ -1,6 +1,8 @@
 name: Garmin sync
 
-# Planner V2.8: every morning, yesterday's and today's Garmin data go into the planner by themselves.
+# Planner V2.8: yesterday's and today's Garmin data go into the planner by themselves.
+# V2.9.1: twice a day, at 09:00 and 17:00 Berlin. GitHub cron is UTC only, so there are four lines (winter and summer
+# time for each); the script runs only for the line that is 09:00 or 17:00 in Berlin that day and skips the others.
 # Secrets (Settings > Secrets and variables > Actions): PLANNER_SYNC_KEY (made in the planner, Settings > Health) and
 # GARMIN_TOKENS (from tools/garmin_login.py). The refreshed Garmin session is kept by the planner after each run.
 # This repository is public, so this log is public: the script prints one line ("sync ok, N days" or
@@ -8,7 +10,10 @@ name: Garmin sync
 
 on:
   schedule:
-    - cron: "30 6 * * *"    # 06:30 UTC = 07:30 Berlin in winter, 08:30 in summer (GitHub cron is UTC only; runs can start a few minutes late)
+    - cron: "0 8 * * *"     # 09:00 Berlin in winter (CET)
+    - cron: "0 7 * * *"     # 09:00 Berlin in summer (CEST)
+    - cron: "0 16 * * *"    # 17:00 Berlin in winter
+    - cron: "0 15 * * *"    # 17:00 Berlin in summer
   workflow_dispatch:
     inputs:
       force_fail:
@@ -31,12 +36,13 @@ jobs:
       PLANNER_SYNC_KEY: ${{ secrets.PLANNER_SYNC_KEY }}
       GARMIN_TOKENS: ${{ secrets.GARMIN_TOKENS }}
       PYTHONUNBUFFERED: "1"
+      RUN_SCHEDULE: ${{ github.event.schedule }}   # which cron line started this run (empty when started by hand)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: tools/garmin
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -55,7 +61,7 @@ jobs:
         run: python tools/garmin/garmin_sync.py
 
       - name: Wait 15 minutes, then try once more
-        if: ${{ !inputs.force_fail && steps.first.outcome == 'failure' }}
+        if: ${{ !inputs.force_fail && steps.first.outcome == 'failure' && steps.first.outputs.retry != 'false' }}
         run: |
           sleep 900
           python tools/garmin/garmin_sync.py --final

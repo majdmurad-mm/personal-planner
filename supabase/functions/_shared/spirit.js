@@ -162,14 +162,23 @@
        Lows and highs combine as (the highest high) + (the lowest low), so overlapping lows never deepen each other and a
        hard time running into another stays one continuous line.
      DAILY MOOD (PPMood.day via S.moods: the owner's word, then the reading from conversation, then sleep and stress):
-       amplitude / 2, averaged over the 7 days around a day (days without a mood are skipped, never 0).
-     BLEND: w = the share of those 7 days (up to today) that have a mood. Where w is 0 the moments shape the line; where
-       it is 1 the mood sets it; in between the two are mixed, so the move from the moment-shaped past into the
-       mood-driven present has no jump. A stretch on mood days is a bound (V2.7 add-on): a low stretch keeps the line
-       at least as low as the stretch says (a lower mood still shows), a high stretch at least as high, so one good day
-       never erases a long hard time. Single moments (points) do not bound the mood; the day's own mood speaks for it.
+       amplitude / 2, a weighted average over the 7 days around a day (weights 1 2 3 4 3 2 1, the day itself counts
+       most, so one hard day inside a good run still dips clearly); days without a mood are skipped, never 0.
+     BLEND (V2.9.1): n = the days of those 7 (up to today) that have a mood, slots = the days counted;
+       w = min(1, 2 × n / slots). Where w is 0 (no mood near: most of the past) the moments shape the line exactly as
+       above; from half the days logged the mood sets it; in between the two are mixed, so there is no jump.
+         value = (1 − w) × moments + w × (mood + pull)
+     PULL (V2.9.1, replaces the V2.7 bound): where daily mood exists it leads. A stretch (dated or ongoing) only adds a
+       gentle pull towards its side, never a floor or a ceiling:
+         pull = Σ stretch value(d) × 0.25 × 0.5 ^ (days since the stretch began ÷ 182)
+       taken as (the strongest high pull) + (the strongest low pull): at most a quarter of the stretch's depth, halving
+       every six months. So a run of good days lifts the line above the baseline and a hard day still shows as hard.
+       A long low stretch stays visible as a soft shaded band behind the line (S.lowBands) and its markers.
+     WORD: S.curveWord(value, recent) where recent = S.recentMood (the mean amplitude of the last 7 logged days within
+       three weeks). The word never contradicts the mood: recent ≥ +0.3 → never "below", recent ≤ −0.3 → never "above"
+       (it says "near your baseline" instead).
      The Spirit page, get_spirit_stat and the Life map all call this. */
-  S.CURVE = { pointDays: 12, easeIn: 5, tailDays: 30, liftYears: 4 };
+  S.CURVE = { pointDays: 12, easeIn: 5, tailDays: 30, liftYears: 4, pull: 0.25, pullHalfLifeDays: 182, guard: 0.3, guardDays: 21, guardCount: 7 };
   var dateOf = function (r) { if (r.date) return day(r.date); if (r.start_date) return day(r.start_date); if (r.year) return r.year + "-" + (r.month ? (r.month < 10 ? "0" : "") + r.month : "01") + "-01"; return null; };
   /* the moments in milestones and chapters (rows as stored, or as metro/the page shape them) */
   S.moments = function (milestones, chapters) {
@@ -198,25 +207,53 @@
     var hi = 0, lo = 0; (moments || []).forEach(function (m) { var v = S.momentAt(m, d, today); if (v > hi) hi = v; if (v < lo) lo = v; });
     return { hi: hi, lo: lo, v: Math.max(-1, Math.min(1, hi + lo)) };
   };
+  /* V2.9.1: the gentle pull of the stretches on a mood day (signed): a quarter of each stretch's value, halving every
+     six months since it began; the strongest high plus the strongest low, like the moments themselves */
+  S.pullAt = function (stretches, d, today) {
+    var C = S.CURVE, hi = 0, lo = 0;
+    (stretches || []).forEach(function (m) {
+      var v = S.momentAt(m, d, today); if (!v) return;
+      v *= C.pull * Math.pow(0.5, Math.max(0, days(m.start, d)) / C.pullHalfLifeDays);
+      if (v > hi) hi = v; if (v < lo) lo = v;
+    });
+    return hi + lo;
+  };
   /* the curve from..to (dates): [{ date, value, moments, mood (that day's amplitude / 2, or null), w }] */
   S.curve = function (o) {
     var moods = o.moods || {}, mo = o.moments || [], st = mo.filter(function (m) { return m.stretch; }), today = o.today, out = [], amp = function (d) { var m = moods[d]; return m && m.amplitude != null ? m.amplitude / 2 : null; };
     var to = o.to && o.to < today ? o.to : today;
     for (var d = o.from; d <= to; d = add(d, 1)) {
-      var ms = S.momentsAt(mo, d, today), sum = 0, n = 0, slots = 0;
-      for (var k = -3; k <= 3; k++) { var dk = add(d, k); if (dk > today) continue; slots++; var a = amp(dk); if (a != null) { sum += a; n++; } }
-      var w = slots ? n / slots : 0, v = ms.v;
-      if (n) {
-        var m7 = sum / n, bl = m7, sv = S.momentsAt(st, d, today).v;
-        if (sv < 0) bl = Math.min(m7, sv); else if (sv > 0) bl = Math.max(m7, sv);   // a stretch bounds the mood
-        v = (1 - w) * ms.v + w * bl;
-      }
+      var ms = S.momentsAt(mo, d, today), sum = 0, wt = 0, n = 0, slots = 0;
+      for (var k = -3; k <= 3; k++) { var dk = add(d, k); if (dk > today) continue; slots++; var a = amp(dk); if (a != null) { var wk = 4 - Math.abs(k); sum += a * wk; wt += wk; n++; } }
+      var w = slots ? Math.min(1, 2 * n / slots) : 0, v = ms.v;
+      if (n) v = Math.max(-1, Math.min(1, (1 - w) * ms.v + w * (sum / wt + S.pullAt(st, d, today))));   // mood leads; stretches only pull
       out.push({ date: d, value: Math.round(v * 1000) / 1000, moments: Math.round(ms.v * 1000) / 1000, mood: amp(d), w: Math.round(w * 100) / 100 });
     }
     return out;
   };
-  /* a calm word for a curve value (no scores, no "improving": just where the line is) */
-  S.curveWord = function (v) { return v == null ? null : v <= -0.15 ? "below your baseline" : v >= 0.15 ? "above your baseline" : "near your baseline"; };
+  /* V2.9.1: the low stretches (dated or ongoing) that touch from..to, for the soft shaded band behind the curve.
+     [{ start, end, ongoing }] clipped to the range; overlapping ones are merged. No values, no words. */
+  S.lowBands = function (moments, from, to) {
+    var list = (moments || []).filter(function (m) { return m.stretch && m.dir < 0; }).map(function (m) {
+      var e = m.ongoing || !m.end ? to : m.end; return { start: m.start < from ? from : m.start, end: e > to ? to : e, ongoing: !!m.ongoing || !m.end };
+    }).filter(function (b) { return b.start <= b.end && b.end >= from && b.start <= to; }).sort(function (a, b) { return a.start < b.start ? -1 : 1; });
+    var out = []; list.forEach(function (b) { var p = out[out.length - 1]; if (p && b.start <= p.end) { if (b.end > p.end) p.end = b.end; p.ongoing = p.ongoing || b.ongoing; } else out.push(b); });
+    return out;
+  };
+  /* V2.9.1: the mean amplitude (-2..+2) of the last 7 logged mood days within three weeks up to today, or null */
+  S.recentMood = function (moods, today) {
+    var C = S.CURVE, v = [];
+    for (var i = 0; i < C.guardDays && v.length < C.guardCount; i++) { var m = (moods || {})[add(today, -i)]; if (m && m.amplitude != null) v.push(m.amplitude); }
+    return mean(v);
+  };
+  /* a calm word for a curve value (no scores, no "improving": just where the line is). V2.9.1: with recent (S.recentMood)
+     the word never contradicts the logged days: good recent days are never "below", hard ones never "above". */
+  S.curveWord = function (v, recent) {
+    if (v == null) return null;
+    var w = v <= -0.15 ? "below your baseline" : v >= 0.15 ? "above your baseline" : "near your baseline";
+    if (recent != null && ((recent >= S.CURVE.guard && v <= -0.15) || (recent <= -S.CURVE.guard && v >= 0.15))) w = "near your baseline";
+    return w;
+  };
   S.CURVE_LEGEND = "Spirit: daily mood where logged, otherwise your high and low moments.";
 
   /* ---------- the stat ---------- */
@@ -226,7 +263,7 @@
     var now = cv.length ? cv[cv.length - 1] : null, wk = cv.length ? cv.reduce(function (a, b) { return a + b.value; }, 0) / cv.length : null;
     return { mood: { avg: w.avg, word: w.word, emotion: w.emotion, words: w.words, trend: w.trend, known_days: w.known },
       life_force: lf ? { value: lf.value, trend: S.lifeTrend(raw.experiences, today, set), since_last: lf.sinceLast, explain: S.explain(lf) } : null,
-      curve: now ? { today: now.value, week_avg: Math.round(wk * 1000) / 1000, word: S.curveWord(now.value), from_mood: now.w, legend: S.CURVE_LEGEND } : null, as_of: today };
+      curve: now ? { today: now.value, week_avg: Math.round(wk * 1000) / 1000, word: S.curveWord(now.value, S.recentMood(moods, today)), from_mood: now.w, legend: S.CURVE_LEGEND } : null, as_of: today };
   };
   /* one or two gentle sentences, no journal text */
   S.say = function (st) {

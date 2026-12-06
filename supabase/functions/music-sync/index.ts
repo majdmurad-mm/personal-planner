@@ -111,7 +111,7 @@ export async function sync(uid: string, opts: { cron?: boolean } = {}): Promise<
   const seen = new Map<string, { id: string; name: string; at: string }>();
   // deno-lint-ignore no-explicit-any
   rows.forEach((r: any) => r.artist_names.forEach((n: string, i: number) => { const k = PM.artistKey(n); const o = seen.get(k); if (!o || r.played_at < o.at) seen.set(k, { id: r.artist_ids[i] || "", name: n, at: r.played_at }); }));
-  let fetched = 0;
+  let fetched = 0, withGenres = 0;
   if (seen.size) {
     const have = await db.from("music_artists").select("artist_key,artist_id,fetched_at,first_played_at").eq("user_id", uid).in("artist_key", [...seen.keys()]);
     // deno-lint-ignore no-explicit-any
@@ -124,7 +124,7 @@ export async function sync(uid: string, opts: { cron?: boolean } = {}): Promise<
       const row: any = { user_id: uid, artist_key: k, name: a.name, artist_id: a.id || (h && h.artist_id) || null, first_played_at: h && h.first_played_at && h.first_played_at < a.at ? h.first_played_at : a.at, updated_at: new Date().toISOString() };
       if ((!h || !h.fetched_at) && row.artist_id && fetched < ARTISTS_PER_RUN) {
         const ar = await api(token, "/artists/" + encodeURIComponent(row.artist_id)).catch((e) => { if (e.code === "changed") return null; throw e; });
-        if (ar) { row.genres = Array.isArray(ar.genres) ? ar.genres.slice(0, 12) : []; row.image_url = (ar.images && ar.images[ar.images.length - 1] && ar.images[ar.images.length - 1].url) || null; }
+        if (ar) { row.genres = Array.isArray(ar.genres) ? ar.genres.slice(0, 12) : []; row.image_url = (ar.images && ar.images[ar.images.length - 1] && ar.images[ar.images.length - 1].url) || null; if (row.genres.length) withGenres++; }
         row.fetched_at = new Date().toISOString(); fetched++;
       }
       ups.push(row);
@@ -169,7 +169,7 @@ export async function sync(uid: string, opts: { cron?: boolean } = {}): Promise<
     top = true;
   }
   const now = new Date().toISOString();
-  await putStatus(uid, { last_ok_at: now, last_attempt_at: now, fail_streak: 0, reason_code: null, reason: null, last_failed_for: null, last_days: added, detail: { new_plays: added, artists_looked_up: fetched, artists_resolved: resolved, top_snapshot: top } });
+  await putStatus(uid, { last_ok_at: now, last_attempt_at: now, fail_streak: 0, reason_code: null, reason: null, last_failed_for: null, last_days: added, detail: { new_plays: added, artists_looked_up: fetched, artists_with_genres: withGenres, artists_resolved: resolved, top_snapshot: top } });
   return { ok: true, added, artists: fetched, resolved, top };
 }
 

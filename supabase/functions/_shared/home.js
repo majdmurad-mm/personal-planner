@@ -1,0 +1,303 @@
+/* PPHomeBrief (V2.9.1): Home's three answers, built from rows. Shared by the Home page (home/home.js through
+   index.html) and the connector (get_today_overview, the voice tool today), so what is heard matches what is seen.
+   Pure: rows in, answers out. No database, no DOM. Callers pass the Berlin day (today) and the minute of the day (nowMin).
+
+   1. howAmI   last night's sleep (score, hours), today's mood (the owner's word when logged, else the reading, marked),
+               Body Battery, the Spirit curve word. A missing number is "not in yet", never 0. No mood score, no trend
+               words ("recovery", "improving"): only where things are.
+   2. needsMe  today as a timeline: events, time blocks and the work block as bars with their length, timed tasks as
+               points, a now marker, what is past greyed; untimed tasks due today; overdue as one count with the top
+               three; anything waiting on the owner as one line.
+   3. week     one row per pillar: this week so far against the usual week (the mean of the last eight weeks), and one
+               plain sentence. Each pillar's measure is its page's key number (DECISIONS.md, "V2.9.1 — Home").
+               A pillar without a measure here shows as coming, never with a made-up value.
+   Plus sinceYesterday (at most one line), syncProblem (at most one line) and summaryNudge (after 21:00 without a
+   day summary). say(brief) is the same answer as one short spoken paragraph, in the same order. */
+(function (g) {
+  var B = {};
+  var NOT_IN = "not in yet";
+  B.NOT_IN = NOT_IN;
+  var num = function (v) { return v == null || v === "" || isNaN(+v) ? null : +v; };
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var mins = function (t) { if (!t) return null; var m = /^(\d{1,2}):(\d{2})/.exec(String(t)); return m ? +m[1] * 60 + +m[2] : null; };
+  var hhmm = function (m) { m = Math.max(0, Math.min(1439, Math.round(m))); return pad(Math.floor(m / 60)) + ":" + pad(m % 60); };
+  var day = function (s) { return s ? String(s).slice(0, 10) : null; };
+  var add = function (d, n) { var x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  var dow = function (d) { return (new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7; };           // 0 = Monday
+  var monday = function (d) { return add(d, -dow(d)); };
+  var cap = function (s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); };
+  B.hhmm = hhmm; B.mins = mins; B.monday = monday; B.addDays = add;
+  var P = function () { return g.PPPillars || null; };
+  var pillarName = function (k) { var p = P(); return p ? p.name(k) : k; };
+  var pillarToken = function (k) { var p = P(); return k && p ? p.token(k) : "none"; };
+
+  /* ---------------- 1. How am I today ---------------- */
+  /* o: { health: today's health_daily row (last night) or null, mood: PPSpirit.mood(...) for today or null,
+          curveWord: PPSpirit's curve word or null, score: PPHealthScore.compute(...) or null } */
+  B.howAmI = function (o) {
+    o = o || {};
+    var h = o.health || null, m = o.mood || null;
+    var sMin = h ? num(h.sleep_minutes_corrected != null ? h.sleep_minutes_corrected : h.sleep_minutes) : null, sScore = h ? num(h.sleep_score) : null;
+    var hours = sMin != null ? Math.floor(sMin / 60) + " h " + pad(Math.round(sMin % 60)) : null;
+    var sleep = { score: sScore, minutes: sMin, hours: hours, missing: sScore == null && sMin == null,
+      value: sScore == null && sMin == null ? NOT_IN : [sScore != null ? String(Math.round(sScore)) : null, hours].filter(Boolean).join(" · "),
+      note: sScore == null && sMin == null ? null : sScore == null ? "score " + NOT_IN : sMin == null ? "hours " + NOT_IN : null };
+    var mood;
+    if (!m || (m.amplitude == null && !m.emotion && !m.label)) mood = { word: null, by: null, missing: true, value: NOT_IN, note: null };
+    else {
+      var mine = m.source === "you" || m.source === "check-in";
+      var w = mine ? (m.emotion || (m.label ? String(m.label).toLowerCase() : m.word)) : [m.label ? String(m.label).toLowerCase() : m.word, m.emotion].filter(Boolean).join(", ");
+      mood = { word: w || null, by: mine ? "you" : "reading", missing: !w, value: w || NOT_IN, note: !w ? null : mine ? "your word" : "a reading, not logged" };
+    }
+    var bbv = h ? num(h.body_battery_now != null ? h.body_battery_now : h.body_battery_high) : null;
+    var bb = { value: bbv == null ? NOT_IN : String(Math.round(bbv)), number: bbv, missing: bbv == null, note: bbv == null ? null : h.body_battery_now != null ? "now" : "highest today" };
+    var cw = o.curveWord || null;
+    var spirit = { word: cw, missing: !cw, value: cw || NOT_IN, note: null };
+    var sc = o.score && num(o.score.score) != null ? { score: num(o.score.score), word: o.score.word || null, parts: o.score.parts || null, missing: o.score.missing || [] } : null;
+    return {
+      sleep: sleep, mood: mood, body_battery: bb, spirit: spirit, health_score: sc,
+      lines: [{ key: "sleep", label: "Sleep", value: sleep.value, note: sleep.note, missing: sleep.missing },
+        { key: "mood", label: "Mood", value: mood.value, note: mood.note, missing: mood.missing },
+        { key: "body_battery", label: "Body Battery", value: bb.value, note: bb.note, missing: bb.missing },
+        { key: "spirit", label: "Spirit", value: spirit.value, note: null, missing: spirit.missing }]
+    };
+  };
+
+  /* ---------------- 2. What needs me ---------------- */
+  /* o: { today, nowMin,
+          occs: today's items [{ id, title, kind: event|task|deadline|block|habit, time "HH:MM"|null, minutes, allDay, pillar, done, repeats, table }],
+          overdue: [{ id, title, date, priority, pillar }], work: { start: "09:00", end: "17:00" } | null (today's work block, only when set),
+          waiting: ["2 suggestions to approve", …], main: { id, title } | null (today's main thing) } */
+  B.BAR_KINDS = { event: 1, block: 1, work: 1, habit: 1 };
+  B.needsMe = function (o) {
+    o = o || {};
+    var now = num(o.nowMin), tl = [], allDay = [], untimed = [];
+    (o.occs || []).forEach(function (x) {
+      if (!x || !x.title) return;
+      var start = x.allDay ? null : mins(x.time), k = x.kind || "task", pk = x.pillar || null;
+      var base = { id: x.id || null, title: x.title, kind: k, pillar: pk, token: pillarToken(pk), done: !!x.done, repeats: !!x.repeats, table: x.table || null };
+      if (start == null) { if (k === "event" || k === "block") allDay.push(base); else untimed.push(base); return; }
+      var bar = !!B.BAR_KINDS[k], len = num(x.minutes) || (bar ? 60 : 0), end = bar ? Math.min(1440, start + len) : null;
+      tl.push(Object.assign(base, { start: hhmm(start), end: end != null ? hhmm(Math.min(1439, end)) : null, startMin: start, endMin: end, point: !bar, past: now != null && (bar ? end <= now : start < now) }));
+    });
+    if (o.work && mins(o.work.start) != null && mins(o.work.end) != null) {
+      var ws = mins(o.work.start), we = mins(o.work.end);
+      tl.push({ id: null, title: "Work", kind: "work", pillar: "work", token: pillarToken("work"), done: false, start: hhmm(ws), end: hhmm(we), startMin: ws, endMin: we, point: false, past: now != null && we <= now });
+    }
+    tl.sort(function (a, b) { return a.startMin - b.startMin || (a.point ? 1 : 0) - (b.point ? 1 : 0) || (b.endMin || 0) - (a.endMin || 0) || String(a.title).localeCompare(String(b.title)); });
+    var open = untimed.filter(function (t) { return !t.done; });
+    var od = (o.overdue || []).slice().sort(function (a, b) { return String(a.priority || "P9").localeCompare(String(b.priority || "P9")) || String(a.date).localeCompare(String(b.date)); });
+    var wt = (o.waiting || []).filter(Boolean);
+    var real = tl.filter(function (x) { return x.kind !== "work"; });
+    var empty = !real.length && !open.length && !allDay.length;
+    return {
+      now: now == null ? null : hhmm(now), nowMin: now,
+      timeline: tl, all_day: allDay, untimed: open, untimed_done: untimed.length - open.length,
+      overdue: { count: od.length, top: od.slice(0, 3).map(function (x) { return { id: x.id || null, title: x.title, date: x.date || null, pillar: x.pillar || null }; }) },
+      waiting: wt.length ? { count: wt.length, line: cap(wt.join("; ")) + "." } : null,
+      main: o.main && o.main.title ? { id: o.main.id || null, title: o.main.title } : null,
+      empty: empty, empty_line: empty ? (o.work && tl.length ? "Nothing planned around work today." : "Nothing planned today. A quiet day.") : null
+    };
+  };
+
+  /* ---------------- 3. How is the week going ---------------- */
+  /* The usual week: the mean of the last eight full weeks, counted only from the first week that has any data for that
+     measure (so a table that started three weeks ago is not averaged with empty weeks). For "so far" measures the
+     sentence compares with the usual by the same weekday; the faint mark on the bar is the usual whole week. */
+  var WEEKS = 8;
+  B.WEEKS = WEEKS;
+  function spans(today) {
+    var mon = monday(today), k = dow(today), out = { mon: mon, sun: add(mon, 6), now: { from: mon, to: today }, past: [] };
+    for (var i = 1; i <= WEEKS; i++) { var m = add(mon, -7 * i); out.past.push({ from: m, to: add(m, 6), toDate: add(m, k) }); }
+    return out;
+  }
+  function seriesOf(dated) {   // dated: [{ date, value }] → sum(from, to), first date
+    var by = {}, first = null;
+    dated.forEach(function (x) { var d = day(x.date); if (!d) return; by[d] = (by[d] || 0) + (num(x.value) == null ? 1 : +x.value); if (!first || d < first) first = d; });
+    var keys = Object.keys(by);
+    return { first: first, sum: function (f, t) { var s = 0; keys.forEach(function (d) { if (d >= f && d <= t) s += by[d]; }); return s; } };
+  }
+  function distinctOf(dated) {   // dated: [{ date, key }] → distinct keys(from, to)
+    var first = null; dated.forEach(function (x) { var d = day(x.date); if (d && (!first || d < first)) first = d; });
+    return { first: first, sum: function (f, t) { var seen = {}, n = 0; dated.forEach(function (x) { var d = day(x.date); if (d && d >= f && d <= t && x.key != null && !seen[x.key]) { seen[x.key] = 1; n++; } }); return n; } };
+  }
+  function stats(S, sp, first) {
+    var weeks = sp.past.filter(function (w) { return first && w.to >= first; });
+    var mean = function (f) { return weeks.length ? weeks.reduce(function (a, w) { return a + f(w); }, 0) / weeks.length : null; };
+    return { this_week: S(sp.now.from, sp.now.to), usual_full: mean(function (w) { return S(w.from, w.to); }), usual_to_date: mean(function (w) { return S(w.from, w.toDate); }), weeks_counted: weeks.length };
+  }
+  var r1 = function (v) { return v == null ? null : Math.round(v * 10) / 10; };
+  var hTxt = function (v) { return String(r1(v)).replace(/\.0$/, "").replace(".", ",") + " h"; };
+  function compare(v, u, small) {
+    if (u == null || v == null) return null;
+    var tol = Math.max(small, Math.abs(u) * 0.15);
+    return Math.abs(v - u) <= tol ? "about" : v > u ? "more" : "less";
+  }
+  /* raw: { workouts, spend: fin_transactions rows (date, amount, kind, internal), moments: person_moments rows,
+            experiences, actions, projects, goals, settings (planner_settings), T: the PPTime raw (today, nowMin, …) or null }
+     pillars: the pillar list (pillars table rows or PPPillars.LIST) */
+  B.week = function (o) {
+    o = o || {};
+    var today = o.today, sp = spans(today), raw = o.raw || {}, T = o.T || g.PPTime || null, Pp = P();
+    var list = (o.pillars && o.pillars.length ? o.pillars : (Pp ? Pp.LIST : [])).filter(function (p) { return !p.archived_at; }).slice().sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
+    var rows = [];
+    list.forEach(function (p) {
+      var key = Pp ? Pp.alias(p.key) : p.key, name = p.key === "admin" || p.key === "planner" || p.key === "maintenance" ? "Admin" : (p.name || pillarName(key));
+      var M = MEASURE[key], row = { pillar: key, name: name, token: p.colour_token || pillarToken(key) };
+      if (!M) { rows.push(Object.assign(row, { status: "coming", measure: null, line: name + ": coming" })); return; }
+      var r; try { r = M(raw, sp, today, T); } catch (e) { r = null; }
+      if (!r || r.status === "no_data") { rows.push(Object.assign(row, { status: "no_data", measure: r && r.measure || null, this_week: null, usual: null, line: name + ": " + (r && r.empty || NOT_IN) })); return; }
+      var u = r.so_far ? r.usual_to_date : r.usual_full, cmp = r.weeks_counted ? compare(r.this_week, u, r.small) : null;
+      var max = Math.max(r.this_week || 0, r.usual_full || 0) || 1;
+      rows.push(Object.assign(row, { status: "ok", measure: r.measure, unit: r.unit, so_far: !!r.so_far,
+        this_week: r1(r.this_week), usual: r1(r.usual_full), usual_by_now: r1(r.usual_to_date), weeks_counted: r.weeks_counted, compare: cmp,
+        bar: { value: Math.round((r.this_week || 0) / max * 100), usual: r.usual_full == null ? null : Math.round(r.usual_full / max * 100) },
+        line: name + ": " + r.say(r.this_week, u, cmp) }));
+    });
+    return rows;
+  };
+  var usualTxt = function (cmp, words) { return cmp == null ? "no usual week yet" : cmp === "about" ? "about usual" : cmp === "more" ? words[0] : words[1]; };
+  var countSay = function (one, many, extra) {
+    return function (v, u, cmp) {
+      var n = Math.round(v), base = n + " " + (n === 1 ? one : many) + (extra || "");
+      if (cmp == null) return base + ", no usual week yet";
+      if (cmp === "about") return base + ", about usual";
+      var ur = Math.round(u); return base + ", usual " + (ur === 0 && u > 0 ? "less than 1" : ur);
+    };
+  };
+  var MEASURE = {
+    /* Health: workouts this week (the Health page's Training count: one row in workouts per session) */
+    health: function (raw, sp) {
+      var w = (raw.workouts || []).filter(function (x) { return !x.archived_at && x.date; }), S = distinctOf(w.map(function (x) { return { date: x.date, key: x.id || (x.date + (x.started_at || "")) }; }));
+      if (!w.length) return { status: "no_data", measure: "workouts", empty: "no workouts read yet" };
+      return Object.assign(stats(S.sum, sp, S.first), { measure: "workouts", unit: "workouts", so_far: true, small: 0.5, say: countSay("workout", "workouts") });
+    },
+    /* Money: spending this week (the Money page's monthly spending, by week: outgoing, not between my own accounts, not invested) */
+    money: function (raw, sp) {
+      var t = (raw.spend || []).filter(function (x) { return !x.archived_at && !x.internal && x.kind !== "internal" && x.kind !== "investment" && num(x.amount) != null && +x.amount < 0; });
+      if (!(raw.spend || []).length) return { status: "no_data", measure: "spending", empty: "no transactions read yet" };
+      var S = seriesOf(t.map(function (x) { return { date: x.date, value: -x.amount }; }));
+      var all = seriesOf((raw.spend || []).map(function (x) { return { date: x.date, value: 0 }; }));
+      return Object.assign(stats(S.sum, sp, all.first), { measure: "spending", unit: "EUR", so_far: true, small: 10,
+        say: function (v, u, cmp) { return cmp == null ? "spending counted, no usual week yet" : cmp === "about" ? "spent about as usual" : cmp === "more" ? "spent more than usual" : "spent less than usual"; } });
+    },
+    /* Time and Place: free hours this week (the Time page's key number), the whole week, against the usual week's */
+    time: function (raw, sp, today, T) {
+      var R = raw.T; if (!T || !R) return { status: "no_data", measure: "free hours", empty: NOT_IN };
+      var free = function (m) { return T.hours(T.week(R, m).free); }, past = sp.past.map(function (w) { return free(w.from); });
+      var thisW = free(sp.mon), u = past.length ? past.reduce(function (a, b) { return a + b; }, 0) / past.length : null;
+      return { this_week: thisW, usual_full: u, usual_to_date: u, weeks_counted: past.length, measure: "free hours", unit: "h", so_far: false, small: 2,
+        say: function (v, uu, cmp) { return hTxt(v) + " free this week" + (cmp == null ? ", no usual week yet" : cmp === "about" ? ", about usual" : ", usual " + hTxt(uu)); } };
+    },
+    /* Work: hours on work this week (the Work page's hours, from Time), only once work hours are set */
+    work: function (raw, sp, today, T) {
+      var R = raw.T; if (!T || !R) return { status: "no_data", measure: "work hours", empty: NOT_IN };
+      if (!T.settings(R.settings).workSet) return { status: "no_data", measure: "work hours", empty: "hours count once your work hours are set (Time › My week)" };
+      var h = function (f, t) { var x = T.hoursByPillar(R, f, t).pillars.filter(function (p) { return p.pillar === "work"; })[0]; return x ? x.hours : 0; };
+      var first = null; (R.actions || []).concat(R.events || []).forEach(function (a) { if (a.date && (!first || a.date < first)) first = a.date; });
+      return Object.assign(stats(h, sp, first), { measure: "work hours", unit: "h", so_far: true, small: 2,
+        say: function (v, u, cmp) { return hTxt(v) + (cmp == null ? ", no usual week yet" : cmp === "about" ? ", about usual" : ", usual " + hTxt(u)); } });
+    },
+    /* People: people I was in touch with this week (person_moments marked as a contact), each person once */
+    people: function (raw, sp) {
+      var m = (raw.moments || []).filter(function (x) { return !x.archived_at && x.is_contact && x.person_id && (x.kind || "moment") !== "change"; });
+      if (!m.length) return { status: "no_data", measure: "people in touch", empty: "no contacts logged yet" };
+      var S = distinctOf(m.map(function (x) { return { date: x.date, key: x.person_id }; }));
+      return Object.assign(stats(S.sum, sp, S.first), { measure: "people in touch", unit: "people", so_far: true, small: 0.5,
+        say: function (v, u, cmp) { var n = Math.round(v); return "in touch with " + n + (n === 1 ? " person" : " people") + ", " + usualTxt(cmp, ["more than usual", "fewer than usual"]); } });
+    },
+    /* Spirit: experiences this week (what feeds life force, the Spirit page's second number). No mood score here. */
+    spirit: function (raw, sp) {
+      var e = (raw.experiences || []).filter(function (x) { return !x.archived_at && x.status !== "planned" && x.date; });
+      if (!e.length) return { status: "no_data", measure: "experiences", empty: "no experiences logged yet" };
+      var S = distinctOf(e.map(function (x) { return { date: x.date, key: x.id || x.title + x.date }; }));
+      return Object.assign(stats(S.sum, sp, S.first), { measure: "experiences", unit: "experiences", so_far: true, small: 0.5, say: countSay("experience", "experiences") });
+    },
+    /* Admin: admin tasks done this week (the Admin page's week counter), each repeat counted on its day */
+    admin: function (raw, sp) {
+      var Pp = P(), pj = {}, gl = {};
+      (raw.goals || []).forEach(function (x) { gl[x.id] = x; });
+      (raw.projects || []).forEach(function (x) { pj[x.id] = x; });
+      var parentOf = function (a) { if (a.parent_type === "project" && pj[a.parent_id]) { var p = pj[a.parent_id], gp = p.goal_id && gl[p.goal_id] ? Pp.of(gl[p.goal_id]) : null; return Pp.of(p, gp); } if (a.parent_type === "goal" && gl[a.parent_id]) return Pp.of(gl[a.parent_id]); return null; };
+      var done = [], any = false;
+      (raw.actions || []).forEach(function (a) {
+        if (a.archived_at || !Pp || Pp.of(a, parentOf(a)) !== "admin") return; any = true;
+        if (a.recurrence) (a.recurrence_done || []).forEach(function (d) { done.push({ date: d, key: a.id + "@" + d }); });
+        else if (a.done) done.push({ date: day(a.done_at) || a.date, key: a.id });
+      });
+      if (!any) return { status: "no_data", measure: "admin tasks done", empty: "no admin tasks yet" };
+      var S = distinctOf(done), first = null; (raw.actions || []).forEach(function (a) { var d = day(a.created_at) || a.date; if (d && (!first || d < first)) first = d; });
+      return Object.assign(stats(S.sum, sp, S.first || first), { measure: "admin tasks done", unit: "tasks", so_far: true, small: 0.5, say: countSay("task", "tasks", " done") });
+    }
+  };
+  B.MEASURES = Object.keys(MEASURE);
+
+  /* ---------------- since yesterday, the sync line, the summary nudge ---------------- */
+  /* cands: [{ kind: experience|trip|music|place, text, at }], newest first wins within the order below. At most one line. */
+  B.ORDER = ["experience", "trip", "music", "place"];
+  B.sinceYesterday = function (cands) {
+    var c = (cands || []).filter(function (x) { return x && x.text; }).sort(function (a, b) { return B.ORDER.indexOf(a.kind) - B.ORDER.indexOf(b.kind) || String(b.at || "").localeCompare(String(a.at || "")); });
+    return c.length ? { kind: c[0].kind, line: "Since yesterday: " + c[0].text + (c.length > 1 ? " (and " + (c.length - 1) + " more)" : "") + "." } : null;
+  };
+  /* A service is failing while its last failure is newer than its last success (the page's syncFailing). Garmin only
+     counts once it failed on three separate days (meta.fail_days, distinct Berlin dates since the last good run; the
+     old fail_streak ≥ 3 when fail_days is absent). Spotify and bank show as soon as they fail. */
+  B.failing = function (r) { return !!(r && r.last_failed_at && (!r.last_ok_at || r.last_failed_at > r.last_ok_at) && r.reason); };
+  B.garminDays = function (r) { var fd = r && r.meta && Array.isArray(r.meta.fail_days) ? r.meta.fail_days : null; return fd ? fd.length : (r && r.fail_streak) || 0; };
+  B.garminCounts = function (r) { return B.failing(r) && B.garminDays(r) >= 3; };
+  var TODO = { garmin: "Ask Claude to read Garmin in the browser, or run the login script again.", spotify: "Connect Spotify again in Settings › Music.", bank: "Open Money › Accounts and connect the bank again." };
+  B.syncProblem = function (rows) {
+    var list = Array.isArray(rows) ? rows : Object.keys(rows || {}).map(function (k) { var r = rows[k]; return r && typeof r === "object" && !Array.isArray(r) && r.service ? r : null; }).filter(Boolean);
+    var hit = null;
+    list.forEach(function (r) {
+      if (hit || !r || !r.service) return; var s = String(r.service);
+      var kind = s === "garmin" ? "garmin" : s === "spotify" ? "spotify" : /bank|fin|gocardless|enable/i.test(s) ? "bank" : null;
+      if (!kind) return;
+      if (kind === "garmin" ? B.garminCounts(r) : B.failing(r)) {
+        var n = kind === "garmin" ? B.garminDays(r) : null;
+        hit = { service: s, line: (kind === "garmin" ? "Garmin has not synced: it failed on " + n + " separate days." : kind === "spotify" ? "Spotify has not synced." : "The bank has not synced.") + " " + TODO[kind], todo: TODO[kind], reason: r.reason || null };
+      }
+    });
+    return hit;
+  };
+  B.NUDGE = "No summary yet today: say 'save my day' in your next chat.";
+  /* o: { nowMin (Berlin), summaries: today's day_summaries rows } → the quiet line, or null */
+  B.summaryNudge = function (o) {
+    o = o || {}; if (num(o.nowMin) == null || o.nowMin < 21 * 60) return null;
+    var cards = 0; (o.summaries || []).forEach(function (s) { if (!s.archived_at) cards += (s.cards || []).length; });
+    return cards ? null : B.NUDGE;
+  };
+
+  /* ---------------- the spoken paragraph ---------------- */
+  /* brief: { how_am_i, needs_me, week, since_yesterday, sync_problem, summary_nudge } → one short paragraph, same order */
+  B.say = function (b) {
+    b = b || {}; var out = [], h = b.how_am_i, n = b.needs_me, w = b.week || [];
+    var and = function (xs) { return xs.length <= 1 ? (xs[0] || "") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]; };
+    if (b.sync_problem) out.push(b.sync_problem.line);
+    if (h) {
+      var sm = h.sleep.minutes, hrs = sm == null ? null : Math.floor(sm / 60) + " hours" + (Math.round(sm % 60) ? " " + Math.round(sm % 60) + " minutes" : "");
+      var s = h.sleep.missing ? "sleep not in yet" : "sleep " + [h.sleep.score != null ? "score " + Math.round(h.sleep.score) : null, hrs].filter(Boolean).join(", ");
+      var m = h.mood.missing ? "mood not in yet" : h.mood.by === "you" ? "you said " + h.mood.word : "mood reads " + h.mood.word;
+      var bb = h.body_battery.missing ? "Body Battery not in yet" : "Body Battery " + h.body_battery.value;
+      var sp = h.spirit.missing ? null : "Spirit " + h.spirit.word;
+      out.push(cap(and([s, m, bb].concat(sp ? [sp] : []))) + ".");
+    }
+    if (n) {
+      var next = n.timeline.filter(function (x) { return !x.past && !x.done; });
+      if (n.main) out.push("Main thing: " + n.main.title + ".");
+      if (n.empty) out.push(n.empty_line);
+      else out.push(next.length ? "Next: " + and(next.slice(0, 3).map(function (x) { return x.start + " " + x.title; })) + (next.length > 3 ? ", and " + (next.length - 3) + " more" : "") + "." : "Nothing else at a fixed time today.");
+      if (n.untimed.length) out.push(n.untimed.length + (n.untimed.length === 1 ? " task" : " tasks") + " without a time" + (n.untimed.length <= 2 ? ": " + and(n.untimed.map(function (x) { return x.title; })) : "") + ".");
+      if (n.overdue.count) out.push(n.overdue.count + " overdue" + (n.overdue.top.length ? ", first " + n.overdue.top[0].title : "") + ".");
+      if (n.waiting) out.push("Waiting on you: " + n.waiting.line.replace(/\.$/, "") + ".");
+    }
+    var ok = w.filter(function (r) { return r.status === "ok"; });
+    if (ok.length) out.push("This week: " + ok.map(function (r) { return r.line; }).join("; ") + ".");
+    if (b.since_yesterday) out.push(b.since_yesterday.line);
+    if (b.summary_nudge) out.push(b.summary_nudge);
+    return out.join(" ").replace(/\.\./g, ".");
+  };
+
+  g.PPHomeBrief = B;
+  if (typeof module !== "undefined" && module.exports) module.exports = B;
+})(typeof globalThis !== "undefined" ? globalThis : this);

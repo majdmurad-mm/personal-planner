@@ -6,6 +6,10 @@
 //   POST /start   which days to fetch (yesterday and today; on the first run also the backfill) + the saved Garmin tokens
 //   POST /day     one day in upsert_health's shape (camelCase); saved like upsert_health: replaced, never doubled
 //   POST /finish  { ok, days, tokens } or { ok:false, code, final } -> sync_status (+ the refreshed tokens)
+//   POST /ping    V2.9.1, NO key: { code } where code is one of no_key / key_malformed / key_rejected. A rejected key
+//                 can't report its own failure, so the job calls this with only the reason code (no data, no key) and
+//                 the planner shows "Garmin sync: key not accepted" and what to do. At most one ping per 20 minutes
+//                 is recorded; a good run clears it. It can only set that notice, nothing else.
 // Logs: status words and counts only. Never a health value, a date list, a key or a token.
 import { createClient } from "@supabase/supabase-js";
 import { healthDayFields, checkHealthFields } from "../_shared/healthday.ts";
@@ -21,9 +25,25 @@ export const REASON_WORDS: Record<string, string> = {
   changed: "Garmin changed something",
   unreachable: "Garmin could not be reached",
   refused: "the planner refused the data",
-  not_connected: "the sync key or the Garmin tokens are missing",
+  not_connected: "the sync key or the Garmin tokens are missing",   // V2.8 wording, kept for old runs
+  no_key: "there is no sync key in the GitHub secret PLANNER_SYNC_KEY",
+  key_malformed: "the GitHub secret PLANNER_SYNC_KEY does not look like a planner sync key (it may have been pasted incompletely)",
+  key_rejected: "the planner did not accept the sync key",
+  no_tokens: "there are no Garmin tokens (the GitHub secret GARMIN_TOKENS is empty)",
   other: "an unexpected error",
 };
+// what to do, per reason (V2.9.1): shown after the reason in every notice
+export const REASON_FIX: Record<string, string> = {
+  login_expired: "Run the login script again (py -3.12 tools/garmin_login.py) and update the secret GARMIN_TOKENS, or ask Claude to read Garmin in the browser.",
+  no_tokens: "Run the login script (py -3.12 tools/garmin_login.py) and set the secret GARMIN_TOKENS.",
+  no_key: "Make a key in Settings › Health and paste it into the GitHub secret PLANNER_SYNC_KEY.",
+  key_malformed: "Make a new key in Settings › Health, copy it with the Copy button and paste it into the GitHub secret PLANNER_SYNC_KEY.",
+  key_rejected: "Make a new key in Settings › Health and paste it into the GitHub secret PLANNER_SYNC_KEY.",
+  not_connected: "Check the GitHub secrets PLANNER_SYNC_KEY and GARMIN_TOKENS.",
+};
+const PING_CODES = new Set(["no_key", "key_malformed", "key_rejected"]);
+// a key as pasted: spaces, line breaks, quotes and invisible characters around it are not part of it
+export const cleanKey = (k: string) => String(k || "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim().replace(/^["'`]+|["'`]+$/g, "").trim();
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
 export const berlinToday = (now = new Date()) => dayFmt.format(now);
@@ -38,9 +58,11 @@ const fails = new Map<string, { n: number; until: number }>();
 
 // deno-lint-ignore no-explicit-any
 async function owner(req: Request): Promise<string | null> {
-  const m = /^Bearer\s+(\S{20,200})$/i.exec((req.headers.get("authorization") || "").trim());
+  const m = /^Bearer\s+(.{20,220})$/i.exec((req.headers.get("authorization") || "").trim());
   if (!m) return null;
-  const h = await sha256(m[1]);
+  const key = cleanKey(m[1]);
+  if (!/^\S{20,200}$/.test(key)) return null;
+  const h = await sha256(key);
   const r = await db.from("sync_keys").select("user_id").eq("key_hash", h).eq("service", "garmin").maybeSingle();
   if (r.error || !r.data) return null;
   if (OWNER && r.data.user_id !== OWNER) return null;
@@ -115,18 +137,43 @@ export async function finish(uid: string, b: any) {
     if (typeof b.tokens === "string" && b.tokens.length > 20 && b.tokens.length < 20000 && b.tokens.trim().startsWith("{")) {
       await db.from("integration_secrets").upsert({ user_id: uid, service: "garmin", secret: b.tokens, updated_at: now }, { onConflict: "user_id,service" });
     }
+    meta.fail_days = [];   // V2.9.1: Home warns after failures on three separate days since the last good run
     await status(uid, { last_ok_at: now, last_attempt_at: now, fail_streak: 0, reason_code: null, reason: null, last_failed_for: null,
       last_days: Number.isFinite(b.days) ? b.days : null, detail: { days: b.days ?? null, backfilled: !!b.backfilled }, meta });
     return { ok: true };
   }
   const code = REASON_WORDS[b.code] ? b.code : "other";
+  return recordFailure(uid, code, !!b.test);
+}
+
+// one failed run (a final attempt, or a ping): the plain reason with what to do, the streak, and the distinct days
+export async function recordFailure(uid: string, code: string, test = false, extra: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
   const forDay = berlinToday();
-  const cur = await db.from("sync_status").select("fail_streak").eq("user_id", uid).eq("service", "garmin").maybeSingle();
+  const cur = await db.from("sync_status").select("fail_streak,meta").eq("user_id", uid).eq("service", "garmin").maybeSingle();
   const streak = ((cur.data && cur.data.fail_streak) || 0) + 1;
-  const reason = "Garmin sync failed on " + longDate(forDay) + ": " + REASON_WORDS[code] + "." +
-    " Ask Claude to read Garmin in the browser, or run the login script again if the login expired." + (b.test ? " (This was a test.)" : "");
-  await status(uid, { last_failed_at: now, last_attempt_at: now, last_failed_for: forDay, reason_code: code, reason, fail_streak: streak });
-  return { ok: true, fail_streak: streak };
+  const meta = { ...((cur.data && cur.data.meta) || {}), ...extra };
+  const days = Array.isArray(meta.fail_days) ? meta.fail_days.filter((d: unknown) => typeof d === "string") : [];
+  if (!days.includes(forDay)) days.push(forDay);
+  meta.fail_days = days.slice(-31);
+  const fix = REASON_FIX[code] || "Ask Claude to read Garmin in the browser.";
+  const reason = "Garmin sync failed on " + longDate(forDay) + ": " + REASON_WORDS[code] + ". " + fix + (test ? " (This was a test.)" : "");
+  await status(uid, { last_failed_at: now, last_attempt_at: now, last_failed_for: forDay, reason_code: code, reason, fail_streak: streak, meta });
+  return { ok: true, fail_streak: streak, fail_days: meta.fail_days.length };
+}
+
+// V2.9.1 /ping: no key, only a reason code. Recorded for the owner at most once per 20 minutes.
+export async function ping(b: { code?: string; test?: boolean }) {
+  const code = String(b && b.code || "");
+  if (!PING_CODES.has(code)) return { status: 400, body: { error: "unknown code" } };
+  let uid = OWNER;
+  if (!uid) { const k = await db.from("sync_keys").select("user_id").eq("service", "garmin").limit(2); if (k.data && k.data.length === 1) uid = k.data[0].user_id; }
+  if (!uid) return { status: 200, body: { ok: false, note: "no owner" } };
+  const cur = await db.from("sync_status").select("meta").eq("user_id", uid).eq("service", "garmin").maybeSingle();
+  const last = cur.data && cur.data.meta && cur.data.meta.last_ping_at;
+  if (last && Date.now() - new Date(last).getTime() < 20 * 60000) return { status: 200, body: { ok: true, note: "already recorded" } };
+  const r = await recordFailure(uid, code, !!(b && b.test), { last_ping_at: new Date().toISOString(), last_ping_code: code });
+  return { status: 200, body: r };
 }
 
 export async function handle(req: Request): Promise<Response> {
@@ -134,6 +181,12 @@ export async function handle(req: Request): Promise<Response> {
   if (req.method === "GET" && url.pathname.endsWith("/health")) return reply(200, { ok: true, build: BUILD });
   if (req.method !== "POST") return reply(405, { error: "POST only" });
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+  if (url.pathname.replace(/\/+$/, "").endsWith("/ping")) {   // no key on purpose (see the header)
+    let pb: { code?: string; test?: boolean } = {};
+    try { const t = await req.text(); if (t.length > 2000) return reply(413, { error: "too large" }); pb = t ? JSON.parse(t) : {}; } catch { return reply(400, { error: "send JSON" }); }
+    try { const r = await ping(pb); console.log("ping: " + (PING_CODES.has(String(pb.code)) ? pb.code : "unknown")); return reply(r.status, r.body); }
+    catch (_e) { console.log("error while handling ping"); return reply(500, { error: "the planner could not save this" }); }
+  }
   const f = fails.get(ip);
   if (f && f.until > Date.now()) return reply(429, { error: "too many failed attempts, try later" });
   const uid = await owner(req);

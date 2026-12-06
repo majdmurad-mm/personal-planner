@@ -221,3 +221,5 @@ Planner V2.4. Dry run with the rollback in a rolled-back transaction first (0181
 | 20261222021100_v28_sync | 2026-12-06 | same session (health_daily heart_rate_series, hrv_readings, hrv_weekly_avg; sync_status, sync_keys, integration_secrets) |
 | 20261222021200_v28_music | 2026-12-06 | same session (music_plays, music_artists, music_top, music_stats(), experiences.artists, cron job music-sync) |
 | 20261222021300_v28_dupes | 2026-12-06 | same session (doubled GPS points from the old import moved to backup_20261222.gps_pings_duplicates; visits and trips had none) |
+| 20261223022000_v291_backup | 2026-12-06 | Supabase SQL editor (backup_20261223: location tables, milestones, milestone_people, experiences, day_moods, day_summaries, health_status, body_notes, actions, music_artists, sync_status) |
+| 20261223022100_v291_places | 2026-12-06 | same session (location_names.osm_class, location_names.transit) |

@@ -6,10 +6,16 @@
      location_visits / location_trips: the Google Timeline import (and stays kept from live points before pruning).
      gps_pings: live points (app GPS, OwnTracks) and the imported points. A day that has imported visits uses them;
      any other day groups its pings into stays: 10+ minutes within 100 m. Gaps between stays are trips.
+     V2.9.1: on a day with imported visits, live points outside them are added too (never inside an imported stay or
+     trip, so nothing is counted twice); source is then "import+live".
    NAMES, in order: a saved place within 150 m (Home, Work, Places and map) → a cached reverse-geocoded area
      (street or neighbourhood; the city is added when it is not the home city), its own ~100 m cell first, else the
      nearest cached name within 250 m (V2.7) → "Unknown place". The place-names edge function fills the cache
      server-side (OpenStreetMap reverse geocoding, cached in location_names, no coordinates in its logs).
+   V2.9.1 PLACES LIST (P.known): a stay within 120 m of a saved home (category home, or "home" in its name) belongs to
+     that home (other saved places: 75 m); clusters with the same name within 150 m are one row, and far-apart ones get
+     their district as a qualifier ("Main Street (North)"); passing points (motorways, trunk roads, rail lines, tunnels:
+     from the geocoder's class, or the name) are travel, not places, and are left out of the list unless asked for.
    DAYS AWAY: "away" (the Year matrix's travelling) = a stay more than 50 km from Home that day; a trip is a run of away
      days with at least one day of 6+ hours that far, named by the city where most of the time was spent. "around" = a
      stay 2+ km from Home but not away; "home" = otherwise. Home is the home of that time: the last stay Google marked
@@ -18,7 +24,7 @@
    Times are Europe/Berlin. */
 (function (g) {
   var P = {}, TZ = "Europe/Berlin";
-  P.STAY_MIN = 10; P.STAY_RADIUS = 100; P.NAME_RADIUS = 150; P.NAME_NEAR = 250; P.MATCH_RADIUS = 75; P.AWAY_KM = 50; P.AWAY_HOURS = 6; P.AROUND_KM = 2;
+  P.STAY_MIN = 10; P.STAY_RADIUS = 100; P.NAME_RADIUS = 150; P.NAME_NEAR = 250; P.MATCH_RADIUS = 75; P.HOME_RADIUS = 120; P.SAME_NAME_M = 150; P.AWAY_KM = 50; P.AWAY_HOURS = 6; P.AROUND_KM = 2;
   var dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
   var hmFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -89,9 +95,21 @@
     if (n && (n.name || n.area || n.city)) {
       var homeCity = o.homeCity || "Berlin", local = n.name || n.area || n.city;
       var label = n.city && n.city !== homeCity && local !== n.city ? local + ", " + n.city : local;
-      return { name: label, kind: "area", city: n.city || null, country: n.country || null, country_code: n.country_code || null };
+      return { name: label, kind: "area", area: n.area && n.area !== local ? n.area : null, city: n.city || null, country: n.country || null, country_code: n.country_code || null, transit: P.isTransit(n) };
     }
     return { name: "Unknown place", kind: "unknown", key: k };
+  };
+  /* V2.9.1: a home among the saved places (the owner's own, a former one, a family member's) */
+  P.isHomePlace = function (p) { return !!p && (p.category === "home" || /\bhome\b|zuhause|\bflat\b|wohnung/i.test(String(p.name || ""))); };
+  /* V2.9.1: a passing point, not a place you stay: a motorway, trunk road, rail line or tunnel. From the cached row's
+     transit flag / osm_class when the geocoder gave one, else from the name ("A 100", "…tunnel", "Autobahn"). */
+  P.TRANSIT_CLASS = /^(highway:(motorway|motorway_link|trunk|trunk_link)|railway:(rail|light_rail|subway|narrow_gauge|monorail)|tunnel:.*|bridge:.*)$/;
+  P.isTransit = function (n) {
+    if (!n) return false;
+    if (n.transit === true) return true;
+    if (n.osm_class && P.TRANSIT_CLASS.test(n.osm_class)) return true;
+    var nm = String(n.name || "").trim();
+    return /^(A|B|E|BAB)\s?\d{1,3}\b/.test(nm) || /tunnel$|tunnel\b|^autobahn|autobahn$|bundesautobahn|stadtautobahn|\bmotorway\b|\bexpressway\b|bahnstrecke|\brailway line\b/i.test(nm);
   };
   P.namesMap = function (rows) { var m = {}; (rows || []).forEach(function (r) { m[r.key] = r; }); return m; };
 
@@ -100,7 +118,8 @@
     var a = (j && j.address) || {};
     var street = a.road || a.pedestrian || a.footway || a.square || null, area = a.neighbourhood || a.quarter || a.suburb || a.city_district || a.village || a.hamlet || null;
     var city = a.city || a.town || a.village || a.municipality || a.county || a.state || null;
-    return { key: P.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: street || area || (j && j.name) || null, area: area, city: city, country: a.country || null, country_code: a.country_code ? String(a.country_code).toUpperCase() : null };
+    var cls = j && j.category ? j.category + ":" + (j.type || "") : null;
+    return { key: P.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: street || area || (j && j.name) || null, area: area, city: city, country: a.country || null, country_code: a.country_code ? String(a.country_code).toUpperCase() : null, osm_class: cls, transit: !!(cls && P.TRANSIT_CLASS.test(cls)) };
   };
   /* V2.7: Photon (photon.komoot.io, OpenStreetMap data, no key) answers when Nominatim refuses a server (it blocks some
      cloud addresses with HTTP 403). The same row shape as fromNominatim. */
@@ -109,7 +128,42 @@
     var f = j && j.features && j.features[0], a = (f && f.properties) || {};
     var venue = a.osm_key && a.osm_key !== "place" && a.osm_key !== "highway" && a.osm_key !== "building" ? a.name : null;
     var street = a.street || (a.osm_key === "highway" ? a.name : null), area = a.district || a.locality || a.suburb || null, city = a.city || a.town || a.village || a.county || a.state || null;
-    return { key: P.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: venue || street || area || null, area: area, city: city, country: a.country || null, country_code: a.countrycode ? String(a.countrycode).toUpperCase() : null };
+    var cls = a.osm_key ? a.osm_key + ":" + (a.osm_value || "") : null;
+    return { key: P.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: venue || street || area || null, area: area, city: city, country: a.country || null, country_code: a.countrycode ? String(a.countrycode).toUpperCase() : null, osm_class: cls, transit: !!(cls && P.TRANSIT_CLASS.test(cls)) };
+  };
+  /* V2.9.1: OpenStreetMap's Overpass API (no key) as the server-side fallback when Nominatim and Photon refuse the
+     server: the named venues within 40 m, the named roads / rail lines / tunnels within 35 m, and the districts and city
+     the spot lies in. A venue wins; else the nearest road. When the only thing there is a motorway, a trunk road, a rail
+     line or a tunnel, the spot is a passing point (transit). */
+  P.overpassQuery = function (lat, lng) {
+    var p = (+lat).toFixed(5) + "," + (+lng).toFixed(5);
+    return "[out:json][timeout:20];(nwr(around:40," + p + ")[name][~\"^(amenity|shop|leisure|tourism|office|craft|club|sport)$\"~\".\"];" +
+      "way(around:35," + p + ")[highway][name];way(around:35," + p + ")[railway][name];way(around:35," + p + ")[tunnel][name];)->.near;.near out tags center 30;" +
+      "is_in(" + p + ")->.a;area.a[boundary=administrative][admin_level~\"^(2|4|6|8|9|10)$\"];out tags;";
+  };
+  var NOISE = /^(information|artwork|bench|waste_basket|vending_machine|bicycle_parking|parking|parking_space|post_box|telephone|drinking_water|toilets|recycling|charging_station|atm|clock|fountain|shelter|loading_dock|motorcycle_parking|grit_bin|hunting_stand|picnic_table)$/;
+  P.fromOverpass = function (lat, lng, j) {
+    var els = (j && j.elements) || [], venues = [], roads = [], admin = {};
+    var at = function (e) { return e.lat != null ? [e.lat, e.lon] : e.center ? [e.center.lat, e.center.lon] : null; };
+    els.forEach(function (e) {
+      var t = e.tags || {}; if (!t.name) return;
+      if (e.type === "area") { if (t.admin_level) admin[t.admin_level] = t; return; }
+      var c = at(e), d = c ? P.dist(+lat, +lng, c[0], c[1]) : 999;
+      var kind = t.amenity || t.shop || t.leisure || t.tourism || t.office || t.craft || t.club || t.sport;
+      if (kind && !NOISE.test(kind) && !t.highway) venues.push({ name: t.name, d: d, cls: (t.amenity ? "amenity:" : t.shop ? "shop:" : t.leisure ? "leisure:" : t.tourism ? "tourism:" : "venue:") + kind });
+      else if (t.tunnel && t.tunnel !== "no") roads.push({ name: t.name, d: d, cls: "tunnel:" + (t.highway || t.railway || "yes") });
+      else if (t.highway && !/^(proposed|construction|abandoned|platform|bus_stop)$/.test(t.highway)) roads.push({ name: t.name, d: d, cls: "highway:" + t.highway });
+      else if (t.railway && !/^(proposed|construction|abandoned|razed|platform|station|halt|stop)$/.test(t.railway)) roads.push({ name: t.name, d: d, cls: "railway:" + t.railway });
+    });
+    venues.sort(function (a, b) { return a.d - b.d; });
+    // a footpath or service road loses to a real street when both are close
+    var rank = function (r) { return /^highway:(footway|path|service|steps|cycleway|track|pedestrian)$/.test(r.cls) ? 40 : 0; };
+    roads.sort(function (a, b) { return (a.d + rank(a)) - (b.d + rank(b)); });
+    var pick = venues[0] || roads[0] || null, a10 = admin["10"] || admin["9"], city = admin["8"] || admin["6"] || admin["4"], ctry = admin["2"];
+    var allTransit = !venues.length && roads.length > 0 && roads.every(function (r) { return P.TRANSIT_CLASS.test(r.cls); });
+    return { key: P.key(lat, lng), lat: +(+lat).toFixed(3), lng: +(+lng).toFixed(3), name: pick ? pick.name : (a10 ? a10.name : null), area: a10 ? a10.name : null,
+      city: city ? (city["name:en"] || city.name) : null, country: ctry ? (ctry["name:en"] || ctry.name) : null, country_code: ctry && ctry["ISO3166-1"] ? String(ctry["ISO3166-1"]).toUpperCase() : null,
+      osm_class: pick ? pick.cls : null, transit: allTransit };
   };
   P.reverseUrl = function (lat, lng) { return "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=17&accept-language=en&lat=" + (+lat).toFixed(4) + "&lon=" + (+lng).toFixed(4); };
 
@@ -123,6 +177,16 @@
     var vis = (raw.visits || []).filter(function (v) { return !v.archived_at; }).map(function (v) { return { start: P.ms(v.start_time), end: P.ms(v.end_time), lat: +v.lat, lng: +v.lng, source: v.source || "import", semantic: v.semantic_type || null }; }).filter(function (v) { return clipTo(v, a, b); });
     var trp = (raw.trips || []).filter(function (t) { return !t.archived_at; }).map(function (t) { return { start: P.ms(t.start_time), end: P.ms(t.end_time), from: { lat: t.start_lat, lng: t.start_lng }, to: { lat: t.end_lat, lng: t.end_lng }, distance_m: t.distance_m, mode: t.mode, source: t.source || "import" }; }).filter(function (t) { return clipTo(t, a, b); });
     var src = vis.length ? "import" : null;
+    if (vis.length) {
+      // V2.9.1: live points (OwnTracks, app GPS) fill the hours the import does not cover (the import usually ends
+      // days before today). A point inside an imported stay or trip is skipped, so a stay is never counted twice.
+      var spans = vis.concat(trp), liveOnly = (raw.pings || []).filter(function (p) { var t = P.ms(p.recorded_at); return p.source !== "import" && t >= a - 3600000 && t <= b && !P.covered(t, spans); });
+      if (liveOnly.length) {
+        var lg = P.group(liveOnly), clash = function (x) { return spans.some(function (v) { return x.start < v.end && x.end > v.start; }); };
+        var addS = lg.stays.filter(function (v) { return clipTo(v, a, b) && !clash(v); }), addT = lg.trips.filter(function (t) { return clipTo(t, a, b) && !clash(t); });
+        if (addS.length || addT.length) { vis = vis.concat(addS.map(function (v) { v.source = v.source || "live"; return v; })); trp = trp.concat(addT); src = "import+live"; }
+      }
+    }
     if (!vis.length) {
       var pts = (raw.pings || []).filter(function (p) { var t = P.ms(p.recorded_at); return t >= a - 3600000 && t <= b; });
       var gr = P.group(pts); vis = gr.stays.filter(function (v) { return clipTo(v, a, b); }); trp = gr.trips.filter(function (t) { return clipTo(t, a, b); });
@@ -144,6 +208,9 @@
     return { date: d, stays: stays, trips: trips, source: src };
   };
 
+  /* Is time t (ms) inside one of the spans ({start,end} in ms), give or take 5 minutes? */
+  P.covered = function (t, spans) { for (var i = 0; i < (spans || []).length; i++) if (t >= spans[i].start - 300000 && t <= spans[i].end + 300000) return true; return false; };
+
   /* Which spots of a day still need a reverse lookup (not near a saved place, not cached). */
   P.missing = function (stays, places, names) {
     var m = Array.isArray(names) ? P.namesMap(names) : (names || {}), out = {};
@@ -161,8 +228,8 @@
     // day (the first one before it), else the saved Home place. So a day at the old flat is "home", not "around".
     var homes = segs.filter(function (s) { return s.home; }).sort(function (a, b) { return a.start - b.start; });
     var homeAt = function (t) { var h = null; for (var i = 0; i < homes.length; i++) { if (homes[i].start <= t) h = homes[i]; else break; } h = h || homes[0]; return h ? { lat: h.lat, lng: h.lng } : home; };
-    var visDays = {}; segs.forEach(function (s) { for (var d = P.date(s.start); d <= P.date(s.end); d = P.addDays(d, 1)) visDays[d] = 1; });
-    var livePts = (raw.pings || []).filter(function (p) { return !visDays[P.date(p.recorded_at)] && p.source !== "import"; });
+    // V2.9.1: live points count wherever no imported stay covers them (before: only on days without any visit)
+    var livePts = (raw.pings || []).filter(function (p) { return p.source !== "import" && !P.covered(P.ms(p.recorded_at), segs); });
     segs = segs.concat(P.group(livePts).stays);
     var days = {};
     segs.forEach(function (s) {
@@ -230,8 +297,9 @@
       if (v.archived_at) return; var d = P.date(v.start_time); if ((o.from && d < o.from) || (o.to && d > o.to)) return;
       var lat = +v.lat, lng = +v.lng, h = Math.max(0, (P.ms(v.end_time) - P.ms(v.start_time)) / 3600000), c = null;
       // V2.7: a stay within 75 m of a saved place belongs to that place (the nearest), wherever the other stays drift
-      var sp = null, sd = P.MATCH_RADIUS; saved.forEach(function (p) { var dd = P.dist(lat, lng, +p.lat, +p.lng); if (dd <= sd) { sd = dd; sp = p; } });
-      if (sp) { var pk = sp.id || sp.name; c = byPlace[pk]; if (!c) { c = byPlace[pk] = { lat: +sp.lat, lng: +sp.lng, n: 0, hours: 0, first: d, last: d, homeN: 0, homeLast: null, fixed: true }; cl.push(c); } }
+      // V2.9.1: a saved home reaches 120 m (a flat's stays drift to the street corner), other saved places 75 m
+      var sp = null, sd = Infinity; saved.forEach(function (p) { var dd = P.dist(lat, lng, +p.lat, +p.lng), lim = P.isHomePlace(p) ? P.HOME_RADIUS : P.MATCH_RADIUS; if (dd <= lim && dd < sd) { sd = dd; sp = p; } });
+      if (sp) { var pk = sp.id || sp.name; c = byPlace[pk]; if (!c) { c = byPlace[pk] = { lat: +sp.lat, lng: +sp.lng, n: 0, hours: 0, first: d, last: d, homeN: 0, homeLast: null, fixed: true, fixedPlace: sp }; cl.push(c); } }
       else for (var i = 0; i < cl.length; i++) if (!cl[i].fixed && P.dist(cl[i].lat, cl[i].lng, lat, lng) <= P.NAME_RADIUS) { c = cl[i]; break; }
       if (!c) { c = { lat: lat, lng: lng, n: 0, hours: 0, first: d, last: d, homeN: 0, homeLast: null }; cl.push(c); }
       c.n++; c.hours += h; if (d < c.first) c.first = d; if (d > c.last) c.last = d;
@@ -240,7 +308,9 @@
     });
     var MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], my = function (d) { return MONS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); };
     var rows = cl.map(function (c) {
-      var nm = P.name(c.lat, c.lng, places, map, o), r = { key: P.key(c.lat, c.lng), lat: c.lat, lng: c.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, visits: c.n, first: c.first, last: c.last, hours: c.hours, homeN: c.homeN, homeLast: c.homeLast };
+      var nm = c.fixedPlace ? { name: c.fixedPlace.name, kind: "place", place_id: c.fixedPlace.id || null, liked: !!c.fixedPlace.liked && c.fixedPlace.status !== "want_to_go" } : P.name(c.lat, c.lng, places, map, o);
+      var r = { key: P.key(c.lat, c.lng), lat: c.lat, lng: c.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, visits: c.n, first: c.first, last: c.last, hours: c.hours, homeN: c.homeN, homeLast: c.homeLast, area: nm.area || null, city: nm.city || null };
+      if (nm.transit) r.travel = true;
       // V2.7: a home before the saved Home (Google marked most stays there as home): "Former home · <street>, until <month>"
       if (nm.kind !== "place" && c.homeN >= 5 && c.homeN >= c.n / 2) { r.formerHome = true; r.name = "Former home" + (nm.kind === "area" ? " · " + nm.name : "") + " (until " + my(c.homeLast) + ")"; r.kind = "home"; }
       return r;
@@ -249,7 +319,54 @@
     var bySaved = {}, out = [];
     rows.forEach(function (r) { var k = r.kind === "place" ? r.place_id || "n:" + r.name : null; if (!k) { out.push(r); return; } var m = bySaved[k]; if (!m) { bySaved[k] = r; out.push(r); return; }
       var t = m.visits + r.visits; m.lat = (m.lat * m.visits + r.lat * r.visits) / t; m.lng = (m.lng * m.visits + r.lng * r.visits) / t; m.visits = t; m.hours += r.hours; if (r.first < m.first) m.first = r.first; if (r.last > m.last) m.last = r.last; });
-    return out.filter(function (r) { return r.visits > (o.min || 1); }).map(function (r) { r.hours = Math.round(r.hours * 10) / 10; delete r.homeN; delete r.homeLast; return r; }).sort(function (a, b) { return b.visits - a.visits || b.hours - a.hours; });
+    // V2.9.1: the same name within 150 m is one row (a street's stays split into two clusters); far apart, the district
+    // (or the city) tells them apart. Unknown places are never merged by name.
+    var merged = [], byName = {};
+    out.forEach(function (r) {
+      if (r.kind === "unknown" || r.kind === "place") { merged.push(r); return; }
+      var list = byName[r.name] || (byName[r.name] = []), m = null;
+      for (var i = 0; i < list.length; i++) if (P.dist(list[i].lat, list[i].lng, r.lat, r.lng) <= P.SAME_NAME_M) { m = list[i]; break; }
+      if (!m) { list.push(r); merged.push(r); return; }
+      var t = m.visits + r.visits; m.lat = (m.lat * m.visits + r.lat * r.visits) / t; m.lng = (m.lng * m.visits + r.lng * r.visits) / t; m.visits = t; m.hours += r.hours;
+      if (r.first < m.first) m.first = r.first; if (r.last > m.last) m.last = r.last; m.travel = m.travel && r.travel; m.formerHome = m.formerHome || r.formerHome;
+    });
+    var kept = merged.filter(function (r) { return r.visits > (o.min || 1) && (o.withTravel || !r.travel); });
+    Object.keys(byName).forEach(function (n) {
+      var list = byName[n].filter(function (r) { return kept.indexOf(r) >= 0; }); if (list.length < 2) return;
+      list.sort(function (a, b) { return b.visits - a.visits; });
+      var tags = list.map(function (r) { return r.area || r.city || null; }), uniq = tags.filter(function (x, i) { return x && tags.indexOf(x) === i; });
+      // same district too: two rows say which end of the street they are (north / south, east / west); more are numbered
+      var dir = null;
+      if (uniq.length !== list.length && list.length === 2) { var a0 = list[0], a1 = list[1], ns = Math.abs(a0.lat - a1.lat) * 111000, ew = Math.abs(a0.lng - a1.lng) * 111000 * Math.cos(a0.lat * Math.PI / 180);
+        dir = ns >= ew ? (a0.lat > a1.lat ? ["north", "south"] : ["south", "north"]) : (a0.lng > a1.lng ? ["east", "west"] : ["west", "east"]); }
+      list.forEach(function (r, i) { var q = tags[i] && uniq.length === list.length ? tags[i] : dir ? dir[i] : (i ? String(i + 1) : null); if (q && !r.formerHome) r.name = n + " (" + q + ")"; });
+    });
+    return kept.map(function (r) { r.hours = Math.round(r.hours * 10) / 10; delete r.homeN; delete r.homeLast; if (!o.withTravel) delete r.travel; return r; }).sort(function (a, b) { return b.visits - a.visits || b.hours - a.hours; });
+  };
+  /* V2.9.1 Family Saturdays: the Saturday evenings (16:00–24:00 Berlin, an hour or more) spent at one place this year.
+     stays: [{ start_time|start, end_time|end, lat, lng }] (imported visits and stays from live points). A Saturday with a
+     stay more than 50 km from the place is excused (a trip); one without any location data is unknown; neither breaks
+     the streak. Returns { weeks: [{ date, state: "there" | "away" | "missed" | "unknown" | "future" }], total, streak }. */
+  P.saturdays = function (stays, place, year, today) {
+    var by = {}, out = [], total = 0;
+    (stays || []).forEach(function (v) {
+      if (v.archived_at || v.lat == null) return;
+      var s = P.ms(v.start_time || v.start), e = P.ms(v.end_time || v.end); if (!(e > s)) return;
+      for (var d = P.date(s); d <= P.date(e); d = P.addDays(d, 1)) {
+        if (d.slice(0, 4) !== String(year) || new Date(d + "T12:00:00Z").getUTCDay() !== 6) continue;
+        var b = by[d] || (by[d] = { data: true, there: 0, away: false }), dist = P.dist(+v.lat, +v.lng, +place.lat, +place.lng);
+        if (dist > P.AWAY_KM * 1000) b.away = true;
+        if (dist <= P.NAME_RADIUS) { var w0 = P.dayStart(d) + 16 * 3600000, w1 = P.dayStart(P.addDays(d, 1)); b.there += Math.max(0, Math.min(e, w1) - Math.max(s, w0)); }
+      }
+    });
+    var first = year + "-01-01", x = new Date(first + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + ((6 - x.getUTCDay() + 7) % 7));
+    for (var d = x.toISOString().slice(0, 10); d.slice(0, 4) === String(year); d = P.addDays(d, 7)) {
+      var b = by[d], st = d > today ? "future" : b && b.there >= 3600000 ? "there" : b && b.away ? "away" : d === today ? "future" : b && b.data ? "missed" : "unknown";
+      if (st === "there") total++; out.push({ date: d, state: st });
+    }
+    var streak = 0;
+    for (var i = out.length - 1; i >= 0; i--) { var s2 = out[i].state; if (s2 === "future" || s2 === "away" || s2 === "unknown") continue; if (s2 === "there") streak++; else break; }
+    return { weeks: out, total: total, streak: streak };
   };
   /* Hours per saved place per week or month: { rows: [{ place, periods: { "2026-W48" | "2026-11": hours } }] }. */
   P.timeAt = function (visits, places, by, o) {

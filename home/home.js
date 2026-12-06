@@ -1,5 +1,9 @@
-/* Home: the Character page (Planner V2). Six stat tiles, one per pillar, then today's main thing and the next
-   few tasks from Things.
+/* Home (V2.9.1): three answers, top to bottom: How am I today (the 3D body, sleep, mood, Body Battery, the Spirit word),
+   What needs me (today as a timeline), How is the week going (one row per pillar). Built by PPHomeBrief
+   (supabase/functions/_shared/home.js), the same code the connector speaks from. See H.mount below.
+
+   The Character view (V2): six stat tiles, one per pillar, then today's main thing and the next
+   few tasks from Things. Now its own small view, opened from the link at the bottom of Home (H.mountCharacter).
 
    Home knows nothing about any pillar. It gets the list of pillars and, for each, calls the pillar's stat function
    (get_<pillar>_stat, see supabase/functions/_shared/pillars.js for the contract). A pillar without a function,
@@ -30,7 +34,8 @@
   function hideOn() { try { return localStorage.getItem("pp_hide_amounts") !== "0"; } catch (e) { return true; } }
   /* the shared depth tokens (shared/ui/tokens.css), found next to this page's own stylesheet */
   function uiTokens(o) { var c = (o && o.css) || "home/home.css", q = c.indexOf("?") >= 0 ? c.slice(c.indexOf("?")) : ""; return c.replace(/home\/home\.css.*$/, "shared/ui/tokens.css") + q; }
-  H.mount = function (host, o) {
+  /* V2.9.1: the Character grid moved to its own small view (the link at the bottom of Home); Home itself is H.mount below */
+  H.mountCharacter = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light";
     var S = { stats: {}, pending: {}, things: null, unblur: false, today: o.today || "" };
@@ -90,6 +95,163 @@
       state: function () { return { stats: S.stats, pillars: pillars.map(function (p) { return p.key; }) }; }
     };
   };
+
+  /* ---------------- Home (V2.9.1): three answers ----------------
+     o.load.how()   → PPHomeBrief.howAmI(...)        block 1 (the four lines; the 3D body loads after everything else)
+     o.load.needs() → PPHomeBrief.needsMe(...)       block 2 (rebuilt on every update: it reads the page's own data)
+     o.load.week()  → PPHomeBrief.week(...)          block 3
+     o.load.extras()→ { sync, since, nudge }         the thin sync line on top, one "since yesterday" line, the 21:00 nudge
+     o.body3d(el, theme, ready) → mounts the small turning body into el (lazy, after the blocks), calls ready() once it shows; o.onOpenBody() opens Health › Body
+     o.onToggle(id, repeats), o.onOpenItem(id), o.onOpenPillar(key), o.onOpenThings()
+     o.character: the options for H.mountCharacter (the Character view, opened from the link at the bottom)
+     Each block draws as soon as its own data is in; a missing number reads "not in yet", never 0. */
+  var NOT_IN = "not in yet";
+  H.mount = function (host, o) {
+    o = o || {};
+    var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light", L = o.load || {};
+    var S = { how: null, needs: null, week: null, extras: null, err: {}, view: "home", today: o.today || "", body: "wait", charHandle: null, scrolled: false };
+    root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + esc(uiTokens(o)) + '"><link rel="stylesheet" href="' + esc(o.css || "home/home.css") + '"><div class="hm ppui hb" data-theme="' + theme + '"></div>';
+    var hm = root.querySelector(".hm");
+    var call = function (name) { var a = [].slice.call(arguments, 1); return Promise.resolve(o[name] ? o[name].apply(null, a) : null); };
+    var dateLine = function () { var d = S.today ? new Date(S.today + "T12:00:00") : new Date(); return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }); };
+    var wait = function (t) { return '<p class="wait" role="status">' + esc(t || "Reading…") + "</p>"; };
+
+    /* block 1: how am I today */
+    function howHTML() {
+      var h = S.how, lines = h ? h.lines : [{ key: "sleep", label: "Sleep" }, { key: "mood", label: "Mood" }, { key: "body_battery", label: "Body Battery" }, { key: "spirit", label: "Spirit" }];
+      return '<section class="card how" aria-labelledby="hbHow"><h2 id="hbHow" class="eyebrow">How am I today</h2><div class="howin">' +
+        '<div class="model" role="button" tabindex="0" data-act="body" aria-label="The body, recovery view. Opens Health, Body."><span class="mslot" aria-hidden="true"></span>' + (S.body === "on" ? "" : '<span class="msil" aria-hidden="true">' + SIL + "</span>") + '<span class="mcap">Body</span></div>' +
+        '<dl class="lines">' + lines.map(function (l) {
+          var v = !h ? (S.err.how ? NOT_IN : "…") : l.value, miss = !h ? !!S.err.how : l.missing;
+          return '<div class="ln' + (miss ? " miss" : "") + '"><dt>' + esc(l.label) + "</dt><dd><b>" + esc(v) + "</b>" + (l.note ? " <small>" + esc(l.note) + "</small>" : "") + "</dd></div>";
+        }).join("") + "</dl></div></section>";
+    }
+    /* block 2: what needs me */
+    var MIN_H = 32;   // px per hour
+    function needsHTML() {
+      var n = S.needs;
+      if (!n) return '<section class="card needs" aria-labelledby="hbNeeds"><h2 id="hbNeeds" class="eyebrow">What needs me</h2>' + (S.err.needs ? '<p class="none">Today could not be read.</p>' : wait()) + "</section>";
+      var tl = n.timeline || [], first = tl.length ? tl[0].startMin : 9 * 60, lastEnd = 0;
+      tl.forEach(function (x) { lastEnd = Math.max(lastEnd, x.endMin != null ? x.endMin : x.startMin + 30); });
+      var from = Math.floor(Math.min(first, n.nowMin != null ? n.nowMin : first, 7 * 60) / 60), to = Math.ceil(Math.max(lastEnd, n.nowMin != null ? n.nowMin + 30 : 0, 21 * 60) / 60);
+      to = Math.min(24, Math.max(to, from + 4));
+      var y = function (m) { return ((m - from * 60) / 60 * MIN_H).toFixed(1); }, H = (to - from) * MIN_H;
+      var hours = ""; for (var hh = from; hh <= to; hh++) hours += '<span class="hr" style="top:' + y(hh * 60) + 'px">' + (hh < 10 ? "0" : "") + hh + ":00</span>";
+      // lanes for bars that overlap (the work block keeps its own thin band)
+      var lanes = [], bars = tl.filter(function (x) { return !x.point && x.kind !== "work"; });
+      bars.forEach(function (b) { var i = 0; while (lanes[i] != null && lanes[i] > b.startMin) i++; lanes[i] = b.endMin; b._lane = i; });
+      var nl = Math.max(1, lanes.length), wpc = 100 / nl;
+      var item = function (x) {
+        var cls = (x.past ? " past" : "") + (x.done ? " done" : ""), st = tok(x.token || "none");
+        if (x.kind === "work") return '<div class="wk' + cls + '" style="' + st + ";top:" + y(x.startMin) + "px;height:" + Math.max(14, y(x.endMin) - y(x.startMin)) + 'px" title="Work ' + esc(x.start + "–" + x.end) + '"><span>Work ' + esc(x.start + "–" + x.end) + "</span></div>";
+        if (x.point) return '<div class="pt' + cls + '" style="' + st + ";top:" + y(x.startMin) + 'px">' + tick(x) + '<button type="button" class="it" data-item="' + esc(x.id || "") + '">' + (tick(x) ? "" : '<i class="dot"></i>') + "<time>" + esc(x.start) + "</time> " + esc(x.title) + "</button></div>";
+        var top = +y(x.startMin), hgt = Math.max(20, +y(x.endMin) - top);
+        return '<button type="button" class="bar' + cls + '" data-item="' + esc(x.id || "") + '" style="' + st + ";top:" + top + "px;height:" + hgt + "px;left:calc(" + (x._lane * wpc) + "% + 2px);width:calc(" + wpc + '% - 4px)"><time>' + esc(x.start + "–" + x.end) + "</time> <b>" + esc(x.title) + "</b></button>";
+      };
+      var now = n.nowMin != null && n.nowMin >= from * 60 && n.nowMin <= to * 60 ? '<div class="now" style="top:' + y(n.nowMin) + 'px" aria-label="Now, ' + esc(n.now) + '"><span>now ' + esc(n.now) + "</span></div>" : "";
+      var past = n.nowMin != null ? '<div class="pastshade" style="height:' + Math.max(0, Math.min(H, +y(n.nowMin))) + 'px"></div>' : "";
+      var od = n.overdue && n.overdue.count ? '<div class="od"><b>' + n.overdue.count + " overdue</b>" + n.overdue.top.map(function (t) { return '<button type="button" class="chip" data-item="' + esc(t.id || "") + '">' + esc(t.title) + "</button>"; }).join("") + (n.overdue.count > 3 ? '<button type="button" class="more" data-act="things">all in Things</button>' : "") + "</div>" : "";
+      var wt = n.waiting ? '<p class="waiting"><b>Waiting on you:</b> ' + esc(n.waiting.line) + "</p>" : "";
+      var main = n.main ? '<p class="mainline"><span aria-hidden="true">★</span> Main thing: <button type="button" data-item="' + esc(n.main.id || "") + '">' + esc(n.main.title) + "</button></p>" : "";
+      var ad = n.all_day && n.all_day.length ? '<p class="allday">All day: ' + n.all_day.map(function (x) { return '<button type="button" data-item="' + esc(x.id || "") + '" style="' + tok(x.token || "none") + '"><i class="dot"></i>' + esc(x.title) + "</button>"; }).join(" ") + "</p>" : "";
+      var un = n.untimed && n.untimed.length ? '<div class="untimed"><p class="lab2">No time set</p><ul>' + n.untimed.slice(0, 6).map(function (x) { return '<li style="' + tok(x.token || "none") + '">' + tick(x) + '<button type="button" class="it" data-item="' + esc(x.id || "") + '"><i class="dot"></i>' + esc(x.title) + "</button></li>"; }).join("") + "</ul>" + (n.untimed.length > 6 ? '<button type="button" class="more" data-act="things">+' + (n.untimed.length - 6) + " more in Things</button>" : "") + "</div>" : "";
+      var body = n.empty && !tl.length ? '<p class="calm">' + esc(n.empty_line) + "</p>" :
+        '<div class="tlwrap" tabindex="0" aria-label="Today, from morning to evening"><div class="tl" style="height:' + H + 'px">' + '<div class="hours" aria-hidden="true">' + hours + '</div><div class="track">' + past + tl.filter(function (x) { return x.kind === "work"; }).map(item).join("") +
+        '<div class="lanes">' + bars.map(item).join("") + "</div>" + tl.filter(function (x) { return x.point; }).map(item).join("") + now + "</div></div></div>" + (n.empty ? '<p class="calm">' + esc(n.empty_line) + "</p>" : "");
+      return '<section class="card needs" aria-labelledby="hbNeeds"><h2 id="hbNeeds" class="eyebrow">What needs me</h2>' + main + ad + body + un + od + wt + "</section>";
+    }
+    function tick(x) {
+      if (!x.id || x.kind === "event" || x.kind === "block" || x.kind === "work" || x.kind === "habit") return "";
+      return '<button type="button" class="tick' + (x.done ? " on" : "") + '" data-tick="' + esc(x.id) + '"' + (x.repeats ? ' data-rep="1"' : "") + ' aria-pressed="' + !!x.done + '" aria-label="' + (x.done ? "Done: " : "Tick off: ") + esc(x.title) + '"><span aria-hidden="true">' + (x.done ? "✓" : "") + "</span></button>";
+    }
+    /* block 3: how is the week going */
+    function weekHTML() {
+      var w = S.week;
+      var head = '<section class="card week" aria-labelledby="hbWeek"><h2 id="hbWeek" class="eyebrow">How is the week going</h2>';
+      if (!w) return head + (S.err.week ? '<p class="none">The week could not be read.</p>' : wait()) + "</section>";
+      return head + '<ul class="rows">' + w.map(function (r) {
+        var line = r.line.indexOf(r.name + ": ") === 0 ? r.line.slice(r.name.length + 2) : r.line;
+        var bar = r.status === "ok" && r.bar ? '<span class="trk" aria-hidden="true"><span class="fill" style="width:' + r.bar.value + '%"></span>' + (r.bar.usual != null ? '<span class="usual" style="left:' + r.bar.usual + '%"></span>' : "") + "</span>" : '<span class="trk empty" aria-hidden="true"></span>';
+        return '<li><button type="button" class="pr ' + esc(r.status) + '" data-pillar="' + esc(r.pillar) + '" style="' + tok(r.token || "none") + '" aria-label="' + esc(r.line + ". Opens " + r.name + ".") + '"><span class="pn"><i class="dot"></i>' + esc(r.name) + "</span>" + bar +
+          '<span class="ps">' + (r.status === "coming" ? '<span class="tag">coming</span>' : esc(line)) + "</span></button></li>";
+      }).join("") + '</ul><p class="legend"><span class="lgfill" aria-hidden="true"></span> this week so far <span class="lgmark" aria-hidden="true"></span> my usual week (last eight weeks)</p></section>';
+    }
+    function topHTML() { var x = S.extras; return x && x.sync ? '<p class="syncline" role="status">' + esc(x.sync.line) + "</p>" : ""; }
+    function tailHTML() {
+      var x = S.extras || {};
+      return (x.since ? '<p class="since">' + esc(x.since.line) + "</p>" : "") + (x.nudge ? '<p class="nudge">' + esc(x.nudge) + "</p>" : "") +
+        '<p class="charlink"><button type="button" class="pp-link" data-act="character">The Character view: one stat per pillar</button></p>';
+    }
+    function draw() {
+      hm.dataset.theme = theme;
+      if (S.view === "character") return drawCharacter();
+      var sc = hm.querySelector(".tlwrap"), st = sc ? sc.scrollTop : null;
+      hm.innerHTML = '<div class="wrap bw">' + '<div class="top-sync">' + topHTML() + "</div>" + '<header class="top hbtop"><h1>Today <span class="sub">' + esc(dateLine()) + "</span></h1></header>" +
+        '<div class="hb-grid"><div class="b1">' + howHTML() + '</div><div class="b2">' + needsHTML() + '</div><div class="b3">' + weekHTML() + "</div></div>" + '<div class="tail">' + tailHTML() + "</div></div>";
+      keepBody();
+      var sc2 = hm.querySelector(".tlwrap");
+      if (sc2) { if (st != null && S.scrolled) sc2.scrollTop = st; else if (S.needs && S.needs.nowMin != null) { var nowEl = sc2.querySelector(".now"); if (nowEl) { sc2.scrollTop = Math.max(0, nowEl.offsetTop - 70); S.scrolled = true; } } }
+    }
+    function part(sel, html) { var el = hm.querySelector(sel); if (!el) return draw(); var sc = el.querySelector(".tlwrap"), st = sc ? sc.scrollTop : null; el.innerHTML = html; keepBody(); var sc2 = el.querySelector(".tlwrap"); if (sc2) { if (st != null && S.scrolled) sc2.scrollTop = st; else { var nowEl = sc2.querySelector(".now"); if (nowEl) { sc2.scrollTop = Math.max(0, nowEl.offsetTop - 70); S.scrolled = true; } } } }
+    // the WebGL canvas survives redraws: the viewer's element moves into the new slot
+    function keepBody() { var slot = hm.querySelector(".mslot"); if (!slot) return; if (!S.vel) S.vel = slot.firstChild || null; else if (S.vel.parentNode !== slot) slot.appendChild(S.vel); }
+    function drawCharacter() {
+      hm.innerHTML = '<div class="wrap bw"><p class="back"><button type="button" class="btn" data-act="home">← Home</button></p><div class="charhost"></div></div>';
+      S.charHandle = H.mountCharacter(hm.querySelector(".charhost"), Object.assign({}, o.character || {}, { css: o.css, areasCss: o.areasCss, theme: theme, today: S.today, pillars: o.pillars || [], title: "Character" }));
+    }
+    function load(which) {
+      var go = function (k, sel, html) {
+        if (!L[k]) { S.err[k] = true; return Promise.resolve(); }
+        return Promise.resolve().then(function () { return L[k](); }).then(function (v) { S[k] = v; S.err[k] = false; }, function (e) { S.err[k] = true; if (window.console) console.warn("Home: " + k, e); })
+          .then(function () { if (S.view === "home") part(sel, html()); });
+      };
+      var all = [];
+      if (which.needs) all.push(go("needs", ".b2", needsHTML));
+      if (which.how) all.push(go("how", ".b1", howHTML));
+      if (which.week) all.push(go("week", ".b3", weekHTML));
+      if (which.extras) all.push(go("extras", ".tail", tailHTML).then(function () { if (S.view === "home") part(".top-sync", topHTML()); }));
+      return Promise.all(all);
+    }
+    /* the 3D body: only after the blocks are in (or after 2.5 s), when the browser is idle; never on the first screen's path */
+    function body3d() {
+      if (S.body !== "wait" || !o.body3d) return; S.body = "loading";
+      var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 300); };
+      idle(function () {
+        var slot = hm.querySelector(".mslot"); if (!slot || S.view !== "home") { S.body = "wait"; return; }
+        // the quiet figure stays until the model is ready (or for good when it cannot load)
+        var ready = function () { S.body = "on"; S.vel = slot.firstChild || S.vel; keepBody(); var s = hm.querySelector(".msil"); if (s) s.remove(); };
+        Promise.resolve(o.body3d(slot, theme, ready)).then(function (ok) { if (!ok) S.body = "off"; }, function () { S.body = "off"; });
+      }, { timeout: 4000 });
+    }
+    root.addEventListener("keydown", function (e) { var m = e.target.closest && e.target.closest('[data-act="body"]'); if (m && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); call("onOpenBody"); } });
+    root.addEventListener("click", function (e) {
+      if (e.target.closest('[data-act="body"]')) return call("onOpenBody");
+      var t = e.target.closest("button"); if (!t) return;
+      if (t.dataset.tick) { t.disabled = true; call("onToggle", t.dataset.tick, !!t.dataset.rep).then(function () { t.disabled = false; }, function () { t.disabled = false; }); return; }
+      if (t.dataset.act === "character") { S.view = "character"; draw(); return; }
+      if (t.dataset.act === "home") { S.view = "home"; S.charHandle = null; draw(); return; }
+      if (t.dataset.act === "things") return call("onOpenThings");
+      if (t.dataset.pillar && t.closest(".week")) return call("onOpenPillar", t.dataset.pillar);
+      if (t.dataset.item) return call("onOpenItem", t.dataset.item);
+    });
+    root.addEventListener("scroll", function (e) { if (e.target && e.target.classList && e.target.classList.contains("tlwrap")) S.scrolled = true; }, true);
+    draw();
+    var first = load({ needs: true, how: true, week: true, extras: true });
+    var t25 = setTimeout(body3d, 2500); first.then(function () { clearTimeout(t25); body3d(); });
+    return {
+      update: function (d) {
+        d = d || {}; if (d.theme && d.theme !== theme) { theme = d.theme; if (o.onTheme) o.onTheme(theme); }
+        if (d.today && d.today !== S.today) { S.today = d.today; d.refresh = true; }
+        if (d.pillars) o.pillars = d.pillars;
+        if (S.view === "character") { if (S.charHandle) S.charHandle.update({ theme: theme, today: S.today, pillars: o.pillars, refresh: d.refresh }); return; }
+        hm.dataset.theme = theme;
+        load(d.refresh ? { needs: true, how: true, week: true, extras: true } : { needs: true });
+      },
+      state: function () { return { view: S.view, how: S.how, needs: S.needs, week: S.week, extras: S.extras, body: S.body }; }
+    };
+  };
+  // a quiet figure while the 3D body loads (or when the device cannot show it)
+  var SIL = '<svg viewBox="0 0 40 100" fill="currentColor"><circle cx="20" cy="9" r="7"/><path d="M11 19h18l4 30-4 1-3-22v70h-5V60h-2v38h-5V28L11 50l-4-1z"/></svg>';
 
   /* ---------------- a plain page: what will come, and what already exists ---------------- */
   var G = window.PPPillarPage = {};
