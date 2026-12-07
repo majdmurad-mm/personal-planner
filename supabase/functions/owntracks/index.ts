@@ -5,9 +5,10 @@
 // hex), which the owner makes on Places and map (the password is shown once there and never stored).
 // - Anything without valid Basic auth: 401. Wrong method: 405. Too large: 413. Too many requests: 429.
 // - Paused (location_settings.paused): the ping is accepted and ignored.
-// - Location messages are written to gps_pings with source 'owntracks'. Other message types are acknowledged.
+// - Location messages are written to gps_pings with source 'owntracks', one row per fix (V2.9.6: a resend of the same
+//   fix moves last_seen_at instead of adding a copy). Other message types are acknowledged.
 // - Retention: when retention_months is set, raw points older than that are deleted at most once a day, after their
-//   stays are kept in location_visits (source 'owntracks-kept'). Nothing is deleted while it is empty.
+//   stays are kept in location_visits (source 'live'; V2.9.6, was 'owntracks-kept'). Nothing is deleted while it is empty.
 // - Logs never contain coordinates, usernames or passwords: only counts and status words.
 // The response is a JSON array ([]), which is what OwnTracks expects.
 import { createClient } from "@supabase/supabase-js";
@@ -49,15 +50,15 @@ async function prune(s: any) {
   if (s.last_pruned_at && now - Date.parse(s.last_pruned_at) < dayMs) return;
   const cutoff = new Date(now - s.retention_months * 30.44 * dayMs).toISOString();
   // keep the stays of the points about to go (days that have no visits yet)
-  const old = await db.from("gps_pings").select("recorded_at,lat,lng,source").eq("user_id", s.user_id).lt("recorded_at", cutoff).order("recorded_at").limit(20000);
+  const old = await db.from("gps_pings").select("recorded_at,lat,lng,source,last_seen_at").eq("user_id", s.user_id).lt("recorded_at", cutoff).order("recorded_at").limit(20000);
   if (old.error) { console.log("prune: read failed"); return; }
   const pts = old.data || [];
   if (pts.length) {
     // imported points' days already have their visits (location_visits from Google): keep stays of the live points only
     // deno-lint-ignore no-explicit-any
-    const g = PP.group(pts.filter((p: any) => p.source !== "import"));
+    const g = PP.group(pts.filter((p: any) => p.source !== "import"), { now: Date.parse(cutoff) });
     // deno-lint-ignore no-explicit-any
-    const rows = g.stays.map((v: any) => ({ user_id: s.user_id, start_time: new Date(v.start).toISOString(), end_time: new Date(v.end).toISOString(), lat: v.lat, lng: v.lng, source: "owntracks-kept" }));
+    const rows = g.stays.map((v: any) => ({ user_id: s.user_id, start_time: new Date(v.start).toISOString(), end_time: new Date(v.end).toISOString(), lat: v.lat, lng: v.lng, source: "live" }));
     for (let i = 0; i < rows.length; i += 500) {
       const up = await db.from("location_visits").upsert(rows.slice(i, i + 500), { onConflict: "user_id,start_time", ignoreDuplicates: true });
       if (up.error) { console.log("prune: keeping stays failed, nothing deleted"); return; }
@@ -103,12 +104,28 @@ Deno.serve(async (req: Request) => {
     const t = tst * 1000; if (t > now + 10 * 60000 || t < now - 365 * 86400000) return null;   // no future points, nothing older than a year
     return { user_id: s.user_id, lat, lng, recorded_at: new Date(t).toISOString(), source: "owntracks", accuracy: isFinite(+m.acc) ? +m.acc : null };
   }).filter(Boolean);
-  if (rows.length) {
-    const ins = await db.from("gps_pings").insert(rows);
-    if (ins.error) { console.log("insert: failed"); return reply(500, { error: "could not save" }); }
-    await db.from("location_settings").update({ last_ping_at: new Date().toISOString() }).eq("user_id", s.user_id);
+  // V2.9.6: one row per fix. OwnTracks resends the last fix (same tst) while the phone does not move: a resend only
+  // moves that row's last_seen_at forward ("still here at"); a new fix is a new row (received_at = its arrival).
+  const nowIso = new Date().toISOString();
+  let added = 0, resent = 0;
+  // deno-lint-ignore no-explicit-any
+  for (const row of rows as any[]) {
+    const same = await db.from("gps_pings").select("id,lat,lng").eq("user_id", s.user_id).eq("source", "owntracks").eq("recorded_at", row.recorded_at).limit(10);
+    if (same.error) { console.log("read: failed"); return reply(500, { error: "could not save" }); }
+    // deno-lint-ignore no-explicit-any
+    const hit = (same.data || []).find((x: any) => Math.round(x.lat * 1e5) === Math.round(row.lat * 1e5) && Math.round(x.lng * 1e5) === Math.round(row.lng * 1e5));
+    if (hit) { await db.from("gps_pings").update({ last_seen_at: nowIso }).eq("id", hit.id); resent++; continue; }
+    const ins = await db.from("gps_pings").insert({ ...row, received_at: nowIso, last_seen_at: nowIso });
+    if (ins.error) {
+      if (ins.error.code === "23505") { await db.from("gps_pings").update({ last_seen_at: nowIso }).eq("user_id", s.user_id).eq("source", "owntracks").eq("recorded_at", row.recorded_at); resent++; continue; }   // a copy arrived at the same moment
+      console.log("insert: failed"); return reply(500, { error: "could not save" });
+    }
+    added++;
   }
-  console.log("ok: " + rows.length + " of " + msgs.length + " saved");
+  // posts received today (Berlin), for get_sync_status.owntracks
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
+  await db.from("location_settings").update({ last_ping_at: nowIso, post_day: today, post_count: s.post_day === today ? (s.post_count || 0) + 1 : 1 }).eq("user_id", s.user_id);
+  console.log("ok: " + added + " new, " + resent + " resent, of " + msgs.length);
   try { await prune(s); } catch { console.log("prune: error"); }
   return reply(200);
 });

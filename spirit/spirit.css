@@ -1,15 +1,15 @@
 /* Spirit page on the shared look (tokens.css + components.css load first in the same shadow root).
-   Spirit's colour is a neutral: dark grey in light mode, white in dark mode. It is used for frames, focus and glow.
+   V2.9.6: Spirit's colour is purple everywhere (it was a neutral grey / white). It is used for frames, focus and glow.
    Data colours are the seven emotion tokens, checked with the palette validator (tired is a deliberate grey-brown);
    every emotion also carries a symbol, so colour is never the only cue. Gentle by design: no reds for low days. */
 :host{display:block}
 .sp.ppui{
-  --ui-accent:#3F3A33;--ui-accent-ink:#F4F1EB;--ui-accent-soft:#E2DED6;--ui-glow:rgba(63,58,51,.28);--ui-fill:#3F3A33;--ui-fill-ink:#F4F1EB;--glow-c:#3F3A33;
+  --ui-accent:#7A4CC2;--ui-accent-ink:#FFFFFF;--ui-accent-soft:#E9E1F5;--ui-glow:rgba(122,76,194,.28);--ui-fill:#7A4CC2;--ui-fill-ink:#FFFFFF;--glow-c:#7A4CC2;
   --e-happy:#B07D0C;--e-calm:#1F8C6A;--e-sad:#3E66B8;--e-angry:#A8452F;--e-anxious:#7B5BA8;--e-tired:#857561;--e-overwhelmed:#8A3574;--e-none:#8A877E;
   --sym-on:#FFFFFF;--p-experience:#7A4CC2;
   min-height:100vh;min-height:100dvh;background:var(--ui-paper);padding:0 0 40px}
 .sp.ppui[data-theme=dark]{
-  --ui-accent:#F4F1EA;--ui-accent-ink:#16191D;--ui-accent-soft:#2C3036;--ui-glow:rgba(244,241,234,.30);--ui-fill:#E9E5DC;--ui-fill-ink:#16191D;--glow-c:#F4F1EA;
+  --ui-accent:#B79AF2;--ui-accent-ink:#16191D;--ui-accent-soft:#3A3148;--ui-glow:rgba(183,154,242,.30);--ui-fill:#B79AF2;--ui-fill-ink:#16191D;--glow-c:#B79AF2;
   --e-happy:#B4881F;--e-calm:#33A47F;--e-sad:#6A8CDE;--e-angry:#C9684F;--e-anxious:#9C80CF;--e-tired:#9E8C70;--e-overwhelmed:#C254A8;--e-none:#6A6F76;
   --sym-on:#101317;--p-experience:#B79AF2}
 button,input,select,textarea{font:inherit;color:inherit}

@@ -784,19 +784,22 @@ async function refreshGoalScores(): Promise<{ updated: number; error?: string }>
 const scoreOut = (g: any) => ({ score: g.score ?? null, scoreMode: g.score_mode || "tasks", scoreHistory: (g.score_history || []).slice(-28), netZero: g.score_mode === "net_zero" && g.score_baseline ? { cleared: g.score_baseline.cleared, of: g.score_baseline.debt0, currency: g.score_baseline.currency || "EUR" } : undefined });
 
 tool("list_goals", {
-  description: "List the user's goals. Optionally filter by area (category).",
+  description: "List the user's goals. Optionally filter by area (category). Archived goals are left out unless include_archived is true.",
   inputSchema: z.object({
     area: z.enum(AREA_INPUT).optional().describe("only goals in this area"),
+    include_archived: z.boolean().optional().describe("V2.9.6: also list archived goals (each then carries archivedAt)"),
   }),
-  handler: async (args: { area?: string }) => {
+  handler: async (args: { area?: string; include_archived?: boolean }) => {
+    // V2.9.6: an archived goal stays archived (it used to come back in this list, so archiving seemed not to stick)
     let q = owned("goals").order("position");
+    if (!args.include_archived) q = q.is("archived_at", null);
     if (args.area) q = q.eq("category", args.area);
     const { data, error } = await q;
     if (error) return fail(error.message);
     return ok((data || []).map((g) => ({
       id: g.id, title: g.title, priority: g.priority, area: g.category,
       due: g.due, ongoing: g.ongoing, secondaryAreas: g.secondary_categories || [],
-      milestones: g.milestones || [], ...scoreOut(g),
+      milestones: g.milestones || [], ...scoreOut(g), ...(g.archived_at ? { archivedAt: g.archived_at } : {}),
     })));
   },
 });
@@ -1073,7 +1076,7 @@ tool("list_places", {
     }
     if (a.been || (a.liked === undefined && !a.status && !a.category)) {
       // deno-lint-ignore no-explicit-any
-      const vis: any[] = []; let from = 0; for (;;) { const r = await owned("location_visits").is("archived_at", null).select("start_time,end_time,lat,lng").range(from, from + 999); if (r.error || !r.data) break; vis.push(...r.data); if (r.data.length < 1000) break; from += 1000; }
+      const vis = await allStays();   // V2.9.6: imported stays, and live stays where no import covers the time
       const nm = PPPlaces.namesMap(((await owned("location_names")).data) || []);
       PPPlaces.known(vis, pois, nm).filter((k: any) => nearOk(k.lat, k.lng)).forEach((k: any) => out.push({ name: k.name, kind: "been", visits: k.visits, first: k.first, last: k.last, hours: k.hours, liked: k.liked || undefined }));
     }
@@ -1170,12 +1173,31 @@ async function pingsBetween(lo: string, hi: string, cap = 60000): Promise<{ rows
   // deno-lint-ignore no-explicit-any
   let out: any[] = [], from = 0;
   for (;;) {
-    const r = await owned("gps_pings").select("lat,lng,recorded_at,source,accuracy").gte("recorded_at", lo).lt("recorded_at", hi).order("recorded_at").range(from, from + 999);
+    const r = await owned("gps_pings").select("lat,lng,recorded_at,source,accuracy,last_seen_at").gte("recorded_at", lo).lt("recorded_at", hi).order("recorded_at").range(from, from + 999);
     if (r.error) return { rows: out, error: r.error.message };
     out = out.concat(r.data || []);
     if (!r.data || r.data.length < 1000 || out.length >= cap) return { rows: out };
     from += 1000;
   }
+}
+/* V2.9.6: the last live fix before a time (the stay that opens a day comes from it; its last_seen_at says how long). */
+// deno-lint-ignore no-explicit-any
+async function pingBefore(lo: string): Promise<any[]> {
+  const r = await owned("gps_pings").select("lat,lng,recorded_at,source,accuracy,last_seen_at").neq("source", "import").lt("recorded_at", lo).order("recorded_at", { ascending: false }).limit(1);
+  return r.error ? [] : (r.data || []);
+}
+/* V2.9.6: every stay in a range as visit rows (PPPlaces.allVisits: imported stays win; live stays fill the rest). */
+// deno-lint-ignore no-explicit-any
+async function allStays(fromIso?: string): Promise<any[]> {
+  // deno-lint-ignore no-explicit-any
+  const vis: any[] = [], trp: any[] = []; let from = 0;
+  for (;;) { let q = owned("location_visits").is("archived_at", null).select("start_time,end_time,lat,lng,source,semantic_type"); if (fromIso) q = q.gte("end_time", fromIso); const r = await q.order("start_time").range(from, from + 999); if (r.error || !r.data) break; vis.push(...r.data); if (r.data.length < 1000) break; from += 1000; }
+  from = 0;
+  for (;;) { let q = owned("location_trips").is("archived_at", null).select("start_time,end_time,source"); if (fromIso) q = q.gte("end_time", fromIso); const r = await q.order("start_time").range(from, from + 999); if (r.error || !r.data) break; trp.push(...r.data); if (r.data.length < 1000) break; from += 1000; }
+  const lo = fromIso || new Date(Date.now() - 400 * 86400000).toISOString();
+  // deno-lint-ignore no-explicit-any
+  const live = (await pingsBetween(lo, new Date(Date.now() + 3600000).toISOString())).rows.filter((p: any) => p.source !== "import");
+  return PPPlaces.allVisits({ visits: vis, trips: trp, pings: (await pingBefore(lo)).concat(live) });
 }
 /* V2.3: reverse-geocode spots that have no saved place and no cached name (OpenStreetMap Nominatim, at most `max`
    lookups, one a second, a generic User-Agent; nothing about the owner is sent). Each spot is stored in
@@ -1210,7 +1232,8 @@ async function dayPlaces(date: string, lookups = 6) {
     owned("points_of_interest").is("archived_at", null),
   ]);
   if (vis.error) return { error: vis.error.message + " (has migration 20261218017100_location been run?)" };
-  const pings = (vis.data || []).length ? [] : (await pingsBetween(new Date(lo).toISOString(), new Date(hi).toISOString())).rows;
+  // V2.9.6: live points always (they fill what the import does not cover), and the last fix before the window
+  const pings = (await pingBefore(new Date(lo).toISOString())).concat((await pingsBetween(new Date(lo).toISOString(), new Date(hi).toISOString())).rows);
   const raw = { visits: vis.data || [], trips: trp.data || [], pings, places: pl.data || [], names: {} };
   const first = PPPlaces.day(date, raw);
   raw.names = await placeNames(first.stays, raw.places, lookups);
@@ -3374,11 +3397,11 @@ tool("log_contact", {
 
 tool("set_relationship", {
   description:
-    "Change where someone stands with the user. Only the fields you pass change. closeness: 0–100, the owner's own number, which decides their band on People (inner 85+, close 65–84, good 40–64, wider 15–39, outer below 15), e.g. \"Laura is 95\". circle: 1 Inner, 2 Close, 3 Good, 4 Wider, 5 Outer; a circle given alone moves closeness to the middle of that band. quality: strong, ok, weak, strained, conflict, cut_off (cut_off takes the person off the map without archiving them). energy: nourishing, neutral or draining, meaning what the relationship does to the user's energy. rhythmDays: how often the user would like to be in touch (0 or null for no rhythm; only people with a rhythm can show as drifting). archived: true hides the person everywhere, false brings them back; nothing is ever deleted. Only set these from what the user actually said.",
+    "Change where someone stands with the user. Only the fields you pass change. closeness: 0–100, the owner's own number, which decides their band on People (inner 85+, close 65–84, good 40–64, wider 15–39, outer below 15), e.g. \"Sam is 95\". circle: 1 Inner, 2 Close, 3 Good, 4 Wider, 5 Outer; a circle given alone moves closeness to the middle of that band. quality: strong, ok, weak, strained, conflict, cut_off (cut_off takes the person off the map without archiving them). energy: nourishing, neutral or draining, meaning what the relationship does to the user's energy. rhythmDays: how often the user would like to be in touch (0 or null for no rhythm; only people with a rhythm can show as drifting). archived: true hides the person everywhere, false brings them back; nothing is ever deleted. Only set these from what the user actually said.",
   inputSchema: z.object({
     person: PERSON_REF,
     closeness: z.number().int().min(0).max(100).optional().describe("0–100, the owner's number"),
-    score: z.number().int().min(0).max(100).nullable().optional().describe("V2.1: the owner's override of the connection score, 0–100 (\"Laura is 95\"); it wins over the calculated score and the band follows it unless a band pin says otherwise. null clears it, so the calculated score decides again. The same number as closeness."),
+    score: z.number().int().min(0).max(100).nullable().optional().describe("V2.1: the owner's override of the connection score, 0–100 (\"Sam is 95\"); it wins over the calculated score and the band follows it unless a band pin says otherwise. null clears it, so the calculated score decides again. The same number as closeness."),
     circle: z.number().int().min(1).max(5).optional(),
     quality: z.enum(QUALITY).optional(),
     energy: z.enum(ENERGY).optional(),
@@ -3642,7 +3665,7 @@ async function dayRaw(from: string, to: string) {
     // deno-lint-ignore no-explicit-any
     occ: ccOccurrences(L.actions, L.events, from, to).map((o: any) => ({ date: o.date, id: o.id, title: o.title, kind: o.kind, area: o.area || "", pillar: pil[o.id] || null, time: o.allDay ? null : o.timeOfDay, dur: o.durationMinutes, done: !!o.done, repeats: !!o.recurrence })),
     // deno-lint-ignore no-explicit-any
-    actions: L.actions.map((a: any) => ({ id: a.id, title: a.title, date: a.date || null, done: !!a.done, recurring: !!a.recurrence, doneDates: a.recurrence_done || [], area: a.category || "", pillar: a.pillar || null })),
+    actions: L.actions.map((a: any) => ({ id: a.id, title: a.title, date: a.date || null, done: !!a.done, doneAt: a.done_at || null, recurring: !!a.recurrence, doneDates: a.recurrence_done || [], area: a.category || "", pillar: a.pillar || null })),
     // deno-lint-ignore no-explicit-any
     notes: notes.map((n: any) => ({ id: n.id, date: n.date, title: n.title || "", text: n.text || "", sentiment: n.sentiment || [] })),
   };
@@ -3992,10 +4015,7 @@ tool("edit_place", {
    deleted and no visit row is rewritten. */
 // deno-lint-ignore no-explicit-any
 async function visitsAllForPlaces(): Promise<any[]> {
-  // deno-lint-ignore no-explicit-any
-  const vis: any[] = []; let from = 0;
-  for (;;) { const r = await owned("location_visits").is("archived_at", null).select("start_time,end_time,lat,lng,semantic_type,archived_at").order("start_time").range(from, from + 999); if (r.error || !r.data) break; vis.push(...r.data); if (r.data.length < 1000) break; from += 1000; }
-  return vis;
+  return await allStays();   // V2.9.6: one list of stays (imported stays win; live stays fill the rest)
 }
 // deno-lint-ignore no-explicit-any
 function savedByRef(all: any[], ref: string, loose = true): { row?: any; error?: string } {
@@ -6377,6 +6397,25 @@ tool("list_knowledge_sources", {
   inputSchema: z.object({}),
   handler: () => odCall("/status"),
 });
+/* V2.9.6: Hevy's hourly sync (hevy-sync): last run, last workout, failures with a plain reason. */
+// deno-lint-ignore no-explicit-any
+function hevyStatus(j: any, ss: any, w: any) {
+  // deno-lint-ignore no-explicit-any
+  const s = ((ss || []) as any[]).find((x) => x.service === "hevy"), d = (s && s.detail) || {};
+  const latest = w && w[0] ? { date: String(w[0].date).slice(0, 10), saved: w[0].updated_at, source: w[0].source } : null;
+  if (!s) return { last_run: null, last_workout: latest, note: "the hourly Hevy sync has not run yet (HEVY_API_KEY in Supabase › Edge Functions › Secrets)" };
+  return { ...(j || {}), last_run: s.last_attempt_at || s.last_ok_at || null, last_workout: d.last_workout || latest, last_run_counts: { new: d.created || 0, changed: d.updated || 0, archived: d.archived || 0 } };
+}
+/* V2.9.6: OwnTracks today: distinct fixes, posts received and the stays they make (so "points arrive but do not group"
+   shows). Counts only, never a position. */
+// deno-lint-ignore no-explicit-any
+async function owntracksToday(l: any) {
+  const today = berlinToday(), lo = new Date(PPPlaces.dayStart(today)).toISOString();
+  const pts = await owned("gps_pings").select("id", { count: "exact", head: true }).eq("source", "owntracks").gte("recorded_at", lo);
+  let stays: number | null = null;
+  try { const d = await dayPlaces(today, 0); stays = "day" in d && d.day ? d.day.stays.length : null; } catch { stays = null; }
+  return { last_point: l.last_ping_at || null, paused: !!l.paused, points_today: pts.count ?? null, posts_today: l.post_day === today ? (l.post_count || 0) : 0, stays_today: stays };
+}
 tool("get_sync_status", {
   description: "When each source last synced. V2.8: garmin.nightly and spotify say when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data; V2.9.1 also: no sync key in the GitHub secret, the key looks wrong, the planner did not accept the key, no Garmin tokens) with what to do, how many failures in a row and on how many separate days (failure_days); the Garmin sync runs at 09:00 and 17:00 Berlin; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
   inputSchema: z.object({}),
@@ -6386,11 +6425,11 @@ tool("get_sync_status", {
     const [h, w, l, f, od, ss] = await Promise.all([
       one(owned("health_daily").is("archived_at", null).order("synced_at", { ascending: false }).limit(10).select("date,synced_at")),
       one(owned("workouts").is("archived_at", null).order("updated_at", { ascending: false }).limit(1).select("date,updated_at,source")),
-      one(owned("location_settings").select("last_ping_at,paused").maybeSingle()),
+      one(owned("location_settings").select("last_ping_at,paused,post_day,post_count").maybeSingle()),
       one(owned("fin_imports").order("created_at", { ascending: false }).limit(1).select("created_at")),
       // deno-lint-ignore no-explicit-any
       (odCall("/status") as any).then((r: any) => { try { return JSON.parse(r.content[0].text); } catch { return null; } }, () => null),
-      one(owned("sync_status").select("service,last_ok_at,last_failed_at,last_failed_for,reason_code,reason,fail_streak,last_days,detail,meta")),
+      one(owned("sync_status").select("service,last_ok_at,last_attempt_at,last_failed_at,last_failed_for,reason_code,reason,fail_streak,last_days,detail,meta")),
     ]);
     // deno-lint-ignore no-explicit-any
     const job = (k: string) => { const s = ((ss || []) as any[]).find((x) => x.service === k); if (!s) return null;
@@ -6403,8 +6442,8 @@ tool("get_sync_status", {
       spotify: job("spotify") || { note: "Spotify is not connected yet" },
       timeline: job("timeline"),
       garmin: hs.length ? { last_sync: hs[0].synced_at, latest_day: String(hs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0].date).slice(0, 10), partial_days: partial.length ? partial : undefined } : null,
-      hevy: w && w[0] ? { last_change: w[0].updated_at, latest_workout: w[0].date } : null,
-      owntracks: l ? { last_point: l.last_ping_at || null, paused: !!l.paused } : { last_point: null, note: "not set up yet" },
+      hevy: hevyStatus(job("hevy"), ss, w),
+      owntracks: l ? await owntracksToday(l) : { last_point: null, note: "not set up yet" },
       bank: f && f[0] ? { last_import: f[0].created_at } : null,
       onedrive: od,
     });
@@ -8142,7 +8181,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.17.0";
+const CONNECTOR_VERSION = "2.18.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};

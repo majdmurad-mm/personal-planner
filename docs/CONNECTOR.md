@@ -442,3 +442,19 @@ Connector 2.3.0, with 129 owner tools. Skills is parked and Planner (purple) tak
 - Voice `week`: the Planner summary ("Busy Tuesday and Thursday, 3 admin tasks open, the driving school call is
   overdue"), then the free hours left.
 - `get_planner_stat` (inside `get_character`): admin tasks done this week of planned, plus the overdue count.
+
+## Syncs, goals and done dates (V2.9.6, connector 2.18.0)
+
+- `get_sync_status`:
+  - `hevy` (new): the hourly Hevy sync (`hevy-sync`, also "Sync now" in Settings › Health check): last run, last
+    success, last failure with a plain reason (`no_key`, `key_rejected`, `unreachable`, `changed`, `refused`, `other`),
+    the last workout (date, title), and how many workouts the last run added and changed.
+  - `owntracks` gains `points_today` (fixes stored today, one per fix: resends only move `last_seen_at`),
+    `posts_today` (posts the phone sent today) and `stays_today` (stays from today's live points).
+- `list_goals`: archived goals are left out unless `include_archived: true` (new); an archived row carries `archivedAt`.
+  Progress counts live tasks only (a goal with no live tasks is 0 %, never done).
+- `get_day`: a done item carries `doneAt` when the owner gave a done date (done_at) that falls on that day; the item is
+  listed on that day instead of the day it was ticked.
+- Places (`get_day_places`, `get_location_history`): a live place lasts until the next point (capped at 16 hours);
+  imported Google Timeline days win over live points for the time they cover; live trips have mode "unknown".
+- Tool counts unchanged: 134 owner tools, 31 voice tools.

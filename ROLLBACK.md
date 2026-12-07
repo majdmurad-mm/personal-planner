@@ -1,3 +1,21 @@
+# Rolling back V2.9.6: location, Hevy, Home as Today, reliability (written 7 Dec 2026, not run)
+
+`live-before-v2.9.6` (= `v2.9.5-live`) is the live state before this round; `v2.9.6-live` is what went live.
+
+1. Website and functions: `git revert <the V2.9.6 merge>` and push, or move master back to `live-before-v2.9.6` and push.
+   Pages and every edge function redeploy (owntracks goes back to one row per post; `hevy-sync` stays deployed but is
+   harmless without its cron job).
+2. Database: run `supabase/migrations/rollback/20261226040100_v296_location_hevy.down.sql`. It unschedules the hevy-sync
+   cron job, drops the unique index, puts the moved duplicate fixes back from `backup_20261226.gps_pings_duplicates`,
+   renames `live` stays back to `owntracks-kept` and restores the old sync_status service list. The new columns are kept
+   (dropping them would lose the arrival times; the old code ignores them). Then re-run the get_day_bundle part of
+   `20261219018100_v24_day.sql`.
+3. Everything this round touched was copied first into `backup_20261226` (`20261226040000_v296_backup.sql`): gps_pings,
+   location_visits, location_trips, workouts, workout_sets, goals, projects, actions and more, plus a schema snapshot.
+   The full data export is `backups/production-backup-2026-12-07-v296.json` (not in git).
+4. Hevy workouts added by the sync carry `source = 'hevy'` with a UUID `source_id`; archive them by that if needed.
+5. The connector goes back to 2.17.0.
+
 # Rolling back V2.9.5: Work › Week (written 7 Dec 2026, not run)
 
 Website and connector only, no database change. `git revert <the V2.9.5 commit>` and push (Pages and the edge functions redeploy), or move master back to `live-before-v2.9.5` (= `v2.9.4-live`). The connector goes back to 2.16.0; `get_work` without `view` never changed.

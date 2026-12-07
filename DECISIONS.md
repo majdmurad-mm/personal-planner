@@ -1824,10 +1824,10 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   
   The older connector suites pass, with their tool counts updated to 130.
 - **Real data:**
-  - "Laura is 95" was **not** applied. Six people have Laura in their name, and none has it as their full name or an
+  - "Sam is 95" was **not** applied. Six people have Sam in their name, and none has it as their full name or an
     alias, so the rule "never guessed" applies, and the tool itself would refuse and list them.
     - Exactly one of them is marked as your partner, but I didn't choose for you.
-    - Say "Laura means the one who is my partner" and add it as her alias, or tell Claude her full name, and it's one
+    - Say "Sam means the one who is my partner" and add it as her alias, or tell Claude her full name, and it's one
       call.
   - I did **not** save a made-up conflict into your real day summaries. Inventing a conflict about a real person
     would break "don't invent data". It was tested end to end with made-up rows instead.
@@ -2103,9 +2103,9 @@ Branch v2, December 2026. Before and after screenshots use the test pages with m
   layer. The browser's back button did the same.
 - **People:** the closeness number is set from the profile (`dp9test`: type 70, Enter → Close band) and through the
   connector (`mcptest/dp8.mjs`: "Lara is 95" with made-up people).
-  - With your real data, "Laura is 95" is still refused on purpose: six people have "Laura" in their name, and names
+  - With your real data, "Sam is 95" is still refused on purpose: six people have "Sam" in their name, and names
     are never guessed.
-  - Tell Claude her full name once, or say "add Laura as an alias of …", and "Laura is 95" works from then on.
+  - Tell Claude her full name once, or say "add Sam as an alias of …", and "Sam is 95" works from then on.
 - **Admin:** `#planner` and `#plan` open `#admin`, and the connector stores `planner` as `admin` (`mcptest/fu1.mjs`).
 - **Habits:** none remain in the database, and `habit add` creates a new habit with its own tick list (`fu1.mjs`).
 - **Cache:** with the service worker in control, a file changed on the server shows on the next normal load
@@ -3893,3 +3893,102 @@ a 3-week trip, a 3-day festival and a concert without an end date.
 - **Look.** Paper cards and mono labels as on the other pages; the Work orange is the only accent (today's border, the side tags, the ticks). Seven columns on desktop, one stacked list per day under 700 px, no sideways scroll.
 - **Voice.** `work` with `view: "week"` (or item "work week"): "This week has N work tasks, D done[, and K older ones are still open]." then "Due today: …" or "Nothing is due today; next is … on <day>." Two sentences.
 - **Not tested on live data, on purpose:** ticking from the week writes to the owner's tasks; it uses the same save path as the tree's tick and was tested on made-up data in the connector suite only. The page was checked against live data read-only: this week, next, the week before, This week, No date, the editor opening (closed without saving), 1440 px and a 375 px frame. The test switch of the remembered view was reset afterwards.
+
+## V2.9.6 — OwnTracks stays (7 Dec 2026)
+
+- **Why 6 and 7 Dec had no stay.** OwnTracks in Significant mode posts only when the phone moves, and resends the same
+  fix when a post fails. Of the owntracks rows, nearly all were resent copies of two fixes, and a stay needed 10+ minutes
+  of points. So a whole day at home produced one point and no stay.
+- **One row per fix.** A resend (same time and position to 5 decimals) updates `last_seen_at` ("still here at") on the
+  first row instead of adding a row. `received_at` is the first arrival. The copies already stored were moved to
+  `backup_20261226.gps_pings_duplicates` (archive, not delete). A unique partial index stops new copies.
+- **A place lasts until the next point**, capped at 16 hours after the last time it was confirmed (its last point or
+  resend). Over the cap the time is "unknown", never guessed. The last place of today stays open until now; the last
+  place of a past day runs to midnight within the cap. A new day starts with the last live point before midnight
+  (`get_day_bundle` returns it), so a day at home starts at home.
+- **Day boundaries** are Berlin days; a stay over midnight shows on both days, cut at midnight.
+- **All readers follow:** Day timeline, Home, Time (Places, Year matrix), Life map, `get_day_places`, `get_location_history`,
+  through the one rule `PPPlaces.group`.
+- `get_sync_status.owntracks` gains `points_today`, `posts_today`, `stays_today` (posts are counted in
+  `location_settings.post_day / post_count`).
+- Stays kept from live points are `source = 'live'` (were `owntracks-kept`).
+
+## V2.9.6 — Google export wins
+
+- The Timeline export is the final record for the days it covers. On upload, live stays kept for that period are
+  archived (not deleted) and live points in that period are no longer shown or counted. The upload reply and
+  Settings say what the last export covers and how many live stays it replaced.
+- Live trips show mode "unknown": only the export knows bus, train, U-Bahn or walking. Never guessed.
+
+## V2.9.6 — Phone landscape
+
+- `manifest.json` orientation `any`. Under 500 px high and landscape the sidebar becomes a 72 px icon rail, and pages
+  use two columns where they fit. Pages with full-bleed margins got the landscape padding, so nothing scrolls sideways.
+  Checked at 844 × 390 and 390 × 844 on Home, Health, Time, Work, People, Spirit, Admin, Day and Settings.
+
+## V2.9.6 — Hevy auto-sync
+
+- `hevy-sync` edge function, hourly at :17 (pg_cron) and "Sync now" in Settings › Health check. It reads Hevy's
+  official API v1 (`/v1/workouts/events` since the last run, 10 minutes overlap) with `HEVY_API_KEY` (Hevy Pro; the
+  owner adds the secret). Without the key it records "no key" with the fix, and does nothing else.
+- Idempotent: workouts match by Hevy's id (`source = 'hevy'`, `source_id`). A workout saved by hand earlier (Hevy's
+  short share id, or manual) on the same day within 20 minutes of the start, or with the same title when no start was
+  saved, is the same workout: it is updated and takes the API id, never doubled. A deleted workout is archived.
+- Backfill: the first run reads everything since 1 Dec (covers the brief's 2 Dec). Personal records: Hevy's API has no PR flag, so a set is a PR when its
+  estimated one-rep max beats every earlier set of that exercise in the planner (one PR per exercise per workout).
+- Routines come from Hevy's routines and fill `health_routines` (empty until the key is added, so the planned workout
+  on gym days shows nothing yet).
+- `get_sync_status.hevy`: last run, last workout, new and changed counts, failures with a plain reason.
+
+## V2.9.6 — Garmin failures
+
+- Settings › Health check lists Garmin's last success and last failure with the plain reason, then one line per step
+  of the fix (e.g. login expired: run `py -3.12 tools/garmin_login.py`, put the output into the GitHub secret
+  `GARMIN_TOKENS`, run the sync). Key problems link straight to making a new key.
+- A forced test failure shows only in Settings (marked as a test), never as a page banner (kept from V2.9.2).
+
+## V2.9.6 — Home as a Today page
+
+- Three blocks: **My stats** (energy as a battery bar from Body Battery and sleep, mood or a one-tap check-in, the 7
+  pillar score rings, the training streak, the body figure framed head to knees with open body notes), **What needs me**
+  (at most 5: P0s, the next event, the planned workout on a gym day, today's tasks, overdue, waiting items; "+N more"
+  opens the rest; then Done today by done time), **Today so far** (the day lanes from waking to now; slim until opened;
+  pillar colours; lanes without anything fold away; the sleep bar reads "Sleep 00:46–08:29 · 72").
+- A mood tap writes one `day_moods` row for today (source "me", confirmed); it is the owner's own entry, not data
+  correction by Claude.
+- Grief rule: under a loss the rings show "·" and "Shown quietly for now, without numbers."
+- The week block moved off Home to the Character view.
+- Places on the day lanes are grey (token `time`, label "Places") so the pillar colours stay readable.
+
+## V2.9.6 — Reliability
+
+- **Settings › Health check**: one list of every connection (Garmin, Hevy, OwnTracks, Timeline export, Spotify, bank,
+  iCloud Mail, OneDrive), ✓ or ⚠ with last success, last failure, the plain reason and the one action that fixes it.
+  The bank has no live link: the row says when the last statement was imported.
+- **iCloud Mail** has not synced since 17 Nov: iCloud no longer accepts the stored app-specific password. This cannot be
+  fixed from code; the owner makes a new app-specific password at account.apple.com › Sign-In and Security and
+  reconnects in Communication. Home's waiting list and the Health check say exactly that.
+- **Goal archive**: `list_goals` now leaves archived goals out unless `include_archived` (new field); archived rows carry
+  `archivedAt`. Goal and project progress count live (not archived) tasks only.
+- **Empty goal at 100 %**: not reproducible in today's data; the path that could cause it (only archived tasks counted
+  as done) is fixed: no live tasks → 0 %, and a goal is never "done" without live tasks.
+- **People tone bug (found by the old tests)**: V2.9.2 added `PPPeopleScore.mentions(p, src)` for the person panel,
+  which replaced the scorer's own `mentions(people, notes, situations)`. Since 6 Dec note and situation tone did not
+  count in connection scores (everyone read "tone neutral"). The scorer's function is now `scoreMentions`; scores and
+  bands take tone into account again.
+- **Old test suites**: pillars7, work7, dp8, people7, body6 and v27 are green (tool counts 134 / 31 voice, connector
+  2.18.0, the V2.9.3 character shape). Also updated: v28, v295_week, life4, money7, proftool, spirit7, owntracks,
+  v23, v291_places (the new stay rule), v293_home_lanes (lanes fold, sleep label), and the v293_day migration check
+  (compared byte for byte; a Windows checkout's CRLF made it fail).
+- **Consistency**: Spirit is purple everywhere (light #7A4CC2, dark #B79AF2), Admin and Money keep the two yellows.
+  Measured on every pillar page: titles in PP Departure Mono, eyebrows in PP Plex Mono 12 px, text in PP Plex Sans; each
+  page opens with eyebrow, title and the score bar. Work had its score bar above the title strip: moved under it, as on
+  Money and People. Admin keeps the week range as its title (it is the page's main control).
+- **Names**: the last personal first name left in the connector's tool examples and in older DECISIONS entries was replaced by a neutral example (Sam).
+
+## V2.9.6 — Connector 2.18.0
+
+- `get_sync_status`: `hevy` (new), `owntracks.points_today / posts_today / stays_today` (new).
+- `list_goals`: `include_archived` (new, default false); `archivedAt` on archived rows.
+- `get_day`: done items carry `doneAt` when their done date is that day.
+- Tool counts unchanged: 134 owner tools, 31 voice tools.

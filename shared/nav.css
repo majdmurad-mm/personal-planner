@@ -214,3 +214,24 @@ html[data-theme="dark"] .term.nv.ppui{ color-scheme:dark; }
   .sidebar-toggle-btn, html[data-sidebar-collapsed] .sidebar-toggle-btn{ position:absolute; }
   html[data-mobile-menu-open] .sidebar-toggle-btn{ position:fixed; }
 }
+
+/* ---- V2.9.6: phone landscape (short and wide): the sidebar stays as a 72px icon rail on the left instead of hiding
+   behind the menu button; the button still opens the full drawer. Same rail look as the collapsed desktop sidebar. ---- */
+@media (max-height:500px) and (orientation:landscape) and (min-width:600px){
+  html:not([data-mobile-menu-open]) .term.nv{ display:flex; position:fixed; left:0; top:0; bottom:0; width:var(--nav-rail); height:100dvh; z-index:50; overflow-y:auto; overflow-x:hidden; }
+  html:not([data-mobile-menu-open]) .app{ padding-left:var(--nav-rail); }
+  html:not([data-mobile-menu-open]) .sidebar-toggle-btn{ left:16px; top:8px; }
+  html:not([data-mobile-menu-open]) .nv-mast{ padding:50px 0 8px; }
+  html:not([data-mobile-menu-open]) .nv-eye, html:not([data-mobile-menu-open]) .nv-date, html:not([data-mobile-menu-open]) .nv-day, html:not([data-mobile-menu-open]) .nv-dayax, html:not([data-mobile-menu-open]) .nv-next{ display:none; }
+  html:not([data-mobile-menu-open]) .nv .side-nav{ padding:6px 0; align-items:center; }
+  html:not([data-mobile-menu-open]) .nv-group{ height:1px; width:28px; padding:0; margin:8px 0; background:var(--nv-line); font-size:0; overflow:hidden; }
+  html:not([data-mobile-menu-open]) .nv-group *{ display:none; }
+  html:not([data-mobile-menu-open]) .nv .side-link{ width:48px; padding:6px 8px; justify-content:center; position:relative; }
+  html:not([data-mobile-menu-open]) .nv .side-link .nv-l{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  html:not([data-mobile-menu-open]) .nv-meta{ position:absolute; top:2px; right:2px; }
+  html:not([data-mobile-menu-open]) .nv-meta > :not(.side-link-badge){ display:none; }
+  html:not([data-mobile-menu-open]) .nv .nv-subs, html:not([data-mobile-menu-open]) .nv-pulse, html:not([data-mobile-menu-open]) .nv .user-email{ display:none; }
+  html:not([data-mobile-menu-open]) .nv .user-foot{ flex-direction:column; padding:8px 0; }
+  html:not([data-mobile-menu-open]) .nv-acts{ flex-direction:column; }
+  html:not([data-mobile-menu-open]) .nv-ink{ display:none; }
+}

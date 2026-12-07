@@ -100,13 +100,33 @@
     var trips = null;
     if (ctx.afterImport && total) { say("Looking for new trips…"); try { var a = await ctx.afterImport(); trips = a && a.trips != null ? a.trips : null; } catch (e) { trips = null; } }
     var summary = T.summary(plan, { places: spots.length + made, trips: trips == null ? 0 : trips });
+    // V2.9.6 (DECISIONS "Google export wins"): the export is the final record for the days it covers. Live stays kept
+    // from OwnTracks for that period (location_visits source live) are archived, not deleted; live points of that
+    // period are no longer shown or counted (PPPlaces lets the import win). The reply says how many were replaced.
+    var replaced = 0, coverText = null;
+    if (span.first && span.last) {
+      var cFrom = dayStartIso(span.first), cTo = dayEndIso(span.last), P = g.PPPlaces;
+      try {
+        var kept = await all(function (a, b) { return sb.from("location_visits").select("id,start_time,end_time,lat,lng,source").eq("source", "live").is("archived_at", null).gte("start_time", cFrom).lte("start_time", cTo).order("start_time").range(a, b); });
+        var livePts = await all(function (a, b) { return sb.from("gps_pings").select("recorded_at,lat,lng,source,last_seen_at").neq("source", "import").gte("recorded_at", cFrom).lte("recorded_at", cTo).order("recorded_at").range(a, b); });
+        var liveStays = P && livePts.length ? P.group(livePts, { now: Date.parse(cTo) }).stays.length : 0;
+        replaced = kept.length + liveStays;
+        for (var k = 0; k < kept.length; k += 200) {
+          var ar = await sb.from("location_visits").update({ archived_at: new Date().toISOString() }).in("id", kept.slice(k, k + 200).map(function (x) { return x.id; })).eq("source", "live");
+          if (ar.error) break;
+        }
+      } catch (e) { /* the import itself is saved; nothing is counted twice anyway (PPPlaces lets the import win) */ }
+      var fmt = function (d) { return new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); };
+      coverText = "Google export covers " + fmt(span.first) + " – " + fmt(span.last) + "; " + replaced + " OwnTracks " + (replaced === 1 ? "stay" : "stays") + " in that period replaced";
+      summary = coverText + ". " + summary;
+    }
     // remember the import: when, and how far the history now reaches (dates and counts only)
     try {
       var cur = await sb.from("sync_status").select("detail").eq("service", "timeline").maybeSingle();
       var was = (cur.data && cur.data.detail) || {};
       var coversTo = [was.covers_to, span.last].filter(Boolean).sort().pop(), coversFrom = [was.covers_from, span.first].filter(Boolean).sort()[0];
       await sb.from("sync_status").upsert({ user_id: uid, service: "timeline", last_ok_at: new Date().toISOString(), last_attempt_at: new Date().toISOString(), fail_streak: 0, reason: null, reason_code: null,
-        last_days: plan.newDays.length, detail: { covers_from: coversFrom, covers_to: coversTo, new_days: plan.newDays.length, points: plan.points.length, stays: plan.visits.length, trips_found: trips, skipped_days: plan.skippedDays, summary: summary },
+        last_days: plan.newDays.length, detail: { covers_from: coversFrom, covers_to: coversTo, new_days: plan.newDays.length, points: plan.points.length, stays: plan.visits.length, trips_found: trips, skipped_days: plan.skippedDays, summary: summary, export_from: span.first, export_to: span.last, live_replaced: replaced, cover_text: coverText },
         updated_at: new Date().toISOString() }, { onConflict: "user_id,service" });
     } catch (e) { /* the import itself is saved */ }
     return { summary: summary, plan: { newDays: plan.newDays.length, points: plan.points.length, visits: plan.visits.length, trips: plan.trips.length, skippedDays: plan.skippedDays, duplicates: plan.duplicates }, coversTo: span.last };

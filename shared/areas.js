@@ -7,15 +7,16 @@
      green   health only        (Health)
      purple  knowledge & growth (Growth, incl. concerts and culture)
      blue    people & communication (Relationships)
-     white   spirit             (the Spirit pillar; dark grey in light mode until the redesign)
+     purple  spirit             (V2.9.6: the Spirit pillar is purple everywhere: music, mood, experiences)
+     grey    time               (V2.9.6: places on the day timelines)
      white   Sol                (with a grey ink/outline in light mode so it stays visible)
    Pages use the CSS variables --area-<key>, --area-<key>-soft, --area-<key>-text (and --area-sol-line /
    --area-sol-ink). Canvas and WebGL code that needs real values uses PPAreas.color().
    V2.9.2: the pillar colours (A.PILLAR, CSS --pillar-<key>) and the Life timeline row tints (A.ROW_TINT) live here too. */
 (function (root) {
   var A = {
-    KEYS: ["task", "money", "admin", "work", "health", "growth", "people", "spirit", "sol", "none"],
-    NAME: { task: "Money", money: "Money", admin: "Admin", work: "Work", health: "Health", growth: "Growth & knowledge", people: "People", spirit: "Spirit", sol: "Sol", none: "No area" },
+    KEYS: ["task", "money", "admin", "work", "health", "growth", "people", "spirit", "time", "sol", "none"],
+    NAME: { task: "Money", money: "Money", admin: "Admin", work: "Work", health: "Health", growth: "Growth & knowledge", people: "People", spirit: "Spirit", time: "Places", sol: "Sol", none: "No area" },
     // planner area (as stored) → colour key; the friendlier page names are accepted too
     KEY: { Finance: "money", Maintenance: "admin", Career: "work", Health: "health", Growth: "growth", Relationships: "people", Sol: "sol",
       Money: "money", Home: "admin", Admin: "admin", Planner: "admin", Work: "work", Learning: "growth", Self: "growth", People: "people", Life: "sol", Spirit: "spirit", Skills: "growth", Time: "work",
@@ -28,7 +29,8 @@
       health: { c: "#00793D", soft: "#D3E5D7", text: "#00733A" },
       growth: { c: "#6331A0", soft: "#E3D9E7", text: "#6331A0" },
       people: { c: "#007AC5", soft: "#D3E5EC", text: "#0068A7" },
-      spirit: { c: "#4A4640", soft: "#E8E5DF", text: "#3F3A33" },
+      spirit: { c: "#7A4CC2", soft: "#E9E1F5", text: "#5E35A0" },
+      time:   { c: "#8A8378", soft: "#EBE8E3", text: "#5A544B" },
       sol:    { c: "#FFFFFF", soft: "#FFFFFF", text: "#3F3A33", line: "#9A9286", ink: "#6B6B6B" },
       none:   { c: "#8A8378", soft: "#EBE8E3", text: "#5A544B" },
     },
@@ -40,7 +42,8 @@
       health: { c: "#5CCB89", soft: "#2E4233", text: "#5CCB89" },
       growth: { c: "#9E6CC6", soft: "#3C2F3F", text: "#B691D4" },
       people: { c: "#63B9FE", soft: "#303F4A", text: "#63B9FE" },
-      spirit: { c: "#F4F1EA", soft: "#3A3732", text: "#F4F1EA" },
+      spirit: { c: "#B79AF2", soft: "#3A3148", text: "#C9B3F5" },
+      time:   { c: "#B5B0A8", soft: "#383530", text: "#D8D1C5" },
       sol:    { c: "#F4F1EA", soft: "#3A3732", text: "#F4F1EA", line: "transparent", ink: "#FFFFFF" },
       none:   { c: "#9A9286", soft: "#383530", text: "#D8D1C5" },
     },
@@ -49,8 +52,8 @@
     /* V2.9.2: the pillar colours, one per pillar key (PPPillars), for lines, dots and strips (CSS --pillar-<key>).
        Money and Admin are the two yellows above; Time and Place is the warm amber of the Time page. */
     PILLAR: {
-      light: { health: "#00793D", money: "#B08300", time: "#C26A0A", work: "#9E3A00", people: "#007AC5", spirit: "#4A4640", admin: "#C7AE3A", skills: "#6331A0", none: "#8A877E" },
-      dark:  { health: "#5CCB89", money: "#E9B52C", time: "#F2A24A", work: "#E4744B", people: "#63B9FE", spirit: "#F4F1EA", admin: "#F0DD8A", skills: "#B691D4", none: "#8F949B" },
+      light: { health: "#00793D", money: "#B08300", time: "#C26A0A", work: "#9E3A00", people: "#007AC5", spirit: "#7A4CC2", admin: "#C7AE3A", skills: "#6331A0", none: "#8A877E" },
+      dark:  { health: "#5CCB89", money: "#E9B52C", time: "#F2A24A", work: "#E4744B", people: "#63B9FE", spirit: "#B79AF2", admin: "#F0DD8A", skills: "#B691D4", none: "#8F949B" },
     },
     /* V2.9.2: Life timeline row tints: a very light band behind each row (alpha ROW_ALPHA), in its pillar colour.
        Places a light neutral grey, Study and work orange, People blue, Health green, Spirit purple, Money golden yellow. */

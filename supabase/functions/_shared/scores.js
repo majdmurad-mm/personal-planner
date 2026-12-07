@@ -352,6 +352,10 @@
   S.homeDays = function (home, visits, pings, from, today) {
     var out = {}; if (!home || home.lat == null || home.lng == null) return out;
     var near = function (lat, lng) { return lat != null && lng != null && distM(+home.lat, +home.lng, +lat, +lng) <= S.HOME_RADIUS_M; };
+    // V2.9.6: the same stays as every other page (PPPlaces.allVisits: a Google import wins for the time it covers, live
+    // OwnTracks stays fill the rest, a fix means "there until the next one"); a day that a stay at Home touches counts.
+    var Pl = g.PPPlaces;
+    if (Pl && Pl.allVisits) { visits = Pl.allVisits({ visits: visits, pings: pings }); pings = []; }
     (visits || []).forEach(function (v) { if (v.archived_at || !near(v.lat, v.lng)) return; var a = berlin(v.start_time), b = berlin(v.end_time) || a; if (!a) return; for (var d = a < from ? from : a, n = 0; d <= b && d <= today && n < 400; d = add(d, 1), n++) out[d] = 1; });
     (pings || []).forEach(function (p) { if (!near(p.lat, p.lng)) return; var d = berlin(p.recorded_at); if (d && d >= from && d <= today) out[d] = 1; });
     return out;
@@ -441,8 +445,8 @@
     people: { table: "people", select: "id,name,aliases,closeness,closeness_source,circle,quality,band,band_pin,rhythm_days,last_contact_at,birthday_month,birthday_day,in_memory,archived_at,home_place_id", fallback: "id,name,closeness,closeness_source,circle,quality,band,band_pin,rhythm_days,last_contact_at,birthday_month,birthday_day,in_memory,archived_at", live: true },
     person_moments: { table: "person_moments", select: "person_id,date,tone,is_contact,status,kind,archived_at", live: true, back: 120, page: 5000 },
     points_of_interest: { table: "points_of_interest", select: "id,name,category,lat,lng,archived_at", live: true },
-    location_visits: { table: "location_visits", select: "start_time,end_time,lat,lng,archived_at", live: true, back: 92, col: "end_time", page: 4000 },
-    gps_pings: { table: "gps_pings", select: "recorded_at,lat,lng", back: 14, col: "recorded_at", order: "recorded_at", desc: true, page: 3000 },
+    location_visits: { table: "location_visits", select: "start_time,end_time,lat,lng,source,archived_at", live: true, back: 92, col: "end_time", page: 4000 },
+    gps_pings: { table: "gps_pings", select: "recorded_at,lat,lng,source,last_seen_at", back: 14, col: "recorded_at", order: "recorded_at", desc: true, page: 3000 },
     day_moods: { table: "day_moods", select: "date,amplitude,emotion,emotion2,status,source,archived_at", live: true, back: 30 },
     health_checkins: { table: "health_checkins", select: "*", back: 30 },
     day_summaries: { table: "day_summaries", select: "date,cards,archived_at", live: true, back: 92 },

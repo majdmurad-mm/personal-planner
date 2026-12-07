@@ -455,8 +455,9 @@
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);
       size();
       return Promise.all(START.map(function (l) { return setLayer(l, true); })).then(function (loaded) {
-        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), d = s.y / Math.tan(cam.fov * Math.PI / 360) * fillFor();
-        if (fillFor() === FILL_SMALL) c.y -= s.y * LIFT_SMALL;   // small screens: aim a little lower so the body sits above the layer menu
+        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), knees = opts.frame === "knees", d = s.y / Math.tan(cam.fov * Math.PI / 360) * (knees ? 0.42 : fillFor());
+        if (knees) c.y += s.y * 0.15;   // V2.9.6 (Home): head to knees, the box sized once by the page
+        else if (fillFor() === FILL_SMALL) c.y -= s.y * LIFT_SMALL;   // small screens: aim a little lower so the body sits above the layer menu
         home = { c: c, d: d, floor: b.min.y }; cam.position.copy(c.clone().add(homeDir().multiplyScalar(d))); controls.target.copy(c); controls.update();
         addFloor(c, b.min.y);
         wait.hidden = true; V.ready = true; draw();

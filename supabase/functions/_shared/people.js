@@ -95,7 +95,8 @@
 
   /* Every mention per person: { date, tone, w (weight factor), kind }. notes: journal rows (date, title, text,
      linked_objects | linkedObjects, sentiment, archived_at). situations: person_situations rows. */
-  S.mentions = function (people, notes, situations) {
+  /* V2.9.6: named scoreMentions (was mentions, which V2.9.2's panel list below overwrote, so tone stopped counting). */
+  S.scoreMentions = function (people, notes, situations) {
     var keys = S.nameKeys(people), by = {};
     (people || []).forEach(function (p) { by[p.id] = []; });
     (notes || []).forEach(function (j) {
@@ -156,7 +157,7 @@
 
   /* Everyone at once: { id: result } plus the band each sits in (pin wins). */
   S.all = function (people, notes, situations, today) {
-    var ms = S.mentions(people, notes, situations), out = {};
+    var ms = S.scoreMentions(people, notes, situations), out = {};
     (people || []).forEach(function (p) { var r = S.compute(p, ms[p.id], today); r.pin = p.band_pin || p.bandPin || null; r.effBand = r.pin || p.band || r.band; out[p.id] = r; });
     return out;
   };

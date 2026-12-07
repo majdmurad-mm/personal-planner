@@ -108,7 +108,7 @@
       S.col = { ink: g("--ui-ink", "#1B1B19"), muted: g("--ui-muted", "#58564F"), faint: g("--ui-faint", "#8A877E"), line: g("--ui-line", "rgba(0,0,0,.18)"), strong: g("--ui-line-strong", "rgba(0,0,0,.4)"),
         dark: dark, solid: !!(window.matchMedia && window.matchMedia("(prefers-reduced-transparency: reduce)").matches),
         paper: g("--surface-0", g("--ui-paper", "#F1EEE7")), card: g("--surface-2", g("--ui-card", "#F4F1EB")), accent: g("--p-time", "#C2620A"), mono: g("--ui-mono", "monospace"),
-        p: { health: g("--p-health", "#00793D"), money: g("--p-money", "#A18C0B"), time: g("--p-time", "#C2620A"), work: g("--p-work", "#BB4100"), people: g("--p-people", "#007AC5"), spirit: g("--p-spirit", "#4A4640"), skills: g("--p-skills", "#6331A0"), admin: g("--p-admin", g("--p-planner", "#6E4BB0")), none: g("--ui-faint", "#8A877E") } };
+        p: { health: g("--p-health", "#00793D"), money: g("--p-money", "#A18C0B"), time: g("--p-time", "#C2620A"), work: g("--p-work", "#BB4100"), people: g("--p-people", "#007AC5"), spirit: g("--p-spirit", "#7A4CC2"), skills: g("--p-skills", "#6331A0"), admin: g("--p-admin", g("--p-planner", "#6E4BB0")), none: g("--ui-faint", "#8A877E") } };
       // quieter tones: a hard Spirit moment (slate, never red) and a period of illness (the health colour, darker in light, dimmer in dark)
       S.col.low = dark ? "#9AA3B2" : "#3B4A5E";
       S.col.ill = dark ? mix(S.col.p.health, "#1A1D21", 0.35) : mix(S.col.p.health, "#1B1B19", 0.4);

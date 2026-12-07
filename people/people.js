@@ -126,14 +126,13 @@
     var need = window.PPPlaces ? Promise.resolve() : new Promise(function (res, rej) { var s = document.createElement("script"); s.src = "supabase/functions/_shared/places.js?v=" + (o.ver || "291"); s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     need.then(function () {
       return Promise.all([o.sb.from("points_of_interest").select("id,name,lat,lng,archived_at").is("archived_at", null).limit(500),
-        o.sb.from("location_visits").select("start_time,end_time,lat,lng,archived_at").is("archived_at", null).gte("start_time", year + "-01-01").order("start_time").limit(5000)]);
+        o.sb.from("location_visits").select("start_time,end_time,lat,lng,source,archived_at").is("archived_at", null).gte("start_time", year + "-01-01").order("start_time").limit(5000)]);
     }).then(function (r) {
       var pl = satPlace(p, r[0].data || []), vis = r[1].data || []; if (!pl || pl.lat == null) { S.sat[p.id] = false; return; }
-      var lastVisit = vis.length ? vis[vis.length - 1].end_time : year + "-01-01T00:00:00Z";
-      // live points after the import (OwnTracks): grouped into stays the same way as the Day page
-      return o.sb.from("gps_pings").select("recorded_at,lat,lng,source").gt("recorded_at", lastVisit).order("recorded_at").limit(20000).then(function (g) {
-        var live = window.PPPlaces.group(g.data || []).stays.map(function (s) { return { start: s.start, end: s.end, lat: s.lat, lng: s.lng }; });
-        var res = window.PPPlaces.saturdays(vis.concat(live), pl, year, today);
+      // V2.9.6: live points (OwnTracks) fill only what the Google import does not cover (PPPlaces.allVisits)
+      return o.sb.from("gps_pings").select("recorded_at,lat,lng,source,last_seen_at").neq("source", "import").gte("recorded_at", year + "-01-01T00:00:00Z").order("recorded_at").limit(20000).then(function (g) {
+        var all = window.PPPlaces.allVisits({ visits: vis, pings: g.data || [] });
+        var res = window.PPPlaces.saturdays(all, pl, year, today);
         S.sat[p.id] = { place: pl.name, year: year, weeks: res.weeks, total: res.total, streak: res.streak, away: res.weeks.filter(function (w) { return w.state === "away"; }).length };
         if (S.st && S.st.sel) panel();
       });

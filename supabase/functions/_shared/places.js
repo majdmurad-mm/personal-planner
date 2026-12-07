@@ -6,6 +6,7 @@
      location_visits / location_trips: the Google Timeline import (and stays kept from live points before pruning).
      gps_pings: live points (app GPS, OwnTracks) and the imported points. A day that has imported visits uses them;
      any other day groups its pings into stays: 10+ minutes within 100 m. Gaps between stays are trips.
+     V2.9.6: a place now lasts until the next point (capped at 16 h), see P.group below; OwnTracks resends are one point.
      V2.9.1: on a day with imported visits, live points outside them are added too (never inside an imported stay or
      trip, so nothing is counted twice); source is then "import+live".
    NAMES, in order: a saved place within 150 m (Home, Work, Places and map) → a cached reverse-geocoded area
@@ -70,26 +71,95 @@
     return null;
   };
 
-  /* Group points into stays (minMin+ minutes within radius m) and the trips between them. pts: [{recorded_at, lat, lng, source}] */
+  /* Group points into stays and the trips between them. pts: [{recorded_at, lat, lng, source, last_seen_at?}]
+     V2.9.6 (sparse live points, DECISIONS "OwnTracks stays"): OwnTracks in Significant mode only takes a new fix when
+     the phone moves, and resends the last fix (same time) while it stays; the receiver keeps one row per fix and moves
+     its last_seen_at forward on each resend. So a fix means "there until the next fix says otherwise":
+       - consecutive fixes within 100 m are one cluster; it is confirmed up to its last fix or resend (last_seen_at);
+       - a cluster lasts until the next cluster's first fix (a fix more than 100 m away starts a trip at its time), but
+         never more than 16 hours (P.CAP_H) past its last confirmation: a dead phone does not make a stay last forever,
+         and the time after the cap is unknown (o.unknown lists those gaps);
+       - the last cluster runs until o.now (default: now), with the same cap;
+       - a cluster lasting 10+ minutes is a stay; shorter ones (fixes taken on the move) belong to the trip.
+     Imported points (source import) have no resends; the same rules apply (their days normally use imported stays). */
+  P.CAP_H = 16;
   P.group = function (pts, o) {
-    o = o || {}; var minMs = (o.minMin || P.STAY_MIN) * 60000, R = o.radius || P.STAY_RADIUS;
-    var s = (pts || []).filter(function (p) { return p && p.lat != null && p.lng != null; }).map(function (p) { return { t: P.ms(p.recorded_at), lat: +p.lat, lng: +p.lng, source: p.source || "gps" }; }).sort(function (a, b) { return a.t - b.t; });
-    var stays = [], cur = null;
-    var close = function () { if (cur && cur.end - cur.start >= minMs) stays.push(cur); cur = null; };
+    o = o || {}; var minMs = (o.minMin || P.STAY_MIN) * 60000, R = o.radius || P.STAY_RADIUS, cap = (o.capH || P.CAP_H) * 3600000, now = o.now != null ? P.ms(o.now) : Date.now();
+    var s = (pts || []).filter(function (p) { return p && p.lat != null && p.lng != null && p.recorded_at; }).map(function (p) {
+      var t = P.ms(p.recorded_at), seen = p.source !== "import" && p.last_seen_at ? P.ms(p.last_seen_at) : t;
+      return { t: t, seen: isFinite(seen) && seen > t ? seen : t, lat: +p.lat, lng: +p.lng, source: p.source || "gps" };
+    }).filter(function (p) { return isFinite(p.t); }).sort(function (a, b) { return a.t - b.t; });
+    var cl = [], cur = null;
     s.forEach(function (p) {
-      if (cur && P.dist(cur.lat, cur.lng, p.lat, p.lng) <= R) { cur.n++; cur.end = p.t; cur.lat += (p.lat - cur.lat) / cur.n; cur.lng += (p.lng - cur.lng) / cur.n; if (cur.sources.indexOf(p.source) < 0) cur.sources.push(p.source); return; }
-      close(); cur = { start: p.t, end: p.t, lat: p.lat, lng: p.lng, n: 1, sources: [p.source] };
+      if (cur && P.dist(cur.lat, cur.lng, p.lat, p.lng) <= R) { cur.n++; cur.last = p.t; if (p.seen > cur.seen) cur.seen = p.seen; cur.lat += (p.lat - cur.lat) / cur.n; cur.lng += (p.lng - cur.lng) / cur.n; if (cur.sources.indexOf(p.source) < 0) cur.sources.push(p.source); cur.pts.push(p); return; }
+      cur = { start: p.t, last: p.t, seen: p.seen, lat: p.lat, lng: p.lng, n: 1, sources: [p.source], pts: [p] }; cl.push(cur);
     });
-    close();
-    var trips = [];
-    for (var i = 1; i < stays.length; i++) {
-      var a = stays[i - 1], b = stays[i]; if (b.start <= a.end) continue;
-      var d = 0, prev = null;
-      s.forEach(function (p) { if (p.t < a.end || p.t > b.start) return; if (prev) d += P.dist(prev.lat, prev.lng, p.lat, p.lng); prev = p; });
-      trips.push({ start: a.end, end: b.start, from: { lat: a.lat, lng: a.lng }, to: { lat: b.lat, lng: b.lng }, distance_m: Math.round(d || P.dist(a.lat, a.lng, b.lat, b.lng)), mode: null, source: a.sources[0] });
-    }
-    return { stays: stays.map(function (x) { return { start: x.start, end: x.end, lat: x.lat, lng: x.lng, points: x.n, source: x.sources.join(", ") }; }), trips: trips };
+    cl.forEach(function (c, i) {
+      var conf = Math.max(c.last, c.seen), lim = conf + cap, nx = cl[i + 1];
+      if (nx) { c.end = Math.min(nx.start, lim); c.capped = nx.start > lim; }
+      else { c.end = Math.min(Math.max(now, conf), lim); c.capped = now > lim; c.open = !c.capped; }
+      c.confirmed = conf;
+    });
+    var stays = [], trips = [], unknown = [], prev = null, path = [];
+    cl.forEach(function (c) {
+      if (c.end - c.start >= minMs) {
+        if (prev) {
+          if (prev.capped) unknown.push({ start: prev.end, end: c.start });
+          else {
+            var d = 0, q = { lat: prev.lat, lng: prev.lng }; path.concat([{ lat: c.lat, lng: c.lng }]).forEach(function (x) { d += P.dist(q.lat, q.lng, x.lat, x.lng); q = x; });
+            trips.push({ start: prev.end, end: Math.max(prev.end, c.start), from: { lat: prev.lat, lng: prev.lng }, to: { lat: c.lat, lng: c.lng }, distance_m: Math.round(d), mode: null, source: prev.sources[0] });
+          }
+        }
+        stays.push(c); prev = c; path = [];
+      } else if (prev) { c.pts.forEach(function (x) { path.push(x); }); if (c.capped) prev.capped = true; }
+    });
+    if (prev && prev.capped && !prev.open) unknown.push({ start: prev.end, end: null });
+    return { stays: stays.map(function (x) { return { start: x.start, end: x.end, lat: x.lat, lng: x.lng, points: x.n, source: x.sources.join(", "), confirmed: x.confirmed, open: !!x.open }; }), trips: trips, unknown: unknown };
   };
+
+  /* V2.9.6 (DECISIONS "Google export wins"): the spans an import covers: its stays and trips (source import, or any
+     source that is not live). Live stays (grouped OwnTracks / app points, and location_visits kept from them, source
+     live or owntracks-kept) only fill the time outside those spans (give or take 5 minutes); a live stay that overlaps
+     an imported one is cut to the uncovered part, and a piece shorter than 10 minutes is dropped. */
+  P.isLive = function (src) { var x = String(src || ""); return !/import/.test(x) && /live|owntracks|gps/.test(x); };
+  P.importSpans = function (visits, trips) {
+    var out = [];
+    (visits || []).forEach(function (v) { if (!v || v.archived_at || P.isLive(v.source)) return; var a = P.ms(v.start_time != null ? v.start_time : v.start), b = P.ms(v.end_time != null ? v.end_time : v.end); if (b >= a) out.push({ start: a, end: b }); });
+    (trips || []).forEach(function (t) { if (!t || t.archived_at || P.isLive(t.source)) return; var a = P.ms(t.start_time != null ? t.start_time : t.start), b = P.ms(t.end_time != null ? t.end_time : t.end); if (b >= a) out.push({ start: a, end: b }); });
+    out.sort(function (x, y) { return x.start - y.start; });
+    var m = []; out.forEach(function (x) { var l = m[m.length - 1]; if (l && x.start <= l.end + 600000) { if (x.end > l.end) l.end = x.end; } else m.push({ start: x.start, end: x.end }); });
+    return m;
+  };
+  /* Cut [start, end] by the covered spans (padded 5 minutes): the uncovered pieces of 10+ minutes. */
+  P.uncovered = function (start, end, spans, minMs) {
+    var pieces = [{ s: start, e: end }], pad = 300000; minMs = minMs == null ? P.STAY_MIN * 60000 : minMs;
+    (spans || []).forEach(function (c) {
+      var a = c.start - pad, b = c.end + pad, next = [];
+      pieces.forEach(function (x) { if (b <= x.s || a >= x.e) { next.push(x); return; } if (a > x.s) next.push({ s: x.s, e: a }); if (b < x.e) next.push({ s: b, e: x.e }); });
+      pieces = next;
+    });
+    return pieces.filter(function (x) { return x.e - x.s >= minMs; });
+  };
+  /* Live stays outside the import, as visit rows { start_time, end_time, lat, lng, source: "live" } (ISO times).
+     raw: { visits, trips, pings }; live location_visits rows count too, and are cut the same way. o.now as in P.group. */
+  P.liveStays = function (raw, o) {
+    raw = raw || {}; o = o || {};
+    var spans = o.spans || P.importSpans(raw.visits, raw.trips), out = [];
+    var add = function (a, b, lat, lng, extra) { P.uncovered(a, b, spans).forEach(function (x) { out.push(Object.assign({ start_time: new Date(x.s).toISOString(), end_time: new Date(x.e).toISOString(), lat: lat, lng: lng, source: "live" }, extra || {})); }); };
+    (raw.visits || []).forEach(function (v) { if (!v || v.archived_at || !P.isLive(v.source)) return; add(P.ms(v.start_time), P.ms(v.end_time), +v.lat, +v.lng, { kept: true }); });
+    var live = (raw.pings || []).filter(function (p) { return p && p.source !== "import"; });
+    if (live.length) P.group(live, o).stays.forEach(function (st) { add(st.start, st.end, st.lat, st.lng, st.open ? { open: true } : null); });
+    return out.sort(function (a, b) { return a.start_time < b.start_time ? -1 : 1; });
+  };
+  /* Every stay, one list: imported stays as they are, and the live stays outside them (P.liveStays). The Places list,
+     visit counts, the partner-at-home rule, Saturdays and the Life timeline all read this. */
+  P.allVisits = function (raw, o) {
+    raw = raw || {};
+    var imp = (raw.visits || []).filter(function (v) { return v && !v.archived_at && !P.isLive(v.source); });
+    return imp.concat(P.liveStays(raw, o)).sort(function (a, b) { return P.ms(a.start_time) - P.ms(b.start_time); });
+  };
+  /* V2.9.6: live trips have no transport mode (only a Google import knows bus, train, U-Bahn or walk); never guessed. */
+  P.UNKNOWN_MODE = { k: "unknown", label: "unknown", icon: "➜" };
 
   /* V2.9.3: what the live saved places took in (merged_from): { cells: { key: place }, alias: [{ lat, lng, home, place }] } */
   var mergeMemo = typeof WeakMap !== "undefined" ? new WeakMap() : null;
@@ -201,39 +271,36 @@
   P.reverseUrl = function (lat, lng) { return "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=17&accept-language=en&lat=" + (+lat).toFixed(4) + "&lon=" + (+lng).toFixed(4); };
 
   var clipTo = function (x, a, b) { var s = Math.max(x.start, a), e = Math.min(x.end, b); return e > s ? { s: s, e: e } : null; };
+  /* trips may be a moment long (a stay that ends where the next fix starts the next stay): kept when inside the window */
+  var clipT = function (x, a, b) { var s = Math.max(x.start, a), e = Math.min(x.end, b); return e > s || (x.end === x.start && x.start >= a && x.start < b) ? { s: s, e: Math.max(s, e) } : null; };
 
   /* The places of one day. raw: { visits, trips, pings, places, names }. Window: from the previous evening (from)
      to the end of the day. Returns { stays, trips, source: "import" | "live" | null }. */
   P.day = function (d, raw, o) {
     o = o || {}; raw = raw || {};
     var a = o.from != null ? o.from : P.dayStart(d), b = P.dayStart(P.addDays(d, 1)), names = Array.isArray(raw.names) ? P.namesMap(raw.names) : (raw.names || {});
-    var vis = (raw.visits || []).filter(function (v) { return !v.archived_at; }).map(function (v) { return { start: P.ms(v.start_time), end: P.ms(v.end_time), lat: +v.lat, lng: +v.lng, source: v.source || "import", semantic: v.semantic_type || null }; }).filter(function (v) { return clipTo(v, a, b); });
-    var trp = (raw.trips || []).filter(function (t) { return !t.archived_at; }).map(function (t) { return { start: P.ms(t.start_time), end: P.ms(t.end_time), from: { lat: t.start_lat, lng: t.start_lng }, to: { lat: t.end_lat, lng: t.end_lng }, distance_m: t.distance_m, mode: t.mode, source: t.source || "import" }; }).filter(function (t) { return clipTo(t, a, b); });
-    var src = vis.length ? "import" : null;
-    if (vis.length) {
-      // V2.9.1: live points (OwnTracks, app GPS) fill the hours the import does not cover (the import usually ends
-      // days before today). A point inside an imported stay or trip is skipped, so a stay is never counted twice.
-      var spans = vis.concat(trp), liveOnly = (raw.pings || []).filter(function (p) { var t = P.ms(p.recorded_at); return p.source !== "import" && t >= a - 3600000 && t <= b && !P.covered(t, spans); });
-      if (liveOnly.length) {
-        var lg = P.group(liveOnly), clash = function (x) { return spans.some(function (v) { return x.start < v.end && x.end > v.start; }); };
-        var addS = lg.stays.filter(function (v) { return clipTo(v, a, b) && !clash(v); }), addT = lg.trips.filter(function (t) { return clipTo(t, a, b) && !clash(t); });
-        if (addS.length || addT.length) { vis = vis.concat(addS.map(function (v) { v.source = v.source || "live"; return v; })); trp = trp.concat(addT); src = "import+live"; }
-      }
-    }
-    if (!vis.length) {
-      var pts = (raw.pings || []).filter(function (p) { var t = P.ms(p.recorded_at); return t >= a - 3600000 && t <= b; });
-      var gr = P.group(pts); vis = gr.stays.filter(function (v) { return clipTo(v, a, b); }); trp = gr.trips.filter(function (t) { return clipTo(t, a, b); });
-      if (vis.length || trp.length) src = "live";
-    }
+    // V2.9.6: imported stays and trips win for the time they cover; live ones (grouped points, kept live stays) fill the
+    // rest, cut to the uncovered time (P.importSpans / P.uncovered). The stay that opens the day comes from the last
+    // fix before it (callers pass that point too).
+    var vis = (raw.visits || []).filter(function (v) { return !v.archived_at && !P.isLive(v.source); }).map(function (v) { return { start: P.ms(v.start_time), end: P.ms(v.end_time), lat: +v.lat, lng: +v.lng, source: v.source || "import", semantic: v.semantic_type || null }; }).filter(function (v) { return clipTo(v, a, b); });
+    var trp = (raw.trips || []).filter(function (t) { return !t.archived_at && !P.isLive(t.source); }).map(function (t) { return { start: P.ms(t.start_time), end: P.ms(t.end_time), from: { lat: t.start_lat, lng: t.start_lng }, to: { lat: t.end_lat, lng: t.end_lng }, distance_m: t.distance_m, mode: t.mode, source: t.source || "import" }; }).filter(function (t) { return clipTo(t, a, b); });
+    var spans = P.importSpans(raw.visits, raw.trips), src = vis.length || trp.length ? "import" : null;
+    var livePts = (raw.pings || []).filter(function (p) { return p && p.source !== "import" && P.ms(p.recorded_at) <= b; });
+    var lg = livePts.length ? P.group(livePts, { now: o.now }) : { stays: [], trips: [] };
+    var addS = [], addT = [];
+    lg.stays.forEach(function (v) { P.uncovered(v.start, v.end, spans).forEach(function (x) { var c = { start: x.s, end: x.e, lat: v.lat, lng: v.lng, source: "live", open: v.open && x.e === v.end }; if (clipTo(c, a, b)) addS.push(c); }); });
+    (raw.visits || []).forEach(function (v) { if (v.archived_at || !P.isLive(v.source)) return; P.uncovered(P.ms(v.start_time), P.ms(v.end_time), spans).forEach(function (x) { var c = { start: x.s, end: x.e, lat: +v.lat, lng: +v.lng, source: "live" }; if (clipTo(c, a, b) && !addS.some(function (y) { return c.start < y.end && c.end > y.start; })) addS.push(c); }); });
+    lg.trips.forEach(function (t) { if (clipT(t, a, b) && !spans.some(function (c) { return t.start < c.end && t.end > c.start; })) addT.push(Object.assign({}, t, { source: "live", live: true })); });
+    if (addS.length || addT.length) { vis = vis.concat(addS); trp = trp.concat(addT); src = src ? "import+live" : "live"; }
     var home = P.home(raw.places);
     var stays = vis.sort(function (x, y) { return x.start - y.start; }).map(function (v) {
       var c = clipTo(v, a, b), nm = P.name(v.lat, v.lng, raw.places, names, o);
       // times and length within this day's window (a stay that began days ago shows from the start of the window)
       return { startMs: v.start, endMs: v.end, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(c.s), to: P.hm(c.e), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((c.e - c.s) / 60000), total_minutes: Math.round((v.end - v.start) / 60000),
-        lat: v.lat, lng: v.lng, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, category: P.category(nm, v.semantic), home: P.category(nm, v.semantic) === "home", work: P.category(nm, v.semantic) === "work", sport: P.category(nm, v.semantic) === "sport", key: P.key(v.lat, v.lng), source: v.source, km_from_home: home ? Math.round(P.dist(home.lat, home.lng, v.lat, v.lng) / 100) / 10 : null };
+        lat: v.lat, lng: v.lng, open: !!v.open, name: nm.name, kind: nm.kind, place_id: nm.place_id || null, liked: !!nm.liked, category: P.category(nm, v.semantic), home: P.category(nm, v.semantic) === "home", work: P.category(nm, v.semantic) === "work", sport: P.category(nm, v.semantic) === "sport", key: P.key(v.lat, v.lng), source: v.source, km_from_home: home ? Math.round(P.dist(home.lat, home.lng, v.lat, v.lng) / 100) / 10 : null };
     });
     var trips = trp.sort(function (x, y) { return x.start - y.start; }).map(function (t) {
-      var c = clipTo(t, a, b), m = P.mode(t.mode);
+      var c = clipT(t, a, b), m = t.live ? P.UNKNOWN_MODE : P.mode(t.mode);
       return { start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), from: P.hm(t.start), to: P.hm(t.end), startMin: Math.round((c.s - P.dayStart(d)) / 60000), endMin: Math.round((c.e - P.dayStart(d)) / 60000), minutes: Math.round((t.end - t.start) / 60000),
         mode: m.k, modeLabel: m.label, icon: m.icon, distance_m: t.distance_m == null ? null : Math.round(t.distance_m), source: t.source,
         a: t.from && t.from.lat != null ? { lat: +t.from.lat, lng: +t.from.lng } : null, b: t.to && t.to.lat != null ? { lat: +t.to.lat, lng: +t.to.lng } : null, startMs: t.start, endMs: t.end };
@@ -256,14 +323,12 @@
   P.days = function (raw, o) {
     o = o || {}; raw = raw || {};
     var home = P.home(raw.places); if (!home) return { home: null, days: {} };
-    var segs = (raw.visits || []).filter(function (v) { return !v.archived_at; }).map(function (v) { return { start: P.ms(v.start_time), end: P.ms(v.end_time), lat: +v.lat, lng: +v.lng, home: /^(HOME|INFERRED_HOME)$/.test(v.semantic_type || "") }; });
+    // V2.9.6: every stay (P.allVisits: imported stays, and live stays only where no import covers the time)
+    var segs = P.allVisits(raw, o).map(function (v) { return { start: P.ms(v.start_time), end: P.ms(v.end_time), lat: +v.lat, lng: +v.lng, home: /^(HOME|INFERRED_HOME)$/.test(v.semantic_type || "") }; });
     // Home moves: Google marks the stays at home (HOME, INFERRED_HOME). A day's home is the last such stay up to that
     // day (the first one before it), else the saved Home place. So a day at the old flat is "home", not "around".
     var homes = segs.filter(function (s) { return s.home; }).sort(function (a, b) { return a.start - b.start; });
     var homeAt = function (t) { var h = null; for (var i = 0; i < homes.length; i++) { if (homes[i].start <= t) h = homes[i]; else break; } h = h || homes[0]; return h ? { lat: h.lat, lng: h.lng } : home; };
-    // V2.9.1: live points count wherever no imported stay covers them (before: only on days without any visit)
-    var livePts = (raw.pings || []).filter(function (p) { return p.source !== "import" && !P.covered(P.ms(p.recorded_at), segs); });
-    segs = segs.concat(P.group(livePts).stays);
     var days = {};
     segs.forEach(function (s) {
       var hh = homeAt(s.start), km = Math.min(P.dist(hh.lat, hh.lng, s.lat, s.lng), P.dist(home.lat, home.lng, s.lat, s.lng)) / 1000;
@@ -430,8 +495,7 @@
   /* Per month, how many distinct spots (about 100 m) had a stay: { "YYYY-MM": n }. */
   P.monthDensity = function (visits, pings) {
     var m = {}, add = function (t, lat, lng) { var k = P.date(t).slice(0, 7); (m[k] || (m[k] = {}))[P.key(lat, lng)] = 1; };
-    (visits || []).forEach(function (v) { if (!v.archived_at) add(v.start_time, v.lat, v.lng); });
-    if (pings && pings.length) P.group(pings.filter(function (p) { return p.source !== "import"; })).stays.forEach(function (s) { add(s.start, s.lat, s.lng); });
+    P.allVisits({ visits: visits, pings: pings }).forEach(function (v) { add(v.start_time, v.lat, v.lng); });
     var out = {}; Object.keys(m).forEach(function (k) { out[k] = Object.keys(m[k]).length; }); return out;
   };
 

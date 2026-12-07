@@ -126,7 +126,8 @@
       mode: mode, stays: stays, done_list: mode === "future" ? [] : doneDay,
       now: now == null ? null : hhmm(now), nowMin: now,
       timeline: tl, all_day: allDay, untimed: open, untimed_done: untimed.length - open.length,
-      overdue: { count: od.length, top: od.slice(0, 3).map(function (x) { return { id: x.id || null, title: x.title, date: x.date || null, pillar: x.pillar || null }; }) },
+      overdue: { count: od.length, top: od.slice(0, 3).map(function (x) { return { id: x.id || null, title: x.title, date: x.date || null, pillar: x.pillar || null }; }),
+        all: od.map(function (x) { return { id: x.id || null, title: x.title, date: x.date || null, pillar: x.pillar || null, priority: x.priority || null }; }) },   // V2.9.6: Home's list (P0s first)
       waiting: wt.length ? { count: wt.length, line: cap(wt.map(function (x) { return x.text; }).join("; ")) + ".", items: wt } : null,
       main: o.main && o.main.title ? { id: o.main.id || null, title: o.main.title } : null,
       empty: empty, empty_line: emptyLine
@@ -377,12 +378,16 @@
     if (sl && (sl.bed || sl.wake)) {
       var bd = mins(sl.bed), wk = mins(sl.wake);
       if (bd != null && bd >= 12 * 60) bd -= 1440;   // a bedtime after noon is the evening before
-      if (bd != null && wk != null && wk > bd) Gi.push({ id: null, kind: "sleep", title: "Sleep" + (num(sl.minutes) != null ? " " + dur(num(sl.minutes)) : ""), pillar: "health", token: pillarToken("health"), startMin: bd, endMin: wk,
-        start: hhmm(bd < 0 ? bd + 1440 : bd), end: hhmm(wk), point: false, mark: num(sl.score) != null ? String(Math.round(num(sl.score))) : null, markLabel: num(sl.score) != null ? "sleep score" : null });
+      // V2.9.6: the label says the night in one line, "Sleep 00:46–08:29 · 72" (the score last, when there is one)
+      if (bd != null && wk != null && wk > bd) Gi.push({ id: null, kind: "sleep", title: "Sleep " + hhmm(bd < 0 ? bd + 1440 : bd) + "–" + hhmm(wk) + (num(sl.score) != null ? " · " + Math.round(num(sl.score)) : ""), pillar: "health", token: pillarToken("health"), startMin: bd, endMin: wk,
+        start: hhmm(bd < 0 ? bd + 1440 : bd), end: hhmm(wk), point: false, wake: wk });
       else if (wk != null) Gi.push({ id: null, kind: "sleep", title: "Woke up", pillar: "health", token: pillarToken("health"), startMin: wk, endMin: wk, start: hhmm(wk), point: true, mark: num(sl.score) != null ? String(Math.round(num(sl.score))) : null, markLabel: "sleep score" });
     }
     (G.stays || []).forEach(function (s) { if (!s || num(s.startMin) == null || num(s.endMin) == null || s.endMin <= s.startMin) return; var a = Math.max(0, s.startMin), b = Math.min(1440, s.endMin);
       Gi.push({ id: null, kind: "stay", title: s.name || "A place", home: !!s.home, pillar: "time", token: "time", startMin: a, endMin: b, start: hhmm(a), end: hhmm(Math.min(1439, b)), minutes: b - a, point: false, lat: s.lat == null ? null : s.lat, lng: s.lng == null ? null : s.lng }); });
+    // V2.9.6: tasks ticked off that day, at the time they were ticked, in their pillar's lane (so Work, Admin and Money show)
+    (G.done || []).forEach(function (t) { var a = mins(t && t.time); if (!t || !t.title || a == null) return; var pk = t.pillar || null;
+      Gi.push({ id: t.id || null, kind: "done", title: "✓ " + t.title, pillar: pk, token: pillarToken(pk), startMin: a, endMin: a, start: hhmm(a), point: true }); });
     // music: plays within 20 minutes of each other make one session
     var mu = (G.music || []).filter(function (m) { return m && num(m.min) != null; }).sort(function (a, b) { return a.min - b.min; }), ses = null, sess = [];
     mu.forEach(function (m) { if (ses && m.min - ses.last <= 20) { ses.last = m.min; ses.n++; ses.artists[m.artist || ""] = (ses.artists[m.artist || ""] || 0) + 1; } else { ses = { first: m.min, last: m.min, n: 1, artists: {} }; ses.artists[m.artist || ""] = 1; sess.push(ses); } });
@@ -400,7 +405,8 @@
        lane's index) and x.lcol (its column inside that lane, for bars that overlap); each lane its own cols. */
     var LKEY = function (k) { k = k === "planner" ? "admin" : k === "skills" ? "work" : k; return B.GATHER_LANES.some(function (l) { return l.key === k; }) ? k : "none"; };
     var byLane = {}; Gi.forEach(function (x) { var k = LKEY(x.pillar); (byLane[k] = byLane[k] || []).push(x); });
-    var gl = B.GATHER_LANES.filter(function (l) { return l.always || byLane[l.key]; }).map(function (l, i) {
+    // V2.9.6: a pillar lane shows only when the day has something in it (empty lanes fold away)
+    var gl = B.GATHER_LANES.filter(function (l) { return byLane[l.key]; }).map(function (l, i) {
       var list = byLane[l.key] || [], ends = [];
       list.filter(function (x) { return !x.point; }).forEach(function (x) { var c = 0; while (ends[c] != null && ends[c] > x.startMin) c++; ends[c] = x.endMin; x.lcol = c; });
       list.forEach(function (x) { x.lane = i; if (x.point) x.lcol = 0; });
@@ -411,6 +417,14 @@
     P.concat(Gi).forEach(function (x) { lo = Math.min(lo, Math.max(0, x.startMin)); hi = Math.max(hi, x.point ? x.startMin + 30 : x.endMin); });
     if (work) { lo = Math.min(lo, work.startMin); hi = Math.max(hi, work.endMin); }
     if (now != null) { lo = Math.min(lo, now); hi = Math.max(hi, now + 30); }
+    /* V2.9.6: o.span "awake" (Home's "Today so far"): from waking (half an hour before, so the night's end shows) to now
+       on today, to the last thing on another day; without a wake-up time from the first thing, 07:00 at the latest */
+    if (o.span === "awake") {
+      var wk0 = sl && mins(sl.wake) != null ? mins(sl.wake) : null, firstAny = P.concat(Gi).filter(function (x) { return x.kind !== "sleep" && x.kind !== "stay"; }).map(function (x) { return x.startMin; }).sort(function (a, b) { return a - b; })[0];
+      lo = wk0 != null ? wk0 - 30 : Math.min(7 * 60, firstAny == null ? 7 * 60 : firstAny);
+      hi = now != null ? now + 30 : P.concat(Gi).reduce(function (m, x) { return Math.max(m, x.point ? x.startMin + 30 : x.endMin); }, lo + 120);
+      if (now == null) hi = Math.min(hi, 1440);
+    }
     var from = Math.max(0, Math.floor(lo / 60) * 60), to = Math.min(1440, Math.ceil(hi / 60) * 60);
     // free gaps in the planned lane (60 minutes or more), between waking (or 08:00) and 22:00; today only after now
     var gaps = [];

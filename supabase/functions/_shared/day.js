@@ -195,7 +195,8 @@
       var p = D.rowPillar(a.pillar, a.area);
       if (a.recurring) { if ((a.doneDates || []).indexOf(date) >= 0) done.push({ id: a.id, title: a.title, area: a.area || "", pillar: p, repeats: true }); return; }
       if (!a.done) return;
-      var d = tick[a.id] || a.date; if (d === date) done.push({ id: a.id, title: a.title, area: a.area || "", pillar: p, exact: !!tick[a.id] });
+      // V2.9.6: the done date the owner gave (done_at, "done on") wins over the day it was ticked
+      var d = (a.doneAt ? D.berlinDate(a.doneAt) : null) || tick[a.id] || a.date; if (d === date) done.push({ id: a.id, title: a.title, area: a.area || "", pillar: p, exact: !!tick[a.id], doneAt: a.doneAt && D.berlinDate(a.doneAt) === date ? a.doneAt : null });
     });
     on(raw.occ).forEach(function (o) {
       if (o.kind !== "task" && o.kind !== "deadline") return;

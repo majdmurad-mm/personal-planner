@@ -222,7 +222,7 @@
       if (map) { map.destroy(); map = null; }
       wk.classList.toggle("onmap", !isPage);
       S.isPlanner = false;
-      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : S.view === "goal" ? goalPage() : '<pp-scorebar pillar="work" class="wk-score"></pp-scorebar>' + mapPage()) + "</div>";   // V2.9.3: the Work score bar leads the page (shared/scorebar.js)
+      wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : S.view === "goal" ? goalPage() : mapPage().replace("</header>", '</header><pp-scorebar pillar="work" class="wk-score"></pp-scorebar>')) + "</div>";   /* V2.9.6: the bar sits under the title strip, as on Money and People (partial redraws replace only the strip) */   // V2.9.3: the Work score bar leads the page (shared/scorebar.js)
       wk.classList.toggle("is-planner", S.view === "project" && !!S.isPlanner);
       if (!isPage) { if (S.wview === "timeline") drawGantt(); else if (S.wview !== "week") mountMap(); }
     }

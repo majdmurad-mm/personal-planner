@@ -24,3 +24,6 @@ verify_jwt = false
 
 [functions.music-sync]
 verify_jwt = false
+
+[functions.hevy-sync]
+verify_jwt = false

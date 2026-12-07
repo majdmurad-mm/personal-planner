@@ -539,3 +539,7 @@ h1[tabindex="-1"]:focus{outline:none}
   .ww-od .ww-list,.ww-nd .ww-list{grid-template-columns:minmax(0,1fr)}
   .wt{padding:5px 2px}.wt-box{width:18px;height:18px}
 }
+
+/* V2.9.6: on a phone the page never scrolls sideways: the grid track may shrink, a wide tree scrolls inside its own box */
+.wrap{grid-template-columns:minmax(0,1fr)}
+.wk-map.is-tree,.wk-loosewrap{max-width:100%;overflow-x:auto}

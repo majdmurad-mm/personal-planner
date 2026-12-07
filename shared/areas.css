@@ -7,11 +7,12 @@
   --area-health:#00793D;--area-health-soft:#D3E5D7;--area-health-text:#00733A;
   --area-growth:#6331A0;--area-growth-soft:#E3D9E7;--area-growth-text:#6331A0;
   --area-people:#007AC5;--area-people-soft:#D3E5EC;--area-people-text:#0068A7;
-  --area-spirit:#4A4640;--area-spirit-soft:#E8E5DF;--area-spirit-text:#3F3A33;
+  --area-spirit:#7A4CC2;--area-spirit-soft:#E9E1F5;--area-spirit-text:#5E35A0;
+  --area-time:#8A8378;--area-time-soft:#EBE8E3;--area-time-text:#5A544B;
   --area-sol:#FFFFFF;--area-sol-soft:#FFFFFF;--area-sol-text:#3F3A33;--area-sol-line:#9A9286;--area-sol-ink:#6B6B6B;
   --area-none:#8A8378;--area-none-soft:#EBE8E3;--area-none-text:#5A544B;
   --area-planner:var(--area-admin);--area-planner-soft:var(--area-admin-soft);--area-planner-text:var(--area-admin-text);   /* old name, kept as an alias */
-  --pillar-health:#00793D;--pillar-money:#B08300;--pillar-time:#C26A0A;--pillar-work:#9E3A00;--pillar-people:#007AC5;--pillar-spirit:#4A4640;--pillar-admin:#C7AE3A;--pillar-skills:#6331A0;--pillar-none:#8A877E;
+  --pillar-health:#00793D;--pillar-money:#B08300;--pillar-time:#C26A0A;--pillar-work:#9E3A00;--pillar-people:#007AC5;--pillar-spirit:#7A4CC2;--pillar-admin:#C7AE3A;--pillar-skills:#6331A0;--pillar-none:#8A877E;
 }
 [data-theme="dark"]{
   --area-task:#E9B52C;--area-task-soft:#4D3F22;--area-task-text:#EDC24F;
@@ -21,9 +22,10 @@
   --area-health:#5CCB89;--area-health-soft:#2E4233;--area-health-text:#5CCB89;
   --area-growth:#9E6CC6;--area-growth-soft:#3C2F3F;--area-growth-text:#B691D4;
   --area-people:#63B9FE;--area-people-soft:#303F4A;--area-people-text:#63B9FE;
-  --area-spirit:#F4F1EA;--area-spirit-soft:#3A3732;--area-spirit-text:#F4F1EA;
+  --area-spirit:#B79AF2;--area-spirit-soft:#3A3148;--area-spirit-text:#C9B3F5;
+  --area-time:#B5B0A8;--area-time-soft:#383530;--area-time-text:#D8D1C5;
   --area-sol:#F4F1EA;--area-sol-soft:#3A3732;--area-sol-text:#F4F1EA;--area-sol-line:transparent;--area-sol-ink:#FFFFFF;
   --area-none:#9A9286;--area-none-soft:#383530;--area-none-text:#D8D1C5;
   --area-planner:var(--area-admin);--area-planner-soft:var(--area-admin-soft);--area-planner-text:var(--area-admin-text);
-  --pillar-health:#5CCB89;--pillar-money:#E9B52C;--pillar-time:#F2A24A;--pillar-work:#E4744B;--pillar-people:#63B9FE;--pillar-spirit:#F4F1EA;--pillar-admin:#F0DD8A;--pillar-skills:#B691D4;--pillar-none:#8F949B;
+  --pillar-health:#5CCB89;--pillar-money:#E9B52C;--pillar-time:#F2A24A;--pillar-work:#E4744B;--pillar-people:#63B9FE;--pillar-spirit:#B79AF2;--pillar-admin:#F0DD8A;--pillar-skills:#B691D4;--pillar-none:#8F949B;
 }
