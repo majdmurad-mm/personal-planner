@@ -7479,7 +7479,7 @@ async function workRaw(withHours = true): Promise<any> {
   const own = (t: string, cols: string) => db.from(t).select(cols).eq("user_id", OWNER);
   const [projects, goals, actions, events, stats, links, milestones, invoices, accounts] = await Promise.all([
     rows(own("projects", "*").is("archived_at", null)), rows(own("goals", "id,title,category,pillar,second_pillars,side,archived_at,colour,map_icon,map_pos,created_at")),
-    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority").is("archived_at", null)),
+    rows(own("actions", "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,second_pillars,recurrence,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority").is("archived_at", null)),
     rows(own("events", "id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
     rows(own("project_stats", "*")), rows(own("links", "id,from_kind,from_id,to_kind,to_id,archived_at").eq("from_kind", "project").is("archived_at", null)),
     rows(own("milestones", "id,title,date,year,month,sort_date,project_id,archived_at").not("project_id", "is", null).is("archived_at", null)),
@@ -7525,13 +7525,23 @@ async function projectFind(key: string | undefined): Promise<{ row?: any; error?
   if (hit.length > 1) return { error: "more than one project matches \"" + key + "\": " + hit.slice(0, 6).map((r: any) => r.title).join(", ") + ". Use the full title or the id." };
   return { row: hit[0] };
 }
+// V2.9.5: the Work week, with the owner's work days and hours from settings (muted days)
+// deno-lint-ignore no-explicit-any
+async function workWeek(weekOf?: string): Promise<any> {
+  const raw = await workRaw(false);
+  // deno-lint-ignore no-explicit-any
+  let o: any = {};
+  try { const st = ((await db.from("planner_settings").select("*").eq("user_id", OWNER).limit(1)).data || [])[0]; if (st) { const T = PPTime.settings(st); o = { workDays: T.workDays, workStart: T.workSet ? T.workStart : null, workEnd: T.workSet ? T.workEnd : null }; } } catch (_e) { o = {}; }
+  return PPWork.week(raw, weekOf || raw.today, raw.today, o);
+}
 // deno-lint-ignore no-explicit-any
 function workSide(p: any, goals: any[]): string | null { if (p.side) return p.side; const g = goals.find((x) => x.id === p.goal_id); return g && g.side ? g.side : null; }
 
 tool("get_work", {
-  description: "Work in one call: both sides (Google and ArdForm Geo) with their active projects (status, next deadline, open tasks), the next deadlines in date order and tasks due this week; for ArdForm Geo also linked income and open invoices. Plus hours on work this week (from Time) and the deadlines of the next 14 days.",
-  inputSchema: z.object({}),
-  handler: async () => {
+  description: "Work in one call: both sides (Google and ArdForm Geo) with their active projects (status, next deadline, open tasks), the next deadlines in date order and tasks due this week; for ArdForm Geo also linked income and open invoices. Plus hours on work this week (from Time) and the deadlines of the next 14 days. V2.9.5: view \"week\" (with week_of, any day of the week, default this week; weeks run Monday to Sunday, Berlin days) gives the Work page's Week instead: seven days with their work tasks (title, time, project, side, done), the overdue tasks from before that week (oldest first) and the open tasks without a date. A work task has Work as its pillar or as a second pillar. Google work: titles, dates and status only.",
+  inputSchema: z.object({ view: z.enum(["overview", "week"]).optional(), week_of: DAY.optional().describe("any day in the week, YYYY-MM-DD; default this week") }),
+  handler: async (a: { view?: string; week_of?: string }) => {
+    if (a && a.view === "week") return ok(await workWeek(a.week_of));
     const raw = await workRaw();
     if (!raw.projects.length && !raw.goals.length) return fail("no projects found" + WORK_HINT);
     return ok(PPWork.overview(raw, raw.today, raw.hoursWeek));
@@ -8132,7 +8142,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.16.0";
+const CONNECTOR_VERSION = "2.17.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -8962,13 +8972,16 @@ vtool("colour", "Colours on the Life timeline, and which projects line a project
   if (up.error) return "I couldn't change that project: " + up.error.message;
   return f.row.title + " is now a " + a.side + " project (pillar " + (pillar === "admin" ? "Admin" : pillar) + "), on " + (a.side === "work" ? "Work projects" : "Personal projects") + " in Study and work.";
 });
-vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due. V2.9.2: with item (a goal or project, Work, Admin or any pillar) it changes that one instead: colour (\"make ArdForm a darker orange\": a colour name, darker, lighter, or automatic), pillar (\"move the guarantee project to Admin\"; V2.9.3: a task too, \"put the passport task on Admin\", which takes it out of No pillar on Admin › Everything), also (a second pillar, \"also People\") and width (V2.9.3: \"make the ArdForm goal wider\": wider, narrower, normal or px).", z.object({
+vtool("work", "Work in one or two sentences: deadlines this week, the next one, and work tasks due. V2.9.5: \"work week\" (view week) says how many work tasks this week and what is due today or next. V2.9.2: with item (a goal or project, Work, Admin or any pillar) it changes that one instead: colour (\"make ArdForm a darker orange\": a colour name, darker, lighter, or automatic), pillar (\"move the guarantee project to Admin\"; V2.9.3: a task too, \"put the passport task on Admin\", which takes it out of No pillar on Admin › Everything), also (a second pillar, \"also People\") and width (V2.9.3: \"make the ArdForm goal wider\": wider, narrower, normal or px).", z.object({
   item: z.string().max(200).optional().describe("a goal, project or (for pillar) an open task, by name"),
   colour: z.string().max(40).optional().describe("a colour name, darker, lighter, or automatic"),
   width: z.string().max(40).optional().describe("the card's width in the trees: wider, narrower, a bit wider, much narrower, normal, or px"),
   pillar: z.string().max(20).optional().describe("health, money, time, work, people, spirit or admin"),
   also: z.string().max(20).optional().describe("a second pillar to add"),
+  view: z.enum(["week"]).optional().describe("\"work week\": this week's work tasks in two sentences"),
+  week_of: z.string().max(10).optional().describe("for view week: any day in the week, YYYY-MM-DD"),
 }), async (a) => {
+  if (a.view === "week" || (a.item && /^(this |the )?(work )?week$/i.test(String(a.item).trim()) && !a.colour && !a.pillar && !a.also && !a.width)) return PPWork.sayWeek(await workWeek(a.week_of));
   const raw = await workRaw(false);
   if (!a.item) return PPWork.say(PPWork.overview(raw, raw.today, null));
   if (!a.colour && !a.pillar && !a.also && !a.width) return "What should change for " + a.item + ": its colour, its width or its pillar?";

@@ -22907,7 +22907,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "18", workLoading = null, workHandle = null;
+  var WORK_VER = "19", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap && window.PPTree && window.PPColour) return Promise.resolve();
     if(workLoading) return workLoading;
@@ -22921,7 +22921,7 @@
     var got = await Promise.all([
       rows(sb.from("projects").select("*").is("archived_at", null)),
       rows(sb.from("goals").select("*")),   // V2.1: the goal page shows due, score and the goal's notes too
-      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority").is("archived_at", null)),
+      rows(sb.from("actions").select("id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,kind,someday,archived_at,notes_md,status,created_at,priority,second_pillars,recurrence").is("archived_at", null)),
       rows(sb.from("events").select("id,title,date,time_of_day,duration_minutes,all_day,archived_at").is("archived_at", null)),
       rows(sb.from("project_stats").select("*")),
       rows(sb.from("links").select("id,from_kind,from_id,to_kind,to_id,archived_at").in("from_kind", ["project", "goal"]).is("archived_at", null)),
@@ -22935,15 +22935,15 @@
       mIds.length ? rows(sb.from("comm_messages").select("id,thread_key,thread_title,subject,from_name,from_addr,direction,sent_at,has_attachments").in("id", mIds.slice(0, 300))) : [],
       dIds.length ? rows(sb.from("knowledge_items").select("id,title,type,source,provider,web_url,created_at,remote_modified_at,archived_at").in("id", dIds.slice(0, 300))) : []
     ]);
-    var today = todayStr(), hoursWeek = null, workHoursSet = false;
+    var today = todayStr(), hoursWeek = null, workHoursSet = false, wset = null;
     try {
       await timeLoadScripts(); var T = window.PPTime, raw = await timeFetch(), mon = T.monday(raw.today), h = T.hoursByPillar(raw, mon, T.add(mon, 6)), a = h.pillars.filter(function(x){ return x.pillar === "work"; })[0];
-      workHoursSet = T.settings(raw.settings).workSet;
+      wset = T.settings(raw.settings); workHoursSet = wset.workSet;   // V2.9.5: the work days and hours also mute days on Work › Week
       hoursWeek = { done:a ? a.hours : 0, planned:a ? a.planned_hours : 0, block:h.work_block_hours };
     } catch(e){ hoursWeek = null; }
     var upl = got[0].concat(got[1]).map(function(r){ return /^upload:/.test(r.map_icon || "") ? r.map_icon.slice(7) : null; }).filter(Boolean), iconUrls = {};
     if(upl.length){ try { var su = await sb.storage.from("work-icons").createSignedUrls(upl, 3600); (su.data || []).forEach(function(x){ if(x.signedUrl) iconUrls[x.path] = x.signedUrl; }); } catch(e){} }
-    return { today:today, iconUrls:iconUrls, workHoursSet:workHoursSet, projects:got[0], goals:got[1], actions:got[2], events:got[3], stats:got[4], links:links, milestones:got[6], invoices:got[7], accounts:got[8],
+    return { today:today, iconUrls:iconUrls, workHoursSet:workHoursSet, workDays:wset ? wset.workDays : null, workStart:wset && wset.workSet ? wset.workStart : null, workEnd:wset && wset.workSet ? wset.workEnd : null, projects:got[0], goals:got[1], actions:got[2], events:got[3], stats:got[4], links:links, milestones:got[6], invoices:got[7], accounts:got[8],
       messages:more[0], documents:more[1], notes:(state.journal || []).filter(function(n){ return nIds.indexOf(n.id) >= 0 || (n.linkedObjects || []).some(function(o){ return o && (o.kind === "project" || o.kind === "goal"); }); }).map(function(n){ return { id:n.id, title:n.title, text:n.text, date:n.date, note_type:n.noteType, linked_objects:n.linkedObjects || [], archived_at:null }; }),
       hoursWeek:hoursWeek };
   }

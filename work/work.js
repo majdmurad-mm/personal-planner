@@ -17,10 +17,13 @@
   var chip = function (k) { return '<span class="pchip" style="--c:var(--area-' + (PILLAR_TOKEN[k] || "none") + ');--cs:var(--area-' + (PILLAR_TOKEN[k] || "none") + '-soft)">' + esc(PILLAR_NAME[k] || k) + "</span>"; };
   var status = function (s) { return '<span class="st st-' + esc(s) + '">' + esc(W.STATUS_NAME[s] || s) + "</span>"; };
 
+  /* V2.9.5: the last Tree / Timeline / Week choice, this browser only */
+  function viewSaved() { try { var v = localStorage.getItem("pp.work.view"); return v === "timeline" || v === "week" ? v : null; } catch (e) { return null; } }
+  function viewSave(v) { try { localStorage.setItem("pp.work.view", v); } catch (e) { /* this browser only */ } }
   P.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light";
-    var S = { raw: null, view: o.project ? "project" : "overview", id: o.project || null, tab: o.tab || "overview", msg: "", edit: false, fields: false, finder: null, unblur: false, err: "", toast: null, picker: false };
+    var S = { wview: viewSaved(), wkOf: null, wkNoDate: false, raw: null, view: o.project ? "project" : "overview", id: o.project || null, tab: o.tab || "overview", msg: "", edit: false, fields: false, finder: null, unblur: false, err: "", toast: null, picker: false };
     var ui = o.uiBase || "shared/ui/", q = o.ver ? "?v=" + o.ver : "", map = null;
     if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + q; document.head.appendChild(fl); }
     root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + ui + 'tokens.css' + q + '"><link rel="stylesheet" href="' + ui + 'components.css' + q + '"><link rel="stylesheet" href="' + esc(o.treeCss || "shared/tree.css") + '"><link rel="stylesheet" href="' + esc(o.css || "work/work.css") + '"><div class="wk ppui" data-theme="' + theme + '"><div class="wrap"><p class="none" style="padding:40px 0">Reading your work…</p></div></div><div class="wk-toast" role="status" hidden></div>';
@@ -33,10 +36,36 @@
       var hours = S.raw.workHoursSet && h ? '<b>' + String(h.done).replace(".", ",") + ' h</b><small>' + (h.planned ? String(h.planned).replace(".", ",") + " h more planned" : "nothing more planned") + "</small>" : '<b>—</b><button type="button" class="pp-btn br sm" data-act="myweek">Set work hours</button>';
       var chips = d14.length ? d14.map(function (d) { return '<button type="button" class="pp-chip wk-dchip" data-fly="' + esc(d.project_id) + '" title="' + esc(wdm(d.date) + ": " + (d.kind === "project due" ? d.project + " due" : d.title + " (" + d.project + ")")) + '"><time>' + esc(dm(d.date)) + "</time> " + esc(d.kind === "project due" ? d.project : d.title) + "</button>"; }).join("") : '<span class="none">none</span>';
       var money = m ? '<b class="' + (m.earned == null || S.unblur ? "" : "blur") + '"' + (m.earned == null ? "" : ' data-blur="1" tabindex="0" role="button" aria-label="Income hidden: show"') + ">" + esc(m.earned == null ? "—" : Math.round(m.earned).toLocaleString("de-DE") + " €") + "</b><small>" + (m.open_invoices.length ? m.open_invoices.length + (m.open_invoices.length === 1 ? " open invoice" : " open invoices") + (m.open_invoices[0].due_on ? ", next " + (m.open_invoices[0].due_about ? "~" : "") + esc(dm(m.open_invoices[0].due_on)) : "") : "no open invoice") + "</small>" : '<b>—</b>';
-      return '<header class="wk-strip"><h1 class="wk-t" tabindex="-1">Work</h1>' + '<div class="pp-tabs wk-views" role="group" aria-label="View"><button type="button" class="pp-tab" data-wview="tree" aria-pressed="' + (S.wview !== "timeline") + '">Tree</button><button type="button" class="pp-tab" data-wview="timeline" aria-pressed="' + (S.wview === "timeline") + '">Timeline</button></div>' + '<div class="wk-s"><span class="lab">Hours on work this week</span>' + hours + '</div><div class="wk-s wk-dl"><span class="lab">Deadlines, next 14 days</span><div class="wk-chips">' + chips + '</div></div><div class="wk-s"><span class="lab">' + esc((ov.sides[1] && ov.sides[1].name) || "Side work") + ' income · from Money</span>' + money + '</div><button type="button" class="pp-btn br sm" data-act="new-project" data-side="">+ Project</button></header>' +
+      return '<header class="wk-strip"><h1 class="wk-t" tabindex="-1">Work</h1>' + '<div class="pp-tabs wk-views" role="group" aria-label="View"><button type="button" class="pp-tab" data-wview="tree" aria-pressed="' + (!S.wview || S.wview === "tree") + '">Tree</button><button type="button" class="pp-tab" data-wview="timeline" aria-pressed="' + (S.wview === "timeline") + '">Timeline</button><button type="button" class="pp-tab" data-wview="week" aria-pressed="' + (S.wview === "week") + '">Week</button></div>' + '<div class="wk-s"><span class="lab">Hours on work this week</span>' + hours + '</div><div class="wk-s wk-dl"><span class="lab">Deadlines, next 14 days</span><div class="wk-chips">' + chips + '</div></div><div class="wk-s"><span class="lab">' + esc((ov.sides[1] && ov.sides[1].name) || "Side work") + ' income · from Money</span>' + money + '</div><button type="button" class="pp-btn br sm" data-act="new-project" data-side="">+ Project</button></header>' +
         (S.form ? formHTML() : "") +
-        '<div id="wmap" class="wk-map' + (S.wview === "timeline" ? " is-gantt" : "") + '"></div>' + (S.wview === "timeline" ? "" : '<div class="wk-loosewrap"></div>');
+        (S.wview === "week" ? '<div id="wmap" class="wk-map is-week">' + weekHTML() + "</div>" : '<div id="wmap" class="wk-map' + (S.wview === "timeline" ? " is-gantt" : "") + '"></div>' + (S.wview === "timeline" ? "" : '<div class="wk-loosewrap"></div>'));
     }
+    /* V2.9.5: Week. Seven days Monday to Sunday (PPWork.week, the same as get_work view "week"): today marked, days
+       outside the work days muted (their tasks still shown), an overdue strip on top, the tasks without a date folded
+       at the bottom, a count under each day and for the week. A box ticks a task; its title opens the task editor.
+       Google work: titles, dates and status only. */
+    function weekHTML() {
+      var o2 = S.raw.workDays ? { workDays: S.raw.workDays, workStart: S.raw.workStart, workEnd: S.raw.workEnd } : {};
+      var wk0 = W.week(S.raw, S.wkOf || S.raw.today, S.raw.today, o2);
+      var trow = function (t, showDate) {
+        return '<li class="wt' + (t.done ? " done" : "") + (t.overdue && !showDate ? " late" : "") + '"><input type="checkbox" class="wt-box" data-wtick="' + esc(t.id) + '"' + (t.done ? " checked" : "") + ' aria-label="' + esc((t.done ? "Done: " : "Tick off: ") + t.title) + '">' +
+          '<button type="button" class="wt-t" data-task="' + esc(t.id) + '"><span class="wt-h">' + (showDate ? "<time>" + esc(wdm(t.date)) + "</time> " : "") + (t.time ? "<time>" + esc(t.time) + "</time> " : "") + "<b>" + esc(t.title) + "</b></span>" +
+          '<span class="wt-m">' + (t.project ? "<small>" + esc(t.project) + "</small>" : "") + (t.side_name ? '<span class="wt-side">' + esc(t.side_name) + "</span>" : "") + (t.status === "waiting" ? '<small class="wt-w">waiting</small>' : "") + (t.someday ? "<small>someday</small>" : "") + "</span></button></li>";
+      };
+      var head = '<div class="ww-head"><div class="ww-nav"><button type="button" class="pp-btn icon" data-wk-move="-1" aria-label="Previous week">‹</button><h2 class="ww-range" aria-live="polite">' + esc(wk0.label) + '</h2><button type="button" class="pp-btn icon" data-wk-move="1" aria-label="Next week">›</button>' +
+        '<button type="button" class="pp-btn br sm" data-wk-today' + (wk0.this_week ? " disabled" : "") + ">This week</button></div>" +
+        '<p class="ww-sum"><b>' + esc(wk0.footer) + "</b>" + (wk0.work_hours ? ' <span class="q">· work days ' + esc(dayRange(wk0.work_days)) + " " + esc(wk0.work_hours) + "</span>" : "") + "</p></div>";
+      var od = wk0.overdue.length ? '<section class="ww-od" aria-label="Overdue"><h3 class="lab">Overdue · ' + wk0.overdue.length + '</h3><ul class="ww-list">' + wk0.overdue.map(function (t) { return trow(t, true); }).join("") + "</ul></section>" : "";
+      var days = '<div class="ww-days">' + wk0.days.map(function (d) {
+        return '<section class="ww-day' + (d.today ? " today" : "") + (d.muted ? " muted" : "") + '" aria-label="' + esc(d.weekday_long + " " + d.day + " " + d.month + (d.today ? ", today" : "")) + '">' +
+          '<header class="ww-dh"><span class="ww-wd">' + esc(d.weekday) + '</span><span class="ww-dn">' + d.day + "</span>" + (d.today ? '<span class="ww-now">today</span>' : "") + "</header>" +
+          (d.tasks.length ? '<ul class="ww-list">' + d.tasks.map(function (t) { return trow(t, false); }).join("") + "</ul>" : '<p class="ww-none">—</p>') +
+          '<footer class="ww-ft">' + esc(d.footer) + "</footer></section>";
+      }).join("") + "</div>";
+      var nd = wk0.no_date.count ? '<details class="ww-nd"' + (S.wkNoDate ? " open" : "") + '><summary><span class="lab">No date · ' + wk0.no_date.count + '</span></summary><ul class="ww-list">' + wk0.no_date.tasks.map(function (t) { return trow(t, false); }).join("") + "</ul></details>" : "";
+      return '<div class="ww">' + head + od + days + nd + "</div>";
+    }
+    function dayRange(ds) { var N = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], a = ds.slice().sort(), run = a.every(function (x, i) { return i === 0 || x === a[i - 1] + 1; }); return run && a.length > 1 ? N[a[0] - 1] + "–" + N[a[a.length - 1] - 1] : a.map(function (x) { return N[x - 1]; }).join(", "); }
     function overview() {
       var ov = W.overview(S.raw, S.raw.today, S.raw.hoursWeek), T = S.raw.today;
       var sideHTML = function (s) {
@@ -187,6 +216,7 @@
       wk.dataset.theme = theme;
       if (!S.raw) { wk.innerHTML = '<div class="wrap">' + (S.err ? '<section class="card"><h2>Work could not be read</h2><p class="none">' + esc(S.err) + '</p><button class="btn" data-act="reload">Try again</button></section>' : '<p class="none" style="padding:40px 0">Reading your work…</p>') + "</div>"; return; }
       var isPage = S.view === "project" || S.view === "goal";
+      if (!isPage && keepMap && S.wview === "week" && root.querySelector("#wmap.is-week")) { var st1 = root.querySelector(".wk-strip"); if (st1) st1.outerHTML = mapPage().split('<div id="wmap"')[0]; var fw = root.activeElement && root.activeElement.dataset ? root.activeElement.dataset : {}; root.querySelector("#wmap").innerHTML = weekHTML(); var back = fw.wtick ? root.querySelector('[data-wtick="' + fw.wtick + '"]') : fw.wkMove ? root.querySelector('[data-wk-move="' + fw.wkMove + '"]') : null; if (back) back.focus(); return; }
       if (!isPage && keepMap && S.wview === "timeline" && root.querySelector("#wmap")) { var st0 = root.querySelector(".wk-strip"); if (st0) st0.outerHTML = mapPage().split('<div id="wmap"')[0]; drawGantt(); return; }
       if (!isPage && keepMap && map && root.querySelector("#wmap")) { var st = root.querySelector(".wk-strip"); if (st) st.outerHTML = mapPage().split('<div id="wmap"')[0]; map.set(treeModel(), theme); var lw = root.querySelector(".wk-loosewrap"); if (lw) lw.innerHTML = looseHTML(); return; }
       if (map) { map.destroy(); map = null; }
@@ -194,7 +224,7 @@
       S.isPlanner = false;
       wk.innerHTML = '<div class="wrap">' + (S.view === "project" ? project() : S.view === "goal" ? goalPage() : '<pp-scorebar pillar="work" class="wk-score"></pp-scorebar>' + mapPage()) + "</div>";   // V2.9.3: the Work score bar leads the page (shared/scorebar.js)
       wk.classList.toggle("is-planner", S.view === "project" && !!S.isPlanner);
-      if (!isPage) { if (S.wview === "timeline") drawGantt(); else mountMap(); }
+      if (!isPage) { if (S.wview === "timeline") drawGantt(); else if (S.wview !== "week") mountMap(); }
     }
     /* the Timeline (work/gantt.js): the same model, one window (a month or a quarter) at a time */
     function drawGantt() {
@@ -204,7 +234,7 @@
       col.project = function (p, g) { return CL.projects[p.id] || col(g); };
       el.style.height = "auto"; el.innerHTML = window.PPWorkGantt.html(W.map(S.raw, S.raw.today), S.gwin, S.raw.today, col);
     }
-    function fitMap() { var m = root.querySelector("#wmap"); if (!m || m.classList.contains("is-gantt") || m.classList.contains("is-tree")) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY), outer = 0;
+    function fitMap() { var m = root.querySelector("#wmap"); if (!m || m.classList.contains("is-gantt") || m.classList.contains("is-tree") || m.classList.contains("is-week")) return; var top = Math.max(0, m.getBoundingClientRect().top + window.scrollY), outer = 0;
       for (var e = host; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { var cs = getComputedStyle(e); outer += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.marginBottom) || 0); }   /* the app around the page: one screen, no page scroll */
       var wrapPad = parseFloat(getComputedStyle(root.querySelector(".wrap") || m).paddingBottom) || 0;
       m.style.height = Math.max(300, (document.documentElement.clientHeight || window.innerHeight) - top - outer - wrapPad - 8) + "px"; }
@@ -256,7 +286,9 @@
       var t = e.target.closest("button"); if (!t) return; var d = t.dataset;
       if (d.project) return go("project", d.project);
       if (d.fly) { go("project", d.fly); return; }
-      if (d.wview) { if (S.wview === d.wview || (d.wview === "tree" && !S.wview)) return; S.wview = d.wview; render(); var vb = root.querySelector('[data-wview="' + d.wview + '"]'); if (vb) vb.focus(); return; }
+      if (d.wkMove) { S.wkOf = W.add(W.monday(S.wkOf || S.raw.today), 7 * +d.wkMove); render(true); return; }
+      if (d.wkToday != null) { S.wkOf = null; render(true); var tb = root.querySelector('[data-wk-move="1"]'); if (tb) tb.focus(); return; }
+      if (d.wview) { if (S.wview === d.wview || (d.wview === "tree" && !S.wview)) return; S.wview = d.wview; viewSave(d.wview); render(); var vb = root.querySelector('[data-wview="' + d.wview + '"]'); if (vb) vb.focus(); return; }
       if (d.gtProject) return go("project", d.gtProject);
       if (d.gtTask) return void call("onOpenTask", d.gtTask);
       if (d.gtMove || d.gtMode || d.gtToday) { var GT = window.PPWorkGantt; if (d.gtMove) S.gwin = GT.shift(S.gwin, +d.gtMove); else if (d.gtMode) S.gwin = { mode: d.gtMode, y: S.gwin.y, m: S.gwin.m }; else { var tt = S.raw.today; S.gwin = { mode: S.gwin.mode, y: +tt.slice(0, 4), m: +tt.slice(5, 7) - 1 }; } drawGantt(); var again = root.querySelector(d.gtMove ? '[data-gt-move="' + d.gtMove + '"]' : d.gtMode ? '[data-gt-mode="' + d.gtMode + '"]' : "[data-gt-today]"); if (again) again.focus(); return; }
@@ -286,6 +318,8 @@
       else if (a === "picker" || a === "close-picker") { if (S.view === "project") { S.picker = a === "picker" ? !S.picker : false; render(); var pb = root.querySelector(S.picker ? ".wpick button" : ".wk-picon"); if (pb) pb.focus(); } }
       else if (a === "undo") { root.querySelector(".wk-toast").hidden = true; Promise.resolve(call("onUndo")).then(function () { return call("load"); }).then(function (raw) { if (raw) { S.raw = raw; render(true); } }); }
     });
+    root.addEventListener("change", function (e) { var c = e.target; if (c && c.dataset && c.dataset.wtick) { var on = c.checked; refresh(call("onSaveTask", c.dataset.wtick, { status: on ? "done" : "open" }), on ? "Done." : "Open again.", true); return; } });
+    root.addEventListener("toggle", function (e) { if (e.target && e.target.classList && e.target.classList.contains("ww-nd")) S.wkNoDate = e.target.open; }, true);
     root.addEventListener("change", function (e) { var f = e.target; if (S.view === "project" && f.dataset && f.dataset.pickUpload && f.files && f.files[0]) { S.picker = false; saved(call("onUploadIcon", "project", f.dataset.pickId, f.files[0]), "Icon uploaded."); } });
     root.addEventListener("keydown", function (e) { var t = e.target; if (t.dataset && t.dataset.blur && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); t.click(); } });
     root.addEventListener("submit", function (e) {

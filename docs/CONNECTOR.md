@@ -347,6 +347,12 @@ to Work; Time keeps hours and admin. Shared code: `supabase/functions/_shared/wo
 - `get_work`: both sides (Google, ArdForm Geo) with active projects (status, next deadline, open tasks), next deadlines
   and tasks due this week; ArdForm Geo also has linked income and open invoices. Plus hours on work this week (from
   Time) and the deadlines of the next 14 days. What each side is comes from the owner's goals, not from code.
+  V2.9.5 (connector 2.17.0): `view: "week"` with optional `week_of` (any day of the week, default this week) returns
+  the Work page's Week instead (`PPWork.week`): seven days Monday to Sunday (Berlin days) with their work tasks (title,
+  time, project, side, done, status), `overdue` (open tasks from before that week and before today, oldest first),
+  `no_date` (open tasks without a date, with a count), day and week footers, today and muted days. A work task has Work
+  as its pillar (own, area, project or goal) or as a second pillar. Voice: `work` with `view: "week"` (or item "work
+  week") answers in two sentences (`PPWork.sayWeek`).
 - `get_project` (project id or title): the standard template: header, info bar, and the tabs in short (overview,
   tasks, linked emails with the mail sync state, documents, notes).
 - `project` (action add | edit | archive): title, side, status (active, waiting, paused, done), start_date, end_date,

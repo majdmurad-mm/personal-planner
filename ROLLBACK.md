@@ -1,3 +1,7 @@
+# Rolling back V2.9.5: Work › Week (written 7 Dec 2026, not run)
+
+Website and connector only, no database change. `git revert <the V2.9.5 commit>` and push (Pages and the edge functions redeploy), or move master back to `live-before-v2.9.5` (= `v2.9.4-live`). The connector goes back to 2.16.0; `get_work` without `view` never changed.
+
 # Rolling back V2.9.4: Gathered by pillar, People drop-down (written 7 Dec 2026, not run)
 
 Website only, no database change. `git revert <the V2.9.4 commit>` and push, or move master back to the tag `live-before-v2.9.4` (= `v2.9.3-live`). The connector picks up `_shared/home.js` on the same push; the new `gathered.lanes` field is only added, nothing reads it but Home.

@@ -409,5 +409,67 @@
     return s1 + " " + (tasks ? count(tasks, "work task") + " due this week." : "No work tasks are due this week.");
   };
   g.PPWork = W;
+  /* ---------- V2.9.5: the Work week (Work page › Week, get_work view "week", voice "work week") ----------
+     One week, Monday to Sunday (dates are Berlin calendar days; raw.today is the Berlin today). A work task is an action
+     whose pillar is Work (its own, else its old area, else its project's or goal's) or that has Work as a second pillar.
+     Archived tasks are left out. Each day lists the tasks dated that day (done ones too). Overdue: open tasks dated
+     before this week (and before today), oldest first, never also in a day. No date: open tasks without a date.
+     Google work: titles, dates and status only (no notes, no amounts). o: { workDays: [1..7] (1 = Monday), workStart, workEnd } */
+  W.pillarOfTask = function (a, ix) {
+    var own = W.pillarKey(a.pillar); if (own) return own;
+    var ar = W.areaPillar(a.category); if (ar) return ar;
+    var p = W.projectOfTask(a, ix); if (p) return W.pillarOfProject(p, ix);
+    if (a.parent_type === "goal" && ix.goals[a.parent_id]) return W.pillarOfGoal(ix.goals[a.parent_id]);
+    return null;
+  };
+  W.isWorkTask = function (a, ix) { if (!a || a.archived_at) return false; var m = W.pillarOfTask(a, ix); return m === "work" ? "main" : W.secondPillars(a, m).indexOf("work") >= 0 ? "second" : false; };
+  var MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], WDL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  W.weekLabel = function (mon) {
+    var sun = add(mon, 6), d = function (x) { return +x.slice(8, 10); }, m = function (x) { return MON3[+x.slice(5, 7) - 1]; }, y = function (x) { return x.slice(0, 4); };
+    if (y(mon) !== y(sun)) return d(mon) + " " + m(mon) + " " + y(mon) + " – " + d(sun) + " " + m(sun) + " " + y(sun);
+    if (m(mon) !== m(sun)) return d(mon) + " " + m(mon) + " – " + d(sun) + " " + m(sun) + " " + y(sun);
+    return d(mon) + "–" + d(sun) + " " + m(sun) + " " + y(sun);
+  };
+  W.week = function (raw, weekOf, today, o) {
+    o = o || {}; raw = raw || {}; today = day10(today || raw.today); var ix = W.index(raw);
+    var mon = monday(day10(weekOf) && /^\d{4}-\d{2}-\d{2}$/.test(day10(weekOf)) ? day10(weekOf) : today), sun = add(mon, 6), cut = today < mon ? today : mon;
+    var wd = Array.isArray(o.workDays) && o.workDays.length ? o.workDays.map(Number) : [1, 2, 3, 4, 5];
+    var hm = function (v) { var n = Number(v); return v == null || isNaN(n) ? null : (n < 600 ? "0" : "") + Math.floor(n / 60) + ":" + (n % 60 < 10 ? "0" : "") + (n % 60); };
+    var row = function (a, via) {
+      var p = W.projectOfTask(a, ix), side = W.sideOfTask(a, ix), d = day10(a.date);
+      return { id: a.id, title: a.title, date: d, time: a.time_of_day ? String(a.time_of_day).slice(0, 5) : null, kind: a.kind || "task", project: p ? p.title : null, project_id: p ? p.id : null,
+        side: side, side_name: W.sideName(side), done: !!a.done, status: W.taskStatus(a), overdue: !a.done && !!d && d < today, someday: !!a.someday, repeats: !!a.recurrence, work_as: via };
+    };
+    var days = [], byDay = {}, overdue = [], nodate = [];
+    for (var i = 0; i < 7; i++) { var dd = add(mon, i); byDay[dd] = { date: dd, weekday: WD[i], weekday_long: WDL[i], day: +dd.slice(8, 10), month: MON3[+dd.slice(5, 7) - 1], today: dd === today, weekend: i >= 5, work_day: wd.indexOf(i + 1) >= 0, tasks: [] }; days.push(byDay[dd]); }
+    (raw.actions || []).forEach(function (a) {
+      var via = W.isWorkTask(a, ix); if (!via) return; var d = day10(a.date);
+      if (d && d >= mon && d <= sun) byDay[d].tasks.push(row(a, via));
+      else if (!a.done && d && d < cut && !a.someday) overdue.push(row(a, via));
+      else if (!a.done && !d) nodate.push(row(a, via));
+    });
+    var byTime = function (x, y) { return (x.time ? 0 : 1) - (y.time ? 0 : 1) || String(x.time || "").localeCompare(String(y.time || "")) || String(x.title).localeCompare(String(y.title)); };
+    days.forEach(function (d) { d.tasks.sort(byTime); d.muted = !d.work_day; d.count = d.tasks.length; d.done = d.tasks.filter(function (t) { return t.done; }).length; d.footer = W.countLine(d.count, d.done); });
+    overdue.sort(function (x, y) { return x.date.localeCompare(y.date) || String(x.title).localeCompare(String(y.title)); });
+    nodate.sort(function (x, y) { return (x.someday ? 1 : 0) - (y.someday ? 1 : 0) || String(x.title).localeCompare(String(y.title)); });
+    var n = days.reduce(function (s, d) { return s + d.count; }, 0), dn = days.reduce(function (s, d) { return s + d.done; }, 0);
+    return { week_of: mon, from: mon, to: sun, label: W.weekLabel(mon), today: today, this_week: mon === monday(today), prev: add(mon, -7), next: add(mon, 7),
+      work_days: wd, work_hours: o.workStart != null && o.workEnd != null ? hm(o.workStart) + "–" + hm(o.workEnd) : null,
+      days: days, overdue: overdue, no_date: { count: nodate.length, tasks: nodate }, totals: { tasks: n, done: dn, overdue: overdue.length, no_date: nodate.length }, footer: W.countLine(n, dn) };
+  };
+  W.countLine = function (n, d) { return n + (n === 1 ? " task" : " tasks") + " · " + d + " done"; };
+  /* the voice answer: two sentences, how many this week, then what is due today or next */
+  W.sayWeek = function (wk) {
+    var t = wk.totals, open = t.tasks - t.done, and = function (xs) { return xs.length <= 1 ? xs[0] || "" : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]; };
+    var first = (wk.this_week ? "This week" : "The week of " + wk.label) + " has " + (t.tasks ? t.tasks + (t.tasks === 1 ? " work task" : " work tasks") + ", " + t.done + " done" : "no work tasks") +
+      (t.overdue ? ", and " + t.overdue + " older " + (t.overdue === 1 ? "one is" : "ones are") + " still open" : "") + ".";
+    var td = wk.days.filter(function (d) { return d.today; })[0], dueToday = td ? td.tasks.filter(function (x) { return !x.done; }) : [];
+    if (dueToday.length) return first + " Due today: " + and(dueToday.slice(0, 3).map(function (x) { return x.title + (x.time ? " at " + x.time : ""); })) + (dueToday.length > 3 ? " and " + (dueToday.length - 3) + " more" : "") + ".";
+    var after = wk.days.filter(function (d) { return d.date > wk.today || !wk.this_week; }), nx = null;
+    after.some(function (d) { var x = d.tasks.filter(function (y) { return !y.done; })[0]; if (x) { nx = { t: x, d: d }; return true; } return false; });
+    if (nx) return first + " " + (td ? "Nothing is due today; next is " : "First up is ") + nx.t.title + " on " + nx.d.weekday_long + (nx.t.time ? " at " + nx.t.time : "") + ".";
+    return first + " " + (open ? "Nothing else open has a day left this week." : t.tasks ? "Nothing else is due this week." : "Nothing is planned yet.");
+  };
+
   if (typeof module !== "undefined" && module.exports) module.exports = W;
 })(typeof globalThis !== "undefined" ? globalThis : this);
