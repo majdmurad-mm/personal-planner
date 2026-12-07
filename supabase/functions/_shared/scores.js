@@ -651,14 +651,22 @@
   };
   S.backfill = async function (sb, from, to, opts) {
     opts = opts || {}; var uid = await S.uid(sb, opts), days = await S.computeRange(sb, from, to, opts), n = 0, withScore = 0, first = null;
-    var keys = Object.keys(days).sort();
+    var keys = Object.keys(days).sort(), kept = 0, have = {};
+    /* a row saved on the day itself is truer than a recomputation: it stays (opts.overwrite replaces it); rows the old
+       grief rule saved without a number are always replaced */
+    if (!opts.overwrite) {
+      var ex = sb.from("pillar_scores").select("pillar,date,score,grief").gte("date", from).lte("date", to).is("archived_at", null); if (uid) ex = ex.eq("user_id", uid);
+      var er = await ex; (er.error ? [] : er.data || []).forEach(function (x) { if (!legacy(x) && x.score != null) have[day(x.date) + "|" + x.pillar] = 1; });
+    }
     for (var i = 0; i < keys.length; i++) {
       var d = keys[i], out = days[d], rows = S.ORDER.map(function (k) { var s = out[k], parts = {}; (s.parts || []).forEach(function (p) { parts[p.key] = p.value; });
         return { user_id: uid, pillar: k, date: d, score: s.score, calculated: s.calculated, manual: false, parts: parts, grief: false, updated_at: new Date().toISOString() }; });
-      var has = rows.filter(function (r) { return r.score != null; }).length; if (has && !first) first = d; withScore += has;
+      var all = rows.length; rows = rows.filter(function (r) { return !have[d + "|" + r.pillar]; }); kept += all - rows.length;
+      var has = rows.filter(function (r) { return r.score != null; }).length; if ((has || all > rows.length) && !first) first = d; withScore += has;
+      if (!rows.length) continue;
       var r = await sb.from("pillar_scores").upsert(rows, { onConflict: "user_id,pillar,date" }); if (r.error) throw new Error(r.error.message); n += rows.length;
     }
-    return { from: from, to: to, days: keys.length, rows: n, with_score: withScore, first_day_with_a_score: first };
+    return { from: from, to: to, days: keys.length, rows: n, with_score: withScore, kept: kept, first_day_with_a_score: first };
   };
   /* the seven scores of one day */
   S.loadDay = async function (sb, date, opts) {
