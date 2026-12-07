@@ -6411,7 +6411,7 @@ function hevyStatus(j: any, ss: any, w: any) {
 // deno-lint-ignore no-explicit-any
 async function owntracksToday(l: any) {
   const today = berlinToday(), lo = new Date(PPPlaces.dayStart(today)).toISOString();
-  const pts = await owned("gps_pings").select("id", { count: "exact", head: true }).eq("source", "owntracks").gte("recorded_at", lo);
+  const pts = await db.from("gps_pings").select("id", { count: "exact", head: true }).eq("user_id", OWNER).eq("source", "owntracks").gte("recorded_at", lo);   // not owned(): its select("*") would drop the count
   let stays: number | null = null;
   try { const d = await dayPlaces(today, 0); stays = "day" in d && d.day ? d.day.stays.length : null; } catch { stays = null; }
   return { last_point: l.last_ping_at || null, paused: !!l.paused, points_today: pts.count ?? null, posts_today: l.post_day === today ? (l.post_count || 0) : 0, stays_today: stays };
