@@ -24,8 +24,8 @@
 <link rel="stylesheet" href="shared/ui/tokens.css?v=2">
 <script src="shared/areas.js?v=4"></script>
 <script src="supabase/functions/_shared/colour.js?v=1"></script>
-<script src="supabase/functions/_shared/scores.js?v=2"></script>
-<script src="shared/scorebar.js?v=1"></script>
+<script src="supabase/functions/_shared/scores.js?v=3"></script>
+<script src="shared/scorebar.js?v=2"></script>
 <script src="shared/nav.js?v=2" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script>
@@ -20510,7 +20510,7 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "37", healthLoading = null;
+  var HEALTH_VER = "38", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
     var files = ["../shared/ui/ppui", "body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "strip", "bodypage", "subpages", "health"];
@@ -21995,7 +21995,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "22", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "23", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -22265,8 +22265,8 @@
       }, function(e){ console.warn("Home: scores", e); return { list:list, stats:stats }; });
     });
   }
-  /* V2.9.6: Home's "My stats" for the chosen day: the seven scores (PPScores, the numbers get_character gives; today
-     only, a score is "now"), whole days since the last workout, the planned workout on a gym day (planner_settings.gym_days,
+  /* V2.9.6: Home's "My stats" for the chosen day: the seven scores (PPScores, the numbers get_character gives; V2.9.7:
+     a past day shows that day's stored score, worked out on the spot when no row is there; a day ahead has none), whole days since the last workout, the planned workout on a gym day (planner_settings.gym_days,
      Mon/Wed/Fri when unset) with the routine due next in the rotation (health_routines by position: the one after the last
      workout's), and the body notes still open. Nothing is guessed: a missing row leaves its line empty. */
   function homeMine(date){
@@ -22277,8 +22277,13 @@
       homeRows(sb.from("health_routines").select("id,title,position,archived_at").is("archived_at", null).not("position", "is", null).order("position")),
       homeSettings(),
       homeRows(sb.from("body_notes").select("id,title,kind,state,highlight,until,archived_at").is("archived_at", null)),
-      d === today && window.PPScores ? Promise.race([window.PPScores.load(sb, null), new Promise(function(res){ setTimeout(function(){ res(null); }, 12000); })]).catch(function(){ return null; }) : null
+      d <= today && window.PPScores ? Promise.race([d === today ? window.PPScores.load(sb, null) : window.PPScores.loadDay(sb, d, { today:today }), new Promise(function(res){ setTimeout(function(){ res(null); }, 15000); })]).catch(function(e){ if(window.console) console.warn("Home: scores", e); return null; }) : null
     ]).then(function(g){
+      // V2.9.7: the muscle groups that day's workouts trained, listed under the body
+      var ids = g[0].filter(function(w){ return String(w.date).slice(0, 10) === d; }).map(function(w){ return w.id; });
+      if(!ids.length) return g.concat([null]);
+      return ppScript("health/body3d.js?v=" + HEALTH_VER).then(function(){ return window.PPBody3D && window.PPBody3D.trainedMuscles ? window.PPBody3D.trainedMuscles(sb, ids) : null; }).then(function(mu){ return g.concat([mu]); }, function(){ return g.concat([null]); });
+    }).then(function(g){
       var last = g[0][0] || null, ps = (g[2] && g[2].planner) || {}, gym = (ps.gym_days && ps.gym_days.length ? ps.gym_days : [1, 3, 5]).map(Number);
       var rot = g[1].map(function(r){ return r.title; }), trained = g[0].filter(function(w){ return String(w.date).slice(0, 10) === d; });
       var before = g[0].filter(function(w){ return String(w.date).slice(0, 10) < d; })[0] || null, ref = trained.length ? before : last;
@@ -22290,7 +22295,7 @@
         date:d, scores:g[4] || null,
         streak:last ? { days:dayN(String(last.date).slice(0, 10), d), last:String(last.date).slice(0, 10), title:last.routine || last.title || "a workout" } : null,
         gym:{ day:gym.indexOf(wd) >= 0, days:gym, routine:due, trained:trained.length ? (trained[0].routine || trained[0].title || "a workout") : null },
-        notes:notes
+        muscles:g[5] || null, notes:notes
       };
     });
   }
@@ -22404,6 +22409,7 @@
     else if(act === "loctrack"){ showSection("location"); renderAll(); setTimeout(function(){ var p = document.getElementById("locTrackingPanel"); if(p && p.hidden) locTrackingToggle(); }, 400); }
     else if(act === "garminkey") garminMakeKey();
     else if(act === "hevysync") hevySyncNow();
+    else if(act === "quiet") setQuietMode(arg === "on");
     else if(act === "open"){ if(/^https:\/\/github\.com\//.test(String(arg))) window.open(arg, "_blank", "noopener"); }
     else if(act === "spotifyconnect") spotifyConnect();
     else if(act === "spotifysync") musicSyncNow().then(function(){ if(activeSection === "settings") renderSettings(); });
@@ -22496,6 +22502,7 @@
       sections:[
         { title:"Appearance", items:[{ title:"Switch between light and dark", sub:"Now: " + currentTheme(), act:"click", arg:"themeToggleBtn" }, { title:"Health pages: Auto, Light or Dark", sub:"Now: " + healthThemeLabel() + " · click to change (Auto follows the planner)", act:"healththeme" }] },
         { title:"My week", note:"Work days, work start and end, and the sleep window: what work hours and free hours are computed from. Until you set them, work hours are not counted and free hours say \u201cassumed\u201d.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › My week", act:"go", arg:"time/myweek" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
+        quietSection(),
         healthCheckSection(),
         healthSyncSection(),
         musicSettingsSection(),
@@ -22503,6 +22510,24 @@
         { title:"My data", items:[{ title:"Export everything", sub:"A file with all your planner data", act:"click", arg:"exportDataBtn" }, { title:"Trash", sub:"Archived items; nothing is deleted", act:"click", arg:"openTrashBtn" }] },
         { title:"Account", items:[{ title:"Signed in", sub:mail.trim() || "—" }, { title:"Sign out", act:"click", arg:"signOutBtn" }] }
       ] };
+  }
+  /* V2.9.7: Quiet mode. Off by default. On hides the numbers of every score (they are still worked out and kept); the
+     row says why they are hidden and one tap turns it off. Nothing else hides a score. */
+  var quietState = null;
+  function quietSection(){
+    if(quietState == null && sb && currentUser){ quietState = "wait"; sb.from("planner_settings").select("quiet_mode").maybeSingle().then(function(r){ quietState = r.error ? "na" : !!(r.data && r.data.quiet_mode); if(activeSection === "settings") renderSettings(); }, function(){ quietState = "na"; }); }
+    var on = quietState === true;
+    return { title:"Scores", note:"The pillar scores always show their numbers. Quiet mode hides them for as long as you want; the scores are still worked out and kept.", items:[
+      quietState === "na" ? { title:"Quiet mode", sub:"Not ready on this database yet." } :
+      on ? { title:"Quiet mode is on: the numbers are hidden", sub:"You switched it on here. Tap to turn it off and show the numbers again.", act:"quiet", arg:"off" } :
+        { title:"Quiet mode", sub:quietState === "wait" || quietState == null ? "Reading…" : "Off · the scores show their numbers. Tap to hide the numbers for a while.", act:"quiet", arg:"on" }
+    ] };
+  }
+  window.addEventListener("pp-score-change", function(){ quietState = null; if(homeHandles.character && activeSection === "character") homeHandles.character.update({ refresh:true }); });
+  function setQuietMode(on){
+    if(!window.PPScores || !sb) return;
+    window.PPScores.setQuiet(sb, on).then(function(){ quietState = !!on; if(window.PPScoreBar) window.PPScoreBar.refresh(); toast(on ? "Quiet mode on: numbers hidden" : "Quiet mode off: numbers shown"); renderSettings(); },
+      function(e){ toast("Could not save: " + ((e && e.message) || e)); });
   }
   function renderPillarPage(name, modelFn){
     if(activeSection !== name) return;

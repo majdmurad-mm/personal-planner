@@ -3992,3 +3992,77 @@ a 3-week trip, a 3-day festival and a concert without an end date.
 - `list_goals`: `include_archived` (new, default false); `archivedAt` on archived rows.
 - `get_day`: done items carry `doneAt` when their done date is that day.
 - Tool counts unchanged: 134 owner tools, 31 voice tools.
+
+## V2.9.7 — Scores always show
+
+- **The bug**: the grief rule switched itself on because a loss milestone was ongoing, and then blanked every score
+  (Home, the pillar pages, `get_character`, both connectors) and stored the daily rows without numbers. A loss no longer
+  hides anything. The milestone itself is not touched.
+- **Tender wording** replaces it: a loss counts for one year from its date (ongoing or not, `PPScores.TENDER_DAYS = 365`).
+  While it counts, Spirit carries no "moved since last week" sentence and no trend arrow, nothing says "improving" or
+  "recovery" about Spirit, and the voice connector does not read a score in the same breath as the loss. Numbers stay.
+- **Quiet mode** (`planner_settings.quiet_mode`, default false) is the only thing that hides numbers. Settings › Scores
+  says when it is on and why, one tap turns it off; every score bar also carries "Show the numbers" while it is on.
+  The old field name `grief` stays on the Score as an alias of `quiet`, so older readers keep working.
+- **Past days**: `PPScores.loadDay` gives a past day's stored row; a missing or old number-less row is worked out as of
+  that day and stored. `PPScores.backfill(from, to)` does the same for a range. Honest limits, since the planner keeps no
+  history for some inputs: a task done later counts as open on the earlier day, but a task's old due date, a goal's
+  old status, a person's old band and a balance edited later are read as they are now. Manual overrides are not applied
+  to past days (they had no date range in the past). Days before the first Garmin day have no Health score.
+- **Home's day arrows**: a past day shows that day's rings; a day ahead shows the rings empty and faded with one line
+  saying scores are for days that happened (today's numbers on a future day would read as a forecast).
+
+## V2.9.7 — Home: design directions
+
+Three directions were weighed for the two-column Home before building.
+
+1. **Ledger.** No cards at all: hairline rules, mono labels, numbers in columns like an account book. Very calm and
+   very "paper", but flat: the body figure and the rings would sit on the page with no stage, and seven rings in a
+   ruled row read as a table, not as the first thing to look at.
+2. **Instrument desk** (chosen). Two tall slabs on the paper ground. The left slab is a desk of instruments: the seven
+   rings as one dial row across the top (the only large pillar colour on the page), under it the day's vitals as quiet
+   mono read-outs beside a tall lit well in which the body stands, and "What needs me" as a short list with pillar
+   edges. The right slab is one instrument: the day as two lanes on a single time axis, full height, with a breathing
+   "now" line. Depth comes from the shared tokens (raised slabs, sunk wells), colour only from data.
+3. **Poster.** The date and one hero number set very large, the body full-bleed behind everything, the rest as small
+   captions. Striking for a second, but it hides the working parts (five things to do, the lanes) the page exists for,
+   and a big figure behind text fights legibility in light mode.
+
+**Why 2**: it is the only one that gives hierarchy (rings → body → list; one tall timeline) and uses the whole screen
+without filler, and it is built from what the planner already is: PP Departure Mono numerals, Plex Mono labels, paper
+surfaces, the elevation tokens. One risk taken on purpose: the body gets a real stage (a tall sunk well with a soft
+floor light) instead of a thumbnail.
+
+- **Layout**: desktop is `grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr)`, both slabs as tall as the window
+  under the header; nothing scrolls except the lanes inside their slab (and the needs list if it is opened to "more").
+  Left slab rows: rings · [vitals + What needs me | body well]. Phone portrait: My stats → What needs me → body →
+  Today so far in one column. Phone landscape: two columns, the lanes at full width below.
+- **Motion**: rings draw in once per day shown (stroke from 0, 700 ms, staggered 40 ms), the "now" line breathes
+  (a 3 s soft pulse on its dot), a day switch cross-fades the slabs' contents (160 ms). All of it is off under
+  `prefers-reduced-motion`.
+- **Gathered labels**: every bar carries its text; a bar too short for text shows it on hover or tap in a small label
+  that opens beside it. A workout and another Health entry covering the same time are one block (the workout's name
+  first). Pillar lanes show only when the day has something in them.
+- **Planned lane**: the work hours are a soft band behind the lane with "Work 09:00–17:00" written at its top, not a
+  narrow rotated strip.
+
+## V2.9.7 — Home: what was built
+
+- Two slabs. Left: seven rings (number inside, trend arrow against the week before, "set by you"), Energy / Mood /
+  Training as read-outs, What needs me (five at most, then "+n more"; the done list shows the shown day's ticks, four
+  at most), and the body in a tall well with "Trained today" (muscle groups from that day's sets) and the open body
+  notes under it. Right: the lanes from half an hour before waking to 21:00 or the last thing, opening at now; when
+  the slab is taller than the day at 56 px an hour, the hours stretch to fill it.
+- The 3D body keeps its size from first paint: the well is sized by the grid, not by the model. A part of the page is
+  redrawn only when its HTML changed, so the rings draw in once per day shown and the body is never rebuilt by a refresh.
+- The "Open / Close" switch on the lanes is gone (they are always full height).
+- Music blocks read "Music · 7 tracks"; the most played artist moved to the full label (hover, focus, or first tap on
+  a phone when the text is cut; the second tap opens the item).
+- A waiting item (for example a mail account to reconnect) shows two lines; its full text is in the tooltip.
+- Trained muscles come from `PPBody3D.trainedMuscles` (the same exercise → muscle table as the recovery colours).
+
+## V2.9.7 — Connector 2.19.0
+
+- Score: `quiet`, `tender`, `tender_note` (new); `grief` is an alias of `quiet`; `grief_note` reworded.
+- `score`: actions `quiet` (`on`) and `day` (`date`) (new).
+- Tool counts unchanged: 134 owner tools, 31 voice tools.

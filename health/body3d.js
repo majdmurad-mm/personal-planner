@@ -108,6 +108,26 @@
     var src; try { src = new URL(rel, SELF_SRC || location.href).href; } catch (e) { return Promise.resolve(false); }
     return new Promise(function (res) { var sc = document.createElement("script"); sc.src = src; sc.onload = function () { res(!!window[globalName]); }; sc.onerror = function () { res(false); }; document.head.appendChild(sc); });
   }
+  /* V2.9.7: the muscle groups a set of workouts trained (Home lists them under the body). Same exercise → muscles
+     table as the recovery colours: exercise_muscle_map rows win over the built-in names. Warm-up sets do not count.
+     → { main: ["Chest", …], also: ["Triceps", …] } (also = helpers that are not already in main) */
+  var MUSCLE_NAMES = { chest: "Chest", shoulders: "Shoulders", rear: "Rear delts", traps: "Traps", lats: "Lats", lower_back: "Lower back", biceps: "Biceps", triceps: "Triceps", forearms: "Forearms", abs: "Abs", obliques: "Obliques", quads: "Quads", hamstrings: "Hamstrings", glutes: "Glutes", adductors: "Adductors", calves: "Calves" };
+  P.trainedMuscles = function (sb, ids) {
+    var none = { main: [], also: [] }, rows = function (r) { return r && !r.error && r.data ? r.data : []; };
+    if (!sb || !sb.from || !ids || !ids.length) return Promise.resolve(none);
+    return Promise.all([sb.from("workout_sets").select("workout_id,exercise_index,exercise,set_type").in("workout_id", ids).is("superseded_at", null).then(rows, function () { return []; }),
+      sb.from("exercise_muscle_map").select("exercise_key,primary_muscle,secondary_muscles").then(rows, function () { return []; })]).then(function (r) {
+      var map = {}; r[1].forEach(function (m) { map[String(m.exercise_key).toLowerCase()] = [m.primary_muscle, m.secondary_muscles || []]; });
+      var EX = (window.PPH && window.PPH.EX) || EX_FALLBACK, EXK = Object.keys(EX), main = [], also = [], seen = {};
+      var musclesOf = function (name) { var k = String(name || "").toLowerCase().trim(); if (map[k]) return map[k]; for (var j = 0; j < EXK.length; j++) if (k.indexOf(EXK[j]) >= 0) return EX[EXK[j]]; return null; };
+      r[0].filter(function (x) { return x.set_type !== "warmup"; }).sort(function (a, b) { return (a.exercise_index || 0) - (b.exercise_index || 0); }).forEach(function (x) {
+        var k = x.workout_id + "#" + x.exercise_index; if (seen[k]) return; seen[k] = 1; var m = musclesOf(x.exercise); if (!m || !m[0] || m[0] === "none") return;
+        if (main.indexOf(m[0]) < 0) main.push(m[0]); (m[1] || []).forEach(function (y) { if (also.indexOf(y) < 0) also.push(y); });
+      });
+      var nm = function (k) { return MUSCLE_NAMES[k] || String(k).replace(/_/g, " "); };
+      return { main: main.map(nm), also: also.filter(function (y) { return main.indexOf(y) < 0; }).map(nm) };
+    }, function () { return none; });
+  };
   P.recoveryPaint = function (v, ctx) {
     ctx = ctx || {}; var sb = ctx.sb, theme = ctx.theme === "dark" ? "dark" : "light";
     if (!v || !sb || !sb.from) return Promise.resolve(false);

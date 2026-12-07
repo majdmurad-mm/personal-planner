@@ -124,19 +124,22 @@
   H.addDay = addDay;
   /* the day's name in the header: Today, Yesterday, Tomorrow, else its weekday */
   H.dayName = function (date, today) { if (!date || date === today) return "Today"; if (date === addDay(today, -1)) return "Yesterday"; if (date === addDay(today, 1)) return "Tomorrow"; return new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" }); };
-  /* V2.9.6: Home is an operational Today page in three blocks that fit one desktop screen:
-     My stats      energy (sleep score and hours, Body Battery as a battery bar), mood (or a quick "how are you?"), the
-                   seven pillar score rings (PPScores, the numbers get_character gives; none while grief is on), days since
-                   the last workout, and the body figure (head to knees, a box sized once) with the body notes beside it
+  /* V2.9.6: Home is an operational Today page that fits one desktop screen:
+     My stats      the seven pillar score rings (PPScores, the numbers get_character gives; V2.9.7: always with their
+                   numbers, a past day shows that day's, Quiet mode alone hides them), energy (sleep score and hours,
+                   Body Battery as a bar), mood (or a quick "how are you?"), the workout or days since the last one, and
+                   the body (head to knees, a tall well sized by the layout) with the trained muscles and body notes
      What needs me at most five things (P0s and tasks due, the next event, the planned workout on a gym day, waiting items),
                    the rest one click away; the done list shows only what was ticked off on the shown day
-     Today so far  the day's two lanes (Planned, Gathered by pillar) from waking to now, slim until opened
+     Today so far  the day's two lanes (Planned, Gathered by pillar) from waking on, full height, opening at now
+     V2.9.7: two wide columns that fill the screen (DECISIONS.md "Home: design directions"): the left slab holds the
+     rings, the vitals, What needs me and the body; the right slab is the day's lanes.
      "How is the week going" moved to the Character view (the link at the bottom). The day arrows stay.
      o.load.mine(date) → { scores, streak, gym, notes } (index.html homeMine); o.onMood(emotion, date) saves today's mood. */
   H.mount = function (host, o) {
     o = o || {};
     var root = host.shadowRoot || host.attachShadow({ mode: "open" }), theme = o.theme || "light", L = o.load || {};
-    var S = { how: null, needs: null, week: null, extras: null, happened: null, mine: null, err: {}, view: "home", today: o.today || "", body: "wait", charHandle: null, scrolled: false, seq: 0, weekOf: null, more: false, tlOpen: false };
+    var S = { how: null, needs: null, week: null, extras: null, happened: null, mine: null, err: {}, view: "home", today: o.today || "", body: "wait", charHandle: null, scrolled: false, seq: 0, weekOf: null, more: false, html: null, tipKey: null };
     S.date = o.date && /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : S.today;
     var mode = function () { return !S.today || S.date === S.today ? "today" : S.date < S.today ? "past" : "future"; };
     root.innerHTML = (o.areasCss ? '<link rel="stylesheet" href="' + esc(o.areasCss) + '">' : "") + '<link rel="stylesheet" href="' + esc(uiTokens(o)) + '"><link rel="stylesheet" href="' + esc(o.css || "home/home.css") + '"><div class="hm ppui hb" data-theme="' + theme + '"></div>';
@@ -148,40 +151,56 @@
     var RING = ["health", "money", "time", "work", "people", "spirit", "admin"], RNAME = { health: "Health", money: "Money", time: "Time", work: "Work", people: "People", spirit: "Spirit", admin: "Admin" };
     var EMO = (window.PPMood && window.PPMood.EMOTIONS) || ["happy", "calm", "sad", "angry", "anxious", "tired", "overwhelmed"];
 
-    /* ---------- block 1: My stats ---------- */
-    function ringHTML(k, sc) {
-      var s = sc && sc[k], quiet = !!(s && s.grief), v = s && !quiet && s.score != null ? Math.round(s.score) : null, C = 2 * Math.PI * 17;
-      var dash = v == null ? 0 : C * Math.max(0, Math.min(100, v)) / 100, nm = RNAME[k];
-      var aria = nm + (quiet ? ", shown quietly" : v == null ? ", no score yet" : ", " + v + " of 100") + ". Opens " + nm + ".";
-      return '<button type="button" class="ring' + (quiet ? " quiet" : "") + (v == null ? " none" : "") + '" data-pillar="' + k + '" style="' + ptok(k) + '" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' +
-        '<svg viewBox="0 0 40 40" aria-hidden="true"><circle class="rt" cx="20" cy="20" r="17"/><circle class="rf" cx="20" cy="20" r="17" stroke-dasharray="' + dash.toFixed(1) + " " + C.toFixed(1) + '" transform="rotate(-90 20 20)"/></svg>' +
-        '<b aria-hidden="true">' + (v == null ? (quiet ? "·" : "—") : v) + '</b><small aria-hidden="true">' + nm + "</small></button>";
+    /* ---------- the left slab: the seven rings, the day's vitals, the body ---------- */
+    var RC = 2 * Math.PI * 26;
+    function ringHTML(k, sc, i, ahead) {
+      var s = sc && sc[k], quiet = !!(s && (s.quiet || s.grief)), v = s && !quiet && s.score != null ? Math.round(s.score) : null;
+      var dash = v == null ? 0 : RC * Math.max(0, Math.min(100, v)) / 100, nm = RNAME[k], mvd = s && !quiet && s.explain ? String(s.explain.moved || "") : "";
+      var mv = /^(Up|Down) (\d+)/.exec(mvd), flat = /^About the same/.test(mvd), you = !!(s && !quiet && s.set_by_you);
+      var tr = v == null ? "" : mv ? '<i class="tr ' + (mv[1] === "Up" ? "up" : "dn") + '" aria-hidden="true">' + (mv[1] === "Up" ? "↑" : "↓") + mv[2] + "</i>" : flat ? '<i class="tr fl" aria-hidden="true">→</i>' : "";
+      var aria = nm + (quiet ? ", hidden while Quiet mode is on" : v == null ? (ahead ? ", no score for a day ahead" : ", no score yet") : ", " + v + " of 100" + (mv ? ", " + mv[1].toLowerCase() + " " + mv[2] + " on a week before" : flat ? ", about the same as a week before" : "") + (you ? ", set by you" : "")) + ". Opens " + nm + ".";
+      return '<button type="button" class="rg' + (quiet ? " quiet" : "") + (v == null ? " none" : "") + '" data-pillar="' + k + '" style="' + ptok(k) + ";--i:" + i + '" aria-label="' + esc(aria) + '" title="' + esc(aria) + '">' +
+        '<span class="rd"><svg viewBox="0 0 60 60" aria-hidden="true"><circle class="rt" cx="30" cy="30" r="26"/><circle class="rf" cx="30" cy="30" r="26" style="--C:' + RC.toFixed(1) + '" stroke-dasharray="' + dash.toFixed(1) + " " + RC.toFixed(1) + '" transform="rotate(-90 30 30)"/></svg>' +
+        '<b aria-hidden="true">' + (v == null ? (quiet ? "·" : "–") : v) + "</b></span>" +
+        '<span class="rn" aria-hidden="true">' + nm + tr + "</span>" + (you ? '<em class="you" aria-hidden="true">set by you</em>' : "") + "</button>";
     }
-    function statsHTML() {
-      var h = S.how, m = S.mine, md = mode(), sc = m && m.scores;
-      var title = md === "past" ? "How that day was" : md === "future" ? "A day ahead" : "My stats";
-      // energy: sleep score and hours, Body Battery as a battery
+    function ringsHTML() {
+      var m = S.mine, md = mode(), sc = m && m.scores, ahead = md === "future";
+      var title = md === "past" ? "How that day stood" : ahead ? "A day ahead" : "My stats";
+      var quiet = !ahead && sc && RING.some(function (k) { return sc[k] && (sc[k].quiet || sc[k].grief); });
+      var note = ahead ? "Scores are for days that have happened." : quiet ? 'Quiet mode is on, so the numbers are hidden. <button type="button" class="golink" data-go="settings">Settings</button>' :
+        m && !sc ? "The scores could not be read just now." : S.err.mine ? "The scores could not be read just now." : "";
+      return '<section class="rsec" aria-labelledby="hbStats"><div class="ph"><h2 id="hbStats" class="eyebrow">' + title + "</h2>" + (note ? '<p class="rnote">' + note + "</p>" : "") + "</div>" +
+        '<div class="rgs' + (ahead ? " ahead" : "") + (!m && !S.err.mine ? " wait" : "") + '" role="group" aria-label="The seven pillar scores">' + RING.map(function (k, i) { return ringHTML(k, ahead ? null : sc, i, ahead); }).join("") + "</div></section>";
+    }
+    function vitalsHTML() {
+      var h = S.how, m = S.mine, md = mode(), dots = '<span class="miss">…</span>', nope = function (t) { return '<span class="miss">' + esc(t) + "</span>"; };
+      // energy: sleep score and hours, Body Battery as a bar
       var sl = h && h.sleep, bb = h && h.body_battery, bbn = bb && bb.number != null ? Math.max(0, Math.min(100, Math.round(bb.number))) : null;
-      var energy = '<div class="st en"><p class="sl">Energy</p>' +
-        '<p class="sv">' + (!h ? (S.err.how ? NOT_IN : "…") : sl && !sl.missing ? (sl.score != null ? "<b>" + Math.round(sl.score) + "</b> <small>sleep</small> " : "") + (sl.hours ? '<span class="hrs">' + esc(sl.hours) + "</span>" : "") : '<span class="miss">' + esc(md === "future" ? "not yet" : "sleep " + NOT_IN) + "</span>") + "</p>" +
-        '<div class="bat' + (bbn == null ? " none" : "") + '" role="img" aria-label="Body Battery ' + (bbn == null ? NOT_IN : bbn + " of 100" + (bb.note ? ", " + bb.note : "")) + '"><span class="bb"><span class="bf" style="width:' + (bbn || 0) + '%"></span></span><span class="bcap" aria-hidden="true"></span>' +
-        '<small aria-hidden="true">' + (bbn == null ? "Body Battery " + (md === "future" ? "not yet" : NOT_IN) : "Body Battery " + bbn + (bb.note ? " · " + esc(bb.note) : "")) + "</small></div></div>";
+      var energy = '<div class="vt en" style="' + ptok("health") + '"><p class="sl">Energy</p>' +
+        '<p class="vv">' + (!h ? (S.err.how ? nope(NOT_IN) : dots) : sl && !sl.missing ? (sl.score != null ? "<b>" + Math.round(sl.score) + "</b><small>sleep</small>" : "") + (sl.hours ? '<span class="hrs">' + esc(sl.hours) + "</span>" : "") : nope(md === "future" ? "not yet" : "sleep " + NOT_IN)) + "</p>" +
+        '<div class="bat' + (bbn == null ? " none" : "") + '" role="img" aria-label="Body Battery ' + (bbn == null ? NOT_IN : bbn + " of 100" + (bb.note ? ", " + bb.note : "")) + '"><span class="bb"><span class="bf" style="width:' + (bbn || 0) + '%"></span></span>' +
+        '<small aria-hidden="true">Body Battery ' + (bbn == null ? (md === "future" ? "not yet" : NOT_IN) : "<b>" + bbn + "</b>" + (bb.note ? " · " + esc(bb.note) : "")) + "</small></div></div>";
       // mood: the word, or a quick "how are you?" on today
       var mo = h && h.mood, mine = mo && mo.by === "you", ask = md === "today" && h && !mine;
-      var mood = '<div class="st mo"><p class="sl">Mood</p>' + (!h ? '<p class="sv">' + (S.err.how ? NOT_IN : "…") + "</p>" : mo && !mo.missing ? '<p class="sv"><b class="w">' + esc(mo.value) + "</b> <small>" + esc(mo.note || "") + "</small></p>" : '<p class="sv"><span class="miss">' + esc(md === "future" ? "not yet" : "no check-in") + "</span></p>") +
+      var mood = '<div class="vt mo" style="' + ptok("spirit") + '"><p class="sl">Mood</p><p class="vv">' + (!h ? (S.err.how ? nope(NOT_IN) : dots) : mo && !mo.missing ? '<b class="w">' + esc(mo.value) + "</b><small>" + esc(mo.note || "") + "</small>" : nope(md === "future" ? "not yet" : "no check-in")) + "</p>" +
         (ask ? '<div class="ask" role="group" aria-label="How are you?"><span>How are you?</span>' + EMO.map(function (e) { return '<button type="button" class="emo" data-mood="' + esc(e) + '">' + esc(e) + "</button>"; }).join("") + "</div>" : "") + "</div>";
-      // streak: whole days since the last workout
-      var stk = m && m.streak, trainedHere = m && m.gym && m.gym.trained;
-      var streak = '<div class="st sk"><p class="sl">Training</p><p class="sv">' + (!m ? (S.err.mine ? NOT_IN : "…") : trainedHere ? "<b>Trained</b> <small>" + esc(trainedHere) + "</small>" : stk ? "<b>" + stk.days + "</b> <small>" + (stk.days === 1 ? "day" : "days") + " since the last workout</small>" : '<span class="miss">no workout saved yet</span>') + "</p></div>";
-      // the seven rings (today only: a score is "now")
-      var grief = sc && RING.some(function (k) { return sc[k] && sc[k].grief; });
-      var rings = md !== "today" ? '<p class="rnote">The pillar scores show on today.</p>' : !m && !S.err.mine ? '<div class="rings">' + RING.map(function (k) { return ringHTML(k, null); }).join("") + "</div>" :
-        '<div class="rings" role="group" aria-label="The seven pillars">' + RING.map(function (k) { return ringHTML(k, sc); }).join("") + "</div>" + (grief ? '<p class="rnote">Shown quietly for now, without numbers.</p>' : "");
-      // the body: a box sized once (nothing jumps), today's trained muscles painted by the page, the body notes beside it
-      var notes = m && m.notes && m.notes.length ? '<ul class="bnotes">' + m.notes.slice(0, 3).map(function (n) { return '<li class="' + (n.highlight ? "hl" : "") + '">' + esc(n.title) + (n.state && n.state !== "watch" ? " <small>" + esc(n.state) + "</small>" : "") + "</li>"; }).join("") + (m.notes.length > 3 ? '<li class="more">+' + (m.notes.length - 3) + " more</li>" : "") + "</ul>" : '<p class="bnone">' + (m ? "No body notes." : "") + "</p>";
-      var body = '<div class="bodybox"><div class="model" role="button" tabindex="0" data-act="body" aria-label="The body: trained muscles and body notes. Opens Health, Body."><span class="mslot" aria-hidden="true"></span>' + (S.body === "on" ? "" : '<span class="msil" aria-hidden="true">' + SIL + "</span>") + "</div>" +
-        '<div class="bside"><p class="sl">Body</p>' + notes + "</div></div>";
-      return '<section class="card stats" aria-labelledby="hbStats"><h2 id="hbStats" class="eyebrow">' + title + "</h2>" + rings + '<div class="stgrid"><div class="stcol">' + energy + mood + streak + "</div>" + body + "</div></section>";
+      // training: that day's workout, or whole days since the last one
+      var stk = m && m.streak, here = m && m.gym && m.gym.trained;
+      var train = '<div class="vt sk" style="' + ptok("health") + '"><p class="sl">Training</p><p class="vv">' + (!m ? (S.err.mine ? nope(NOT_IN) : dots) : here ? '<b class="w">Trained</b><small>' + esc(here) + "</small>" :
+        stk ? "<b>" + stk.days + "</b><small>" + (stk.days === 1 ? "day" : "days") + " since the last workout</small>" : nope("no workout saved yet")) + "</p></div>";
+      return '<div class="vits" role="group" aria-label="Energy, mood and training">' + energy + mood + train + "</div>";
+    }
+    // the body: a tall well sized by the layout alone (nothing jumps when the model arrives); the page paints the muscles
+    function bodyHTML() {
+      return '<div class="well" role="button" tabindex="0" data-act="body" aria-label="The body: trained muscles and body notes. Opens Health, Body."><span class="mslot" aria-hidden="true"></span>' + (S.body === "on" ? "" : '<span class="msil" aria-hidden="true">' + SIL + "</span>") + '<span class="floor" aria-hidden="true"></span></div>';
+    }
+    function binfoHTML() {
+      var m = S.mine, md = mode(), mu = m && m.muscles, here = m && m.gym && m.gym.trained, when = md === "today" ? "today" : "that day";
+      var tr = !m ? "" : mu && mu.main && mu.main.length ? '<p class="sl">Trained ' + when + '</p><p class="mus" style="' + ptok("health") + '">' + mu.main.map(function (x) { return '<span class="mc">' + esc(x) + "</span>"; }).join("") + (mu.also && mu.also.length ? '<span class="ma">also ' + esc(mu.also.slice(0, 4).join(", ")) + "</span>" : "") + "</p>" :
+        '<p class="sl">Trained ' + when + '</p><p class="bnone">' + (here ? esc(here) : md === "future" ? "Not yet." : "No workout " + when + ".") + "</p>";
+      var notes = !m ? "" : '<p class="sl">Body notes</p>' + (m.notes && m.notes.length ? '<ul class="bnotes">' + m.notes.slice(0, 3).map(function (n) { return '<li class="' + (n.highlight ? "hl" : "") + '">' + esc(n.title) + (n.state && n.state !== "watch" ? " <small>" + esc(n.state) + "</small>" : "") + "</li>"; }).join("") + (m.notes.length > 3 ? '<li class="more">+' + (m.notes.length - 3) + " more</li>" : "") + "</ul>" : '<p class="bnone">None open.</p>');
+      return '<div class="bcol">' + tr + '</div><div class="bcol">' + notes + "</div>";
     }
 
     /* ---------- block 2: What needs me ---------- */
@@ -208,13 +227,13 @@
     function needsHTML() {
       var n = S.needs, md = mode();
       var title = md === "past" ? "What was due" : md === "future" ? "What is planned" : "What needs me";
-      var head = '<section class="card needs" aria-labelledby="hbNeeds"><h2 id="hbNeeds" class="eyebrow">' + title + "</h2>";
+      var head = '<section class="needs" aria-labelledby="hbNeeds"><h2 id="hbNeeds" class="eyebrow">' + title + "</h2>";
       if (!n) return head + (S.err.needs ? '<p class="none">' + (md === "today" ? "Today" : "This day") + " could not be read.</p>" : wait()) + "</section>";
       var list = needList(), MAX = 5, shown = S.more ? list : list.slice(0, MAX);
       var main = md === "today" && n.main ? '<p class="mainline"><span aria-hidden="true">★</span> Main thing: <button type="button" data-item="' + esc(n.main.id || "") + '">' + esc(n.main.title) + "</button></p>" : "";
       var row = function (x) {
         var lead = x.tick && x.id ? tick({ id: x.id, title: x.title, kind: "task", repeats: x.repeats }) : '<i class="dot" aria-hidden="true"></i>';
-        var btn = x.wait ? '<span class="it">' + esc(x.title) + "</span>" + (x.go ? '<button type="button" class="golink" data-go="' + esc(x.go) + '">' + esc(x.label || "Open") + "</button>" : "") :
+        var btn = x.wait ? '<span class="it" title="' + esc(x.title) + '">' + esc(x.title) + "</span>" + (x.go ? '<button type="button" class="golink" data-go="' + esc(x.go) + '">' + esc(x.label || "Open") + "</button>" : "") :
           x.act ? '<button type="button" class="it" data-open="' + esc(x.act) + '">' + esc(x.title) + "</button>" :
           '<button type="button" class="it"' + (x.id ? ' data-item="' + esc(x.id) + '"' : "") + ">" + esc(x.title) + "</button>";
         return '<li class="nd' + (x.p0 ? " p0" : "") + (x.wait ? " wt" : "") + (x.late ? " late" : "") + '" style="' + ptok(x.pillar || null, "none") + '">' + lead + btn + (x.when ? '<small class="wh">' + esc(x.p0 ? "P0 · " + x.when : x.when) + "</small>" : "") + "</li>";
@@ -223,9 +242,9 @@
       var empty = list.length ? "" : '<p class="none">' + esc(md === "past" ? "Nothing was due that day." : md === "future" ? "Nothing planned yet." : "Nothing needs you right now.") + "</p>";
       // done: only what was ticked off on the shown day (by its done date)
       var hp = S.happened && S.happened.date === S.date ? S.happened : null, dn = md === "future" ? [] : ((hp && hp.done) || []);
-      var done = dn.length ? '<div class="donel"><p class="sl">Done ' + (md === "today" ? "today" : "that day") + ' <small>' + dn.length + "</small></p><ul>" + dn.slice(0, 6).map(function (x) {
+      var done = dn.length ? '<div class="donel"><p class="sl">Done ' + (md === "today" ? "today" : "that day") + ' <small>' + dn.length + "</small></p><ul>" + dn.slice(0, 4).map(function (x) {
         return '<li style="' + ptok(x.pillar || null, "none") + '">' + (x.id ? tick({ id: x.id, title: x.title, kind: "task", done: true, repeats: x.repeats }) : '<i class="dot" aria-hidden="true"></i>') + '<button type="button" class="it"' + (x.id ? ' data-item="' + esc(x.id) + '"' : "") + ">" + esc(x.title) + "</button>" + (x.time ? '<small class="wh">' + esc(x.time) + "</small>" : "") + "</li>";
-      }).join("") + (dn.length > 6 ? '<li class="more">+' + (dn.length - 6) + " more</li>" : "") + "</ul></div>" : "";
+      }).join("") + (dn.length > 4 ? '<li class="more">+' + (dn.length - 4) + " more</li>" : "") + "</ul></div>" : "";
       return head + main + '<ul class="nlist">' + shown.map(row).join("") + "</ul>" + more + empty + done + "</section>";
     }
     function tick(x) {
@@ -233,15 +252,14 @@
       return '<button type="button" class="tick' + (x.done ? " on" : "") + '" data-tick="' + esc(x.id) + '"' + (x.repeats ? ' data-rep="1"' : "") + ' aria-pressed="' + !!x.done + '" aria-label="' + (x.done ? "Done: " : "Tick off: ") + esc(x.title) + '"><span aria-hidden="true">' + (x.done ? "✓" : "") + "</span></button>";
     }
 
-    /* ---------- block 3: Today so far (the two lanes, waking to now, slim until opened) ---------- */
+    /* ---------- the right slab: the day in two lanes (Planned | Gathered by pillar), full height, opening at now ---------- */
     function todayHTML() {
       var n = S.needs, md = mode(), B = window.PPHomeBrief;
       var title = md === "today" ? "Today so far" : md === "past" ? "The day" : "The day ahead";
-      var openBtn = '<button type="button" class="btn sm tlopen" data-act="tl" aria-expanded="' + S.tlOpen + '">' + (S.tlOpen ? "Close" : "Open") + "</button>";
-      var head = '<section class="card tday' + (S.tlOpen ? " open" : "") + '" aria-labelledby="hbToday"><div class="sh"><h2 id="hbToday" class="eyebrow">' + title + "</h2>" + openBtn + "</div>";
+      var head = '<section class="tday" aria-labelledby="hbToday"><div class="ph"><h2 id="hbToday" class="eyebrow">' + title + "</h2></div>";
       if (!n || !B || !B.dayLanes) return head + (S.err.needs ? '<p class="none">This day could not be read.</p>' : wait()) + "</section>";
       var hp = S.happened && S.happened.date === S.date ? S.happened : null;
-      var Ln = B.dayLanes(Object.assign({}, n.lanes_in || {}, { gathered: hp ? hp.gathered : null, span: "awake" })), PX = S.tlOpen ? (B.LANE_PX || 56) : 44;
+      var Ln = B.dayLanes(Object.assign({}, n.lanes_in || {}, { gathered: hp ? hp.gathered : null, span: "waking" })), PX = LPX();
       var from = Ln.from, to = Ln.to, H = (to - from) / 60 * PX, y = function (m) { return ((Math.min(to, Math.max(from, m)) - from) / 60 * PX).toFixed(1); };
       var inSpan = function (x) { return (x.point ? x.startMin : x.endMin) > from && x.startMin < to; };
       var axis = "", lines = "";
@@ -255,23 +273,23 @@
         if (x.kind === "stay") return x.lat != null ? ' data-open="place" data-arg="' + esc(x.lat + "," + x.lng + "," + x.title) + '"' : ' data-open="day"';
         return x.id ? ' data-item="' + esc(x.id) + '"' : "";
       };
+      // the full label of an item: its time, its name, and what else it stands for (a merged block)
+      var fullOf = function (x) { return (x.start ? x.start + (x.end ? "–" + x.end : "") + "  " : "") + x.title + (x.detail ? " · " + x.detail : "") + (x.also && x.also.length ? " · also " + x.also.join(", ") : ""); };
       var Pl = Ln.planned, Ga = Ln.gathered;
       var place = function (x) {
-        var w = 100 / Pl.cols, st = ptok(x.pillar, x.token || "none"), cls = " k-" + x.kind + (x.past ? " past" : "") + (x.done ? " done" : "");
-        var full = (x.start ? x.start + (x.end ? "–" + x.end : "") + "  " : "") + x.title;
-        if (x.point) return '<div class="lp' + cls + '" style="' + st + ";top:" + y(x.startMin) + 'px">' + (x.tick ? tick(x) : '<i class="dot"></i>') + '<button type="button" class="it"' + openAttr(x) + ' title="' + esc(full) + '" aria-label="' + esc(full) + '"><time>' + esc(x.start) + "</time> " + esc(x.title) + "</button></div>";
-        var top = +y(x.startMin), hgt = Math.max(16, +y(x.endMin) - top);
-        return '<button type="button" class="lb' + cls + (hgt < 30 ? " thin" : "") + '"' + openAttr(x) + ' title="' + esc(full) + '" aria-label="' + esc(full) + '" style="' + st + ";top:" + top + "px;height:" + hgt + "px;left:calc(" + (x.col * w) + "% + 2px);width:calc(" + w + '% - 4px)"><b>' + esc(x.title) + "</b>" + (hgt >= 40 ? "<time>" + esc(x.start + (x.end ? "–" + x.end : "")) + "</time>" : "") + "</button>";
+        var w = 100 / Pl.cols, st = ptok(x.pillar, x.token || "none"), cls = " k-" + x.kind + (x.past ? " past" : "") + (x.done ? " done" : ""), full = fullOf(x);
+        if (x.point) return '<div class="lp' + cls + '" style="' + st + ";top:" + y(x.startMin) + 'px">' + (x.tick ? tick(x) : '<i class="dot"></i>') + '<button type="button" class="it"' + openAttr(x) + ' data-tip="' + esc(full) + '" aria-label="' + esc(full) + '"><time>' + esc(x.start) + "</time> " + esc(x.title) + "</button></div>";
+        var top = +y(x.startMin), hgt = Math.max(20, +y(x.endMin) - top);
+        return '<button type="button" class="lb' + cls + (hgt < 34 ? " thin" : "") + '"' + openAttr(x) + ' data-tip="' + esc(full) + '" aria-label="' + esc(full) + '" style="' + st + ";top:" + top + "px;height:" + hgt + "px;left:calc(" + (x.col * w) + "% + 2px);width:calc(" + w + '% - 4px)"><b>' + esc(x.title) + "</b>" + (hgt >= 34 ? "<time>" + esc(x.start + (x.end ? "–" + x.end : "")) + "</time>" : "") + "</button>";
       };
       var GL = Ga.lanes && Ga.lanes.length ? Ga.lanes : [{ key: "none", label: "Gathered", short: "", token: "none", cols: 1, n: 0 }];
-      var gfr = function (l) { return Math.min(2, 1 + (l.cols - 1) * 0.5); };
+      var gfr = function (l) { return Math.min(2.2, 1 + (l.cols - 1) * 0.6); };
       var gcols = GL.map(function (l) { return "minmax(0," + gfr(l) + "fr)"; }).join(" ");
       var gplace = function (x) {
-        var l = GL[x.lane || 0] || GL[0], w = 100 / l.cols, st = ptok(x.pillar, x.token || "none"), cls = " k-" + x.kind + (x.past ? " past" : "") + (x.home ? " home" : "");
-        var full = (x.start ? x.start + (x.end ? "–" + x.end : "") + "  " : "") + x.title;
-        if (x.point) return '<div class="gp' + cls + '" style="' + st + ";top:" + y(x.startMin) + 'px"><i class="dot"></i><button type="button" class="it"' + openAttr(x) + ' title="' + esc(full) + '" aria-label="' + esc(full) + '">' + esc(x.title) + "</button></div>";
-        var top = +y(x.startMin), hgt = Math.max(14, +y(x.endMin) - top);
-        return '<button type="button" class="gb' + cls + (hgt < 30 ? " thin" : "") + '"' + openAttr(x) + ' title="' + esc(full) + '" aria-label="' + esc(full) + '" style="' + st + ";top:" + top + "px;height:" + hgt + "px;left:calc(" + ((x.lcol || 0) * w) + "% + 3px);width:calc(" + w + '% - 5px)"><b>' + esc(x.title) + "</b>" + (hgt >= 40 ? "<time>" + esc(x.start + (x.end ? "–" + x.end : "")) + "</time>" : "") + "</button>";
+        var l = GL[x.lane || 0] || GL[0], w = 100 / l.cols, st = ptok(x.pillar, x.token || "none"), cls = " k-" + x.kind + (x.past ? " past" : "") + (x.home ? " home" : ""), full = fullOf(x);
+        if (x.point) return '<div class="gp' + cls + '" style="' + st + ";top:" + y(x.startMin) + 'px"><i class="dot"></i><button type="button" class="it"' + openAttr(x) + ' data-tip="' + esc(full) + '" aria-label="' + esc(full) + '">' + esc(x.title) + "</button></div>";
+        var top = +y(x.startMin), hgt = Math.max(18, +y(x.endMin) - top);
+        return '<button type="button" class="gb' + cls + (hgt < 34 ? " thin" : "") + '"' + openAttr(x) + ' data-tip="' + esc(full) + '" aria-label="' + esc(full) + '" style="' + st + ";top:" + top + "px;height:" + hgt + "px;left:calc(" + ((x.lcol || 0) * w) + "% + 3px);width:calc(" + w + '% - 5px)"><b>' + esc(x.title) + "</b>" + (hgt >= 56 && x.kind !== "sleep" ? "<time>" + esc(x.start + (x.end ? "–" + x.end : "")) + "</time>" : "") + "</button>";
       };
       var gItems = Ga.items.filter(inSpan), pItems = Pl.items.filter(inSpan);
       var gLanes = '<div class="gls" style="grid-template-columns:' + gcols + '">' + GL.map(function (l, i) {
@@ -279,19 +297,22 @@
         return '<div class="gl" style="' + ptok(l.key === "none" ? null : l.key, l.token) + '" aria-label="' + esc(l.label) + '"><i class="rail" aria-hidden="true"></i>' + mine.filter(function (x) { return !x.point; }).map(gplace).join("") + mine.filter(function (x) { return x.point; }).map(gplace).join("") + "</div>";
       }).join("") + "</div>";
       var gHead = Ga.lanes && Ga.lanes.length ? '<span class="gph" style="grid-template-columns:' + gcols + '">' + GL.map(function (l) { return '<span style="' + ptok(l.key === "none" ? null : l.key, l.token) + '" title="' + esc(l.label) + '">' + esc(l.short) + "</span>"; }).join("") + "</span>" : "";
-      var gw = Math.min(2.2, 0.9 + 0.22 * GL.length).toFixed(2);
-      var work = Pl.work && Pl.work.endMin > from && Pl.work.startMin < to ? '<div class="wk' + (Pl.work.past ? " past" : "") + '" style="' + ptok("work") + ";top:" + y(Pl.work.startMin) + "px;height:" + Math.max(14, +y(Pl.work.endMin) - +y(Pl.work.startMin)) + 'px" title="Work ' + esc(Pl.work.start + "–" + Pl.work.end) + '"><span>Work</span></div>' : "";
+      // the gathered lane is as wide as its pillar lanes need; a planned lane with nothing in it but the work band steps back
+      var gw = (!(Ga.lanes && Ga.lanes.length) ? 0.7 : Math.min(4.2, (pItems.length ? 1 : 1.6) + 0.5 * GL.length)).toFixed(2);
+      // the work hours: a soft band behind the planned lane, its hours written at the top
+      var wkk = Pl.work && Pl.work.endMin > from && Pl.work.startMin < to ? Pl.work : null;
+      var work = wkk ? '<div class="wkband' + (wkk.past ? " past" : "") + '" style="' + ptok("work") + ";top:" + y(wkk.startMin) + "px;height:" + Math.max(18, +y(wkk.endMin) - +y(wkk.startMin)) + 'px" data-tip="Work hours ' + esc(wkk.start + "–" + wkk.end) + '"><span>Work ' + esc(wkk.start + "–" + wkk.end) + "</span></div>" : "";
       var now = Ln.nowMin != null && Ln.nowMin >= from && Ln.nowMin <= to ? '<div class="now" style="top:' + y(Ln.nowMin) + 'px" aria-label="Now, ' + esc(Ln.now) + '"><span>now ' + esc(Ln.now) + "</span></div>" : "";
       var tab = S.laneTab === "planned" ? "planned" : "gathered";
       var tabs = '<div class="ltabs" role="tablist"><button type="button" role="tab" data-lane="planned" aria-selected="' + (tab === "planned") + '">Planned</button><button type="button" role="tab" data-lane="gathered" aria-selected="' + (tab === "gathered") + '">Gathered</button></div>';
       var emptyLine = !gItems.length && !pItems.length ? '<p class="calm on" style="top:12px">' + esc(md === "future" ? "Nothing planned yet." : md === "past" ? "Nothing was logged on this day." : "Nothing gathered yet today.") + "</p>" : "";
       var lbl = (md === "today" ? "Today so far" : dateLine()) + ": planned and gathered, on one time axis";
-      var body = '<div class="dl" data-tab="' + tab + '" style="--dlcols:40px minmax(0,1fr) minmax(0,' + gw + 'fr)">' + tabs +
+      var body = '<div class="dl" data-tab="' + tab + '" style="--dlcols:44px minmax(0,1fr) minmax(0,' + gw + 'fr)">' + tabs +
         '<div class="dlhead"><span></span><p class="lh lp-h">Planned</p><p class="lh lg-h">Gathered' + (hp || md === "future" ? "" : " <small>reading…</small>") + gHead + "</p></div>" +
         '<div class="tlwrap" tabindex="0" aria-label="' + esc(lbl) + '"><div class="dlg" data-from="' + from + '" style="height:' + H.toFixed(0) + 'px"><div class="hours" aria-hidden="true">' + axis + "</div>" +
         '<div class="lane lp-l" aria-label="Planned">' + lines + work + '<div class="bars">' + pItems.filter(function (x) { return !x.point; }).map(place).join("") + "</div>" + pItems.filter(function (x) { return x.point; }).map(place).join("") + "</div>" +
         '<div class="lane lg-l" aria-label="Gathered, by pillar">' + lines + gLanes + "</div>" + emptyLine + now + "</div></div></div>";
-      return head + body + "</section>";
+      return head + body + '<div class="tip" role="tooltip" hidden></div></section>';
     }
 
     /* ---------- the week, now in the Character view ---------- */
@@ -331,18 +352,31 @@
       hm.dataset.theme = theme;
       if (S.view === "character") return drawCharacter();
       var st = keepMin(hm);
-      hm.innerHTML = '<div class="wrap bw">' + '<div class="top-sync">' + topHTML() + "</div>" + headHTML() +
-        '<div class="hb-grid' + (S.tlOpen ? " tlopen" : "") + '"><div class="b1">' + statsHTML() + '</div><div class="b2">' + needsHTML() + '</div><div class="b3">' + todayHTML() + "</div></div>" + '<div class="tail">' + tailHTML() + "</div></div>";
+      S.html = { ".p-rings": ringsHTML(), ".p-vit": vitalsHTML(), ".p-needs": needsHTML(), ".p-binfo": binfoHTML(), ".p-day": todayHTML() };
+      hm.innerHTML = '<div class="wrap bw h7">' + '<div class="top-sync">' + topHTML() + "</div>" + headHTML() +
+        '<div class="h7g"><div class="slab h7l"><div class="p-rings">' + S.html[".p-rings"] + '</div><div class="p-vit">' + S.html[".p-vit"] + '</div><div class="p-needs">' + S.html[".p-needs"] + '</div>' +
+        '<div class="p-body">' + bodyHTML() + '<div class="p-binfo">' + S.html[".p-binfo"] + '</div></div></div><div class="slab h7r p-day">' + S.html[".p-day"] + "</div></div>" + '<div class="tail">' + tailHTML() + "</div></div>";
       keepBody();
       var sc2 = hm.querySelector(".tlwrap");
       if (sc2) { if (st != null && S.scrolled) toMin(sc2, st); else scrollStart(sc2); }
+      fitLanes();
     }
-    var LPX = function () { return S.tlOpen ? ((window.PPHomeBrief && window.PPHomeBrief.LANE_PX) || 56) : 44; };
+    /* px per hour: 56 at least; when the slab is taller than the day at that scale, the day stretches to fill it */
+    var LPX = function () { return S.px || (window.PPHomeBrief && window.PPHomeBrief.LANE_PX) || 56; };
+    function fitLanes() {
+      var sc = hm.querySelector(".p-day .tlwrap"), dg = sc && sc.querySelector(".dlg"); if (!sc || !dg || S.view !== "home") return;
+      var base = (window.PPHomeBrief && window.PPHomeBrief.LANE_PX) || 56, hours = dg.offsetHeight / LPX(), room = sc.clientHeight - 14;
+      var fixed = getComputedStyle(sc).maxHeight === "none";   // desktop: the slab sets the height; a phone lets the day set it
+      var want = fixed && hours > 0 && room / hours > base ? Math.floor(room / hours * 10) / 10 : base;
+      if (Math.abs(want - LPX()) < 0.6) return;
+      S.px = want; if (S.html) S.html[".p-day"] = null; part(".p-day", todayHTML());
+    }
     function keepMin(el) { var sc = el.querySelector(".tlwrap"), dg = sc && sc.querySelector(".dlg"); return sc && dg ? +dg.dataset.from + sc.scrollTop / LPX() * 60 : null; }
     function toMin(sc, m) { var dg = sc.querySelector(".dlg"); if (dg) sc.scrollTop = Math.max(0, (m - +dg.dataset.from) / 60 * LPX()); }
     // the timeline opens at now on today (the end of the day elsewhere)
-    function scrollStart(sc) { var el = sc.querySelector(".now"); sc.scrollTop = el ? Math.max(0, el.offsetTop - sc.clientHeight + 60) : 0; }
-    function part(sel, html) { var el = hm.querySelector(sel); if (!el) return draw(); var st = keepMin(el); el.innerHTML = html; keepBody(); var sc2 = el.querySelector(".tlwrap"); if (sc2) { if (st != null && S.scrolled) toMin(sc2, st); else scrollStart(sc2); } }
+    function scrollStart(sc) { var el = sc.querySelector(".now"); sc.scrollTop = el ? Math.max(0, el.offsetTop - sc.clientHeight * 0.62) : 0; }
+    // a part is drawn again only when its HTML changed (so the rings draw in once, and the body is left alone)
+    function part(sel, html) { var el = hm.querySelector(sel); if (!el) return draw(); if (S.html && S.html[sel] === html) return; if (S.html) S.html[sel] = html; var st = keepMin(el); el.innerHTML = html; keepBody(); var sc2 = el.querySelector(".tlwrap"); if (sc2) { if (st != null && S.scrolled) toMin(sc2, st); else scrollStart(sc2); if (sel === ".p-day") fitLanes(); } }
     function keepBody() { var slot = hm.querySelector(".mslot"); if (!slot) return; if (!S.vel) S.vel = slot.firstChild || null; else if (S.vel.parentNode !== slot) slot.appendChild(S.vel); }
     function drawCharacter() {
       hm.innerHTML = '<div class="wrap bw"><p class="back"><button type="button" class="btn" data-act="home">← Home</button></p><div class="charweek">' + weekHTML() + '</div><div class="charhost"></div></div>';
@@ -357,7 +391,7 @@
           .then(function () { if (seq === S.seq) after(); });
       };
       var home = function (fn) { return function () { if (S.view === "home") fn(); }; };
-      var stats = home(function () { part(".hb-grid > .b1", statsHTML()); }), needs = home(function () { part(".hb-grid > .b2", needsHTML()); part(".hb-grid > .b3", todayHTML()); });
+      var stats = home(function () { part(".p-rings", ringsHTML()); part(".p-vit", vitalsHTML()); part(".p-binfo", binfoHTML()); }), needs = home(function () { part(".p-needs", needsHTML()); part(".p-day", todayHTML()); });
       var all = [];
       if (which.needs) all.push(go("needs", needs));
       if (which.needs && L.happened && date <= S.today) all.push(Promise.resolve().then(function () { return L.happened(date); }).then(function (v) { if (seq === S.seq && v) { S.happened = Object.assign({ date: date }, v); needs(); } }, function (e) { if (window.console) console.warn("Home: happened", e); }));
@@ -387,22 +421,41 @@
       }, { timeout: 4000 });
     }
     root.addEventListener("keydown", function (e) { var m = e.target.closest && e.target.closest('[data-act="body"]'); if (m && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); call("onOpenBody"); } });
+    /* the full label of a timeline item, beside it: on hover and keyboard focus; on touch the first tap on an item
+       whose text is cut shows it, the next tap opens the item */
+    var lastTouch = 0;
+    function tipShow(el) {
+      var box = hm.querySelector(".tday"), tip = box && box.querySelector(".tip"); if (!tip || !el || !el.dataset.tip) return;
+      tip.textContent = el.dataset.tip; tip.hidden = false; tip.style.left = "0px"; tip.style.top = "0px";
+      var b = box.getBoundingClientRect(), r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+      var x = Math.max(6, Math.min(b.width - tw - 6, r.left - b.left)), yy = r.top - b.top - th - 6; if (yy < 4) yy = Math.min(b.height - th - 4, r.bottom - b.top + 6);
+      tip.style.left = x.toFixed(0) + "px"; tip.style.top = yy.toFixed(0) + "px"; S.tipKey = el.dataset.tip;
+    }
+    function tipHide() { var tip = hm.querySelector(".tday .tip"); if (tip) tip.hidden = true; S.tipKey = null; }
+    var cut = function (el) { var t = el.matches(".it") ? el : el.querySelector("b") || el; return t.scrollWidth > t.clientWidth + 1 || el.scrollWidth > el.clientWidth + 1; };
+    root.addEventListener("pointerover", function (e) { if (e.pointerType === "touch") return; var el = e.target.closest && e.target.closest("[data-tip]"); if (el) tipShow(el); });
+    root.addEventListener("pointerout", function (e) { if (e.pointerType === "touch") return; var el = e.target.closest && e.target.closest("[data-tip]"); if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) tipHide(); });
+    root.addEventListener("focusin", function (e) { var el = e.target.closest && e.target.closest("[data-tip]"); if (el) tipShow(el); });
+    root.addEventListener("focusout", function (e) { if (e.target.closest && e.target.closest("[data-tip]")) tipHide(); });
+    root.addEventListener("touchstart", function () { lastTouch = Date.now(); }, { passive: true, capture: true });
     root.addEventListener("click", function (e) {
       if (e.target.closest('[data-act="body"]')) return call("onOpenBody");
+      var tp = e.target.closest("[data-tip]");
+      if (tp && Date.now() - lastTouch < 800 && cut(tp) && S.tipKey !== tp.dataset.tip) { e.preventDefault(); tipShow(tp); return; }
+      if (!tp && S.tipKey) tipHide();
       var t = e.target.closest("button"); if (!t) return;
       if (t.dataset.day != null) { var dd = +t.dataset.day; setDay(dd === 0 ? S.today : addDay(S.date, dd)); var nb = hm.querySelector('[data-day="' + t.dataset.day + '"]'); if (nb) nb.focus(); else { var tb = hm.querySelector('[data-day="-1"]'); if (tb) tb.focus(); } return; }
       if (t.dataset.lane) { S.laneTab = t.dataset.lane; var dl = hm.querySelector(".dl"); if (dl) { dl.dataset.tab = S.laneTab; dl.querySelectorAll("[data-lane]").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.lane === S.laneTab)); }); } return; }
       if (t.dataset.mood) { t.disabled = true; call("onMood", t.dataset.mood, S.date).then(function (ok) { if (ok) { S.seq++; load({ how: true }); } else t.disabled = false; }); return; }
       if (t.dataset.open) return call("onOpenGathered", t.dataset.open, t.dataset.arg || null, S.date);
       if (t.dataset.tick) { t.disabled = true; call("onToggle", t.dataset.tick, !!t.dataset.rep, S.date).then(function () { t.disabled = false; }, function () { t.disabled = false; }); return; }
-      if (t.dataset.act === "more") { S.more = !S.more; part(".hb-grid > .b2", needsHTML()); var mb = hm.querySelector('[data-act="more"]'); if (mb) mb.focus(); return; }
-      if (t.dataset.act === "tl") { S.tlOpen = !S.tlOpen; S.scrolled = false; var g = hm.querySelector(".hb-grid"); if (g) g.classList.toggle("tlopen", S.tlOpen); part(".hb-grid > .b3", todayHTML()); var ob = hm.querySelector('[data-act="tl"]'); if (ob) ob.focus(); return; }
+      if (t.dataset.act === "more") { S.more = !S.more; part(".p-needs", needsHTML()); var mb = hm.querySelector('[data-act="more"]'); if (mb) mb.focus(); return; }
       if (t.dataset.act === "character") { S.view = "character"; draw(); return; }
       if (t.dataset.act === "home") { S.view = "home"; S.charHandle = null; draw(); return; }
       if (t.dataset.act === "things") return call("onOpenThings");
       if (t.dataset.go) return call("onGo", t.dataset.go);
       var bl = e.target.closest(".week [data-blur]"); if (bl && !S.unblur) { S.unblur = true; root.querySelectorAll(".week [data-blur]").forEach(function (b) { b.classList.remove("blur"); b.removeAttribute("data-blur"); }); return; }
-      if (t.dataset.pillar && (t.closest(".week") || t.closest(".rings"))) return call("onOpenPillar", t.dataset.pillar);
+      if (t.dataset.pillar && (t.closest(".week") || t.closest(".rgs"))) return call("onOpenPillar", t.dataset.pillar);
       if (t.dataset.item) return call("onOpenItem", t.dataset.item);
     });
     var onKey = function (e) {
@@ -416,13 +469,14 @@
     };
     window.addEventListener("keydown", onKey);
     var sw = null;
-    hm.addEventListener("touchstart", function (e) { if (e.touches.length !== 1) { sw = null; return; } var t0 = e.touches[0]; sw = { x: t0.clientX, y: t0.clientY, at: Date.now(), inBody: !!(e.target.closest && e.target.closest(".model, .tlwrap")) }; }, { passive: true });
+    hm.addEventListener("touchstart", function (e) { if (e.touches.length !== 1) { sw = null; return; } var t0 = e.touches[0]; sw = { x: t0.clientX, y: t0.clientY, at: Date.now(), inBody: !!(e.target.closest && e.target.closest(".well, .tlwrap")) }; }, { passive: true });
     hm.addEventListener("touchend", function (e) {
       if (!sw || sw.inBody || S.view !== "home") { sw = null; return; }
       var t1 = e.changedTouches[0], dx = t1.clientX - sw.x, dy = t1.clientY - sw.y, quick = Date.now() - sw.at < 700; sw = null;
       if (quick && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) setDay(addDay(S.date, dx < 0 ? 1 : -1));
     }, { passive: true });
     ["wheel", "touchmove", "pointerdown", "keydown"].forEach(function (ev) { root.addEventListener(ev, function (e) { if (e.target && e.target.closest && e.target.closest(".tlwrap")) S.scrolled = true; }, { capture: true, passive: true }); });
+    var rsz = null; window.addEventListener("resize", function () { if (!host.isConnected) return; clearTimeout(rsz); rsz = setTimeout(fitLanes, 150); });
     draw();
     var first = load({ needs: true, how: true, week: false, extras: true });
     if (S.date !== S.today && o.onBodyDay) o.onBodyDay(S.date, S.today);
@@ -439,7 +493,7 @@
         load(d.refresh ? { needs: true, how: true, extras: true } : { needs: true });
       },
       day: function (d) { setDay(d); },
-      state: function () { return { view: S.view, date: S.date, today: S.today, how: S.how, needs: S.needs, mine: S.mine, week: S.week, extras: S.extras, happened: S.happened, body: S.body, tlOpen: S.tlOpen }; }
+      state: function () { return { view: S.view, date: S.date, today: S.today, how: S.how, needs: S.needs, mine: S.mine, week: S.week, extras: S.extras, happened: S.happened, body: S.body }; }
     };
   };
   // a quiet figure while the 3D body loads (or when the device cannot show it)

@@ -8092,19 +8092,21 @@ const PPScores: any = (globalThis as any).PPScores;
 // a short cache (20 s): get_today_overview and get_character in one turn read once; any score change clears it
 // deno-lint-ignore no-explicit-any
 async function scoresNow(fresh = false): Promise<Record<string, any>> { return await PPScores.load(db, berlinToday(), { userId: OWNER, fresh, maxAge: 20000 }); }
-// a Score for Claude: the number only when grief is off; parts in order with weights; the plain-word lines
+// a Score for Claude: always with its number (V2.9.7), unless the owner's Quiet mode is on (quiet, grief kept as its alias);
+// tender: a loss is within the last year, which only changes wording (tender_note)
 // deno-lint-ignore no-explicit-any
 function pillarScoreOut(s: any) {
   if (!s) return null;
   // deno-lint-ignore no-explicit-any
   const parts = s.parts.map((p: any) => ({ key: p.key, label: p.label, weight: p.weight, weight_set_by_you: p.weight_set_by_you, value: s.grief ? undefined : p.value, detail: p.detail }));
-  return { pillar: s.pillar, name: s.name, score: s.grief ? null : s.score, calculated: s.grief ? null : s.calculated, word: s.grief ? null : s.word, set_by_you: s.set_by_you, manual: s.manual, parts, explain: s.explain, as_of: s.as_of, grief: s.grief,
-    ...(s.grief ? { grief_note: "A hard time is current: do not speak this score, any part's number, recovery or improving. Talk about what happened, not about numbers." } : {}), ...(s.extra ? { extra: s.extra } : {}), ...(s.error ? { error: s.error } : {}) };
+  return { pillar: s.pillar, name: s.name, score: s.grief ? null : s.score, calculated: s.grief ? null : s.calculated, word: s.grief ? null : s.word, set_by_you: s.set_by_you, manual: s.manual, parts, explain: s.grief ? { lines: [], moved: null } : s.explain, as_of: s.as_of, grief: !!s.grief, quiet: !!s.grief, tender: !!s.tender,
+    ...(s.grief ? { grief_note: "Quiet mode is on (the owner's switch in Settings): do not speak this score or any part's number." } : {}),
+    ...(s.tender ? { tender_note: "A loss is within the last year. The scores are fine to give when asked. Never speak of recovery or improving, and never read scores in the same breath as the loss." } : {}), ...(s.extra ? { extra: s.extra } : {}), ...(s.error ? { error: s.error } : {}) };
 }
 // the score fields the get_<pillar>_stat tools add, so their parts match PPScores; {} when the scores cannot be read
 // deno-lint-ignore no-explicit-any
 async function scoreBits(k: string): Promise<Record<string, any>> {
-  try { const h = pillarScoreOut((await scoresNow())[k]); return h ? { score: h.score, score_word: h.word, set_by_you: h.set_by_you, manual: h.manual, score_parts: h.parts, explain: h.explain, grief: h.grief, ...(h.grief_note ? { grief_note: h.grief_note } : {}) } : {}; } catch { return {}; }
+  try { const h = pillarScoreOut((await scoresNow())[k]); return h ? { score: h.score, score_word: h.word, set_by_you: h.set_by_you, manual: h.manual, score_parts: h.parts, explain: h.explain, grief: h.grief, quiet: h.quiet, tender: h.tender, ...(h.grief_note ? { grief_note: h.grief_note } : {}), ...(h.tender_note ? { tender_note: h.tender_note } : {}) } : {}; } catch { return {}; }
 }
 // deno-lint-ignore no-explicit-any
 async function characterNow(): Promise<any[]> {
@@ -8118,10 +8120,10 @@ async function characterNow(): Promise<any[]> {
   // deno-lint-ignore no-explicit-any
   const sc: Record<string, any> = await scoresNow().catch(() => ({}));
   // deno-lint-ignore no-explicit-any
-  return PPPillars.character(stats, list).map((c: any) => { const s = pillarScoreOut(sc[PPPillars.alias(c.pillar)]); return s ? { ...c, score: s.score, score_word: s.word, calculated: s.calculated, set_by_you: s.set_by_you, manual: s.manual, parts: c.pillar === "health" && c.parts && !Array.isArray(c.parts) ? c.parts : s.parts, score_parts: s.parts, explain: s.explain, grief: s.grief, ...(s.grief_note ? { grief_note: s.grief_note } : {}) } : c; });
+  return PPPillars.character(stats, list).map((c: any) => { const s = pillarScoreOut(sc[PPPillars.alias(c.pillar)]); return s ? { ...c, score: s.score, score_word: s.word, calculated: s.calculated, set_by_you: s.set_by_you, manual: s.manual, parts: c.pillar === "health" && c.parts && !Array.isArray(c.parts) ? c.parts : s.parts, score_parts: s.parts, explain: s.explain, grief: s.grief, quiet: s.quiet, tender: s.tender, ...(s.grief_note ? { grief_note: s.grief_note } : {}), ...(s.tender_note ? { tender_note: s.tender_note } : {}) } : c; });
 }
 tool("get_character", {
-  description: "The character in one call: the seven pillars (Health, Money, Time and Place, Work, People, Spirit, Admin). V2.9.3: each has ONE score 0–100 (score, score_word, calculated, set_by_you and manual when the owner set it by hand, score_parts: the named parts in order with weight, weight_set_by_you, value and a plain detail, explain.lines and explain.moved: what moved it this week), the same number as Home and the pillar pages; plus the older stat fields (value, label, trend, as_of, status). grief true: a hard time is current, so never speak a score or a part's number. scores lists the seven Scores in full.",
+  description: "The character in one call: the seven pillars (Health, Money, Time and Place, Work, People, Spirit, Admin). V2.9.3: each has ONE score 0–100 (score, score_word, calculated, set_by_you and manual when the owner set it by hand, score_parts: the named parts in order with weight, weight_set_by_you, value and a plain detail, explain.lines and explain.moved: what moved it this week), the same number as Home and the pillar pages; plus the older stat fields (value, label, trend, as_of, status). V2.9.7: the scores always carry their numbers. quiet true (grief is its old name): the owner's Quiet mode is on, so do not speak a score or a part's number. tender true: a loss is within the last year, which only changes wording (never recovery or improving; never scores in the same breath as the loss). scores lists the seven Scores in full.",
   inputSchema: z.object({}),
   handler: async () => {
     const pillars = await characterNow();
@@ -8134,7 +8136,9 @@ tool("score", {
   description: "A pillar's score (V2.9.3): one number 0–100 per pillar built from named parts with weights that add up to 100. action get (default): one pillar's Score (score, calculated, set_by_you, the parts in order with weight, value and a plain detail, explain lines, what moved it this week), or all seven without pillar. set: the owner sets the score by hand (value 0–100, optional until: YYYY-MM-DD or words like 'this week' = the coming Sunday, 'next week', 'this month', 'for 3 days'); the calculated score stays alongside. clear: use the calculated score again. weight: make a part count weight % (part by key or name, e.g. Training, Free time); the other parts are scaled so the total stays 100, and parts the owner set by hand keep their weight when possible. reset_weights: back to the usual weights. Pillars: health, money, time (Time and Place), work, people, spirit, admin. Health parts are Rest, Training, Food, Medical. Never say a money amount. When grief is true, never say a number.",
   inputSchema: z.object({
     pillar: z.string().max(40).optional().describe("health, money, time, work, people, spirit or admin (planner and place work too); required for everything but get"),
-    action: z.enum(["get", "set", "clear", "weight", "reset_weights"]).optional(),
+    action: z.enum(["get", "set", "clear", "weight", "reset_weights", "quiet", "day"]).optional().describe("V2.9.7: quiet = Quiet mode on or off (on: true|false; it hides the numbers, off by default); day = the seven scores of one past day (date)"),
+    on: z.boolean().optional().describe("quiet: true hides every score's number, false shows them again"),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("day: the day to read (Berlin); stored daily scores, computed as of that day when missing"),
     value: z.number().min(0).max(100).optional().describe("set: the score 0–100"),
     until: z.string().max(40).optional().describe("set: last day it holds, YYYY-MM-DD or words ('this week' = the coming Sunday, Berlin)"),
     part: z.string().max(40).optional().describe("weight: the part, by key or name"),
@@ -8146,6 +8150,14 @@ tool("score", {
     if (a.pillar && !k) return fail("unknown pillar \"" + a.pillar + "\"; use health, money, time, work, people, spirit or admin");
     try {
       if (act === "get") { const sc = await scoresNow(); return ok(k ? pillarScoreOut(sc[k]) : { scores: PPScores.ORDER.map((x: string) => pillarScoreOut(sc[x])) }); }
+      if (act === "quiet") { if (typeof a.on !== "boolean") return fail("pass on: true or false"); const r = await PPScores.setQuiet(db, a.on, { userId: OWNER }); return ok({ ok: true, quiet: r.quiet, changed: r.sentence }); }
+      if (act === "day") {
+        if (!a.date) return fail("pass date, YYYY-MM-DD");
+        // deno-lint-ignore no-explicit-any
+        const sc: any = await PPScores.loadDay(db, a.date, { userId: OWNER, today });
+        if (!sc) return ok({ date: a.date, scores: [], note: "A future day has no scores." });
+        return ok({ date: a.date, scores: PPScores.ORDER.filter((x: string) => !k || x === k).map((x: string) => pillarScoreOut(sc[x])) });
+      }
       if (!k) return fail("say which pillar");
       if (act === "set") {
         if (a.value == null) return fail("pass value, 0 to 100 (or action clear to use the calculated score again)");
@@ -8181,7 +8193,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.18.0";
+const CONNECTOR_VERSION = "2.19.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -9061,14 +9073,14 @@ vtool("work", "Work in one or two sentences: deadlines this week, the next one, 
   if (hit.kind === "goal" && a.also) said.push("also feeds " + (PPWork.PILLAR_NAME[PPPillars.parse(a.also)] || a.also));
   return (hit.kind === "goal" ? "The goal " : "") + hit.row.title + " " + said.join(", and ") + ".";
 });
-vtool("character", "The seven pillar scores in one or two sentences (V2.9.3: the same scores as Home; no money amounts; during a hard time no numbers).", z.object({}), async () => {
+vtool("character", "The seven pillar scores in one or two sentences (V2.9.3: the same scores as Home; no money amounts; no numbers while Quiet mode is on).", z.object({}), async () => {
   // deno-lint-ignore no-explicit-any
   const sc: Record<string, any> = await scoresNow().catch(() => ({}));
   if (!Object.keys(sc).length) return PPPillars.say(await characterNow());
   // deno-lint-ignore no-explicit-any
   const L = PPScores.ORDER.map((k: string) => sc[k]).filter(Boolean);
   // deno-lint-ignore no-explicit-any
-  if (L.some((s: any) => s.grief)) return "It's a hard time, so I'll leave the numbers out. Ask me about any one pillar if you want to talk it through.";
+  if (L.some((s: any) => s.grief)) return "Quiet mode is on, so I'll leave the numbers out. You can turn it off in Settings.";
   // deno-lint-ignore no-explicit-any
   const have = L.filter((s: any) => s.score != null), none = L.filter((s: any) => s.score == null);
   // deno-lint-ignore no-explicit-any
@@ -9107,12 +9119,12 @@ async function vtoolCharacter(): Promise<string> {
   // deno-lint-ignore no-explicit-any
   const L = PPScores.ORDER.map((k: string) => sc[k]).filter(Boolean);
   // deno-lint-ignore no-explicit-any
-  if (L.some((s: any) => s.grief)) return "It's a hard time, so I'll leave the numbers out.";
+  if (L.some((s: any) => s.grief)) return "Quiet mode is on, so I'll leave the numbers out.";
   // deno-lint-ignore no-explicit-any
   return L.filter((s: any) => s.score != null).map((s: any) => s.name + " " + s.score).join(", ") + ".";
 }
 const SERVER_INSTRUCTIONS = [
-  "The planner has seven pillars, what the owner has: Health, Money, Time and Place (key time; place works too: the lens on when things happen, where the hours went and where the owner was, with the places they've been and like; it owns no tasks), Work (the job: Google and ArdForm Geo), People, Spirit and Admin (personal-life tasks and admin projects: errands, paperwork, the home, the driving licence; its key is admin, and the old name planner still works). Skills is parked. Each has ONE score 0–100 built from named parts with weights that add up to 100 (V2.9.3, the same number on Home, the pillar pages and in voice): get_character gives all seven with their parts and plain-word reasons; score reads one, sets it by hand (the calculated score stays alongside; until 'this week' means the coming Sunday), clears it, or changes a part's weight (the others scale so the total stays 100). Health's parts are always in the order Rest, Training, Food, Medical. Never say a money amount, and when a Score has grief true never say a score or a part's number. A pillar with no score has no value yet, so never state one. Goals, projects, tasks, events and notes take a pillar (and second_pillars); old area names still work (Career is Work, Maintenance is Admin, Growth is Spirit). get_week gives the Admin week; voice week says it in two sentences.",
+  "The planner has seven pillars, what the owner has: Health, Money, Time and Place (key time; place works too: the lens on when things happen, where the hours went and where the owner was, with the places they've been and like; it owns no tasks), Work (the job: Google and ArdForm Geo), People, Spirit and Admin (personal-life tasks and admin projects: errands, paperwork, the home, the driving licence; its key is admin, and the old name planner still works). Skills is parked. Each has ONE score 0–100 built from named parts with weights that add up to 100 (V2.9.3, the same number on Home, the pillar pages and in voice): get_character gives all seven with their parts and plain-word reasons; score reads one, sets it by hand (the calculated score stays alongside; until 'this week' means the coming Sunday), clears it, or changes a part's weight (the others scale so the total stays 100). Health's parts are always in the order Rest, Training, Food, Medical. Never say a money amount. Scores always carry their numbers; only when a Score has quiet true (the owner's Quiet mode) never say a score or a part's number. When a Score has tender true (a loss within the last year) the numbers are fine, but never speak of recovery or improving and never read scores in the same breath as the loss. A pillar with no score has no value yet, so never state one. Goals, projects, tasks, events and notes take a pillar (and second_pillars); old area names still work (Career is Work, Maintenance is Admin, Growth is Spirit). get_week gives the Admin week; voice week says it in two sentences.",
   "Work has two sides, Google and ArdForm Geo: get_work for both, get_project for one project, project to add or change one, link_to_project to link an email, document, note, task, event, transaction or invoice. Google work is titles, dates and status only: never copy internal employer documents, data or work email into the planner, and never attach amounts to Google projects (that is salary, already in Money).",
   "Under the pillars are five Data parts, where the data comes from: Numbers (Garmin, Hevy, bank data, trackers), Things (the Command Center: tasks, events, habits, projects, goals, people records, places), My words (the owner's notes, day summaries, and From Claude, which is your own working notes in agent memory), Others' words (emails and messages from outside) and Knowledge (documents and files).",
   "The journal is the owner's. Never write a note to it unless the owner asks for that note (add_note with owner_asked: true); otherwise use suggest_journal, which shows on Spirit and becomes an entry only when they accept. Your own observations go to agent memory (From Claude) or a day summary.",

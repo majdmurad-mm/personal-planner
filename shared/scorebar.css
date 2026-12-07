@@ -101,3 +101,4 @@ pp-scorebar:not(.is-live):empty{display:none}
   .ppsb-pv b{font-size:20px}
   .ppsb-form{max-width:none}
 }
+.ppsb-quiet{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--ui-muted,#58564F);max-width:34ch}

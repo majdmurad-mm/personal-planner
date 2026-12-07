@@ -23,11 +23,20 @@
    Score = { pillar, name, score, calculated, manual: null | { value, until, set_at }, set_by_you, word,
              parts: [{ key, label, weight, weight_set_by_you, value, detail }], explain: { lines, moved },
              as_of, grief, extra }
-   grief: true while a hard time is current (a low Spirit stretch, or a loss or grief moment): then no page, card or
-   voice reply speaks the number, and explain carries no numbers. */
+   V2.9.7: scores ALWAYS carry their numbers. Two separate flags:
+     tender: a loss is within one year of its date (milestone or chapter about a loss). It governs WORDING only: no
+             page, card or voice reply speaks of recovery or improving (Spirit carries no "up since" sentence and no
+             trend), and voice does not read scores in the same breath as the loss. It never blanks a number.
+     quiet:  the owner's Quiet mode (Settings, planner_settings.quiet_mode, off by default). Only this hides numbers.
+             `grief` is kept as an alias of quiet for older readers (it used to hide numbers around a loss).
+   Stored daily rows (pillar_scores) always keep the numbers; grief there is false from V2.9.7 on.
+     PPScores.loadDay(sb, date, opts?)      → the seven scores of one day: today = load; a past day = its stored rows,
+                                              computed as of that day (and stored) when a row is missing or was nulled
+     PPScores.backfill(sb, from, to, opts?) → recomputes and stores the daily rows of a range, oldest first
+     PPScores.setQuiet(sb, on, opts?)       → Quiet mode on or off */
 (function (g) {
   var S = {};
-  S.VER = "1";
+  S.VER = "2";
   S.ORDER = ["health", "money", "time", "work", "people", "spirit", "admin"];
   S.NAMES = { health: "Health", money: "Money", time: "Time and Place", work: "Work", people: "People", spirit: "Spirit", admin: "Admin" };
   /* the parts, in the order every page, tool and voice reply uses */
@@ -109,34 +118,35 @@
 
   /* ---------------- grief ---------------- */
   S.GRIEF_WORDS = /\b(loss|lost (my|our|her|his)|grief|griev|died|death|passed away|funeral|bereave|mourning)/i;
-  /* a hard time is current: a low Spirit stretch touching the last 30 days (PPSpirit.lowBands, the shaded band behind
-     the curve), or a milestone or chapter about a loss or grief in the last year (or still going). */
-  S.griefFrom = function (o) {
-    o = o || {}; var today = o.today, Sp = g.PPSpirit, why = null;
-    try { if (Sp && Sp.lowBands(Sp.moments(o.milestones, o.chapters), add(today, -30), today).length) why = "a low stretch"; } catch (e) { /* no curve */ }
-    if (!why) [].concat(o.milestones || [], o.chapters || []).forEach(function (m) {
+  /* V2.9.7: a loss is near: a milestone or chapter about a loss whose DATE is within the last year. Ongoing or not, and
+     whatever shape its Spirit stretch has (a fading stretch does not make it permanent). Wording only (tender). */
+  S.TENDER_DAYS = 365;
+  S.tenderFrom = function (o) {
+    o = o || {}; var today = o.today, why = null;
+    [].concat(o.milestones || [], o.chapters || []).forEach(function (m) {
       if (why || !m || m.archived_at || !S.GRIEF_WORDS.test(String(m.title || "") + " " + String(m.note || ""))) return;
-      var d = day(m.date || m.start_date) || (m.year ? m.year + "-" + (m.month < 10 ? "0" : "") + (m.month || 1) + "-01" : null), end = day(m.until || m.end_date);
-      if (m.ongoing || (d && d <= today && diff(d, today) <= 365) || (end && end >= add(today, -30) && (!d || d <= today))) why = "a loss";
+      var d = day(m.date || m.start_date) || (m.year ? m.year + "-" + (m.month < 10 ? "0" : "") + (m.month || 1) + "-01" : null);
+      if (d && d <= today && diff(d, today) <= S.TENDER_DAYS) why = "a loss";
     });
-    return { grief: !!why, why: why };
+    return { tender: !!why, why: why };
   };
+  /* kept for older callers: grief no longer follows a loss; it is Quiet mode only (see the header) */
+  S.griefFrom = function (o) { var t = S.tenderFrom(o); return { grief: false, why: null, tender: t.tender }; };
 
   /* ---------------- the score ---------------- */
   /* weighted mean over the parts with a value and a weight above 0 */
   var wmean = function (parts) { var w = 0, s = 0; parts.forEach(function (p) { if (p.value != null && p.weight > 0) { w += p.weight; s += p.value * p.weight; } }); return w ? Math.round(s / w) : null; };
   S.activeOverride = function (ov, today) { return ov && num(ov.value) != null && (!ov.until || day(ov.until) >= today) ? { value: Math.round(clamp(+ov.value)), until: day(ov.until) || null, set_at: ov.set_at || null } : null; };
   function make(pillar, parts, calc, settings, extra) {
-    settings = settings || {}; var today = settings.today, man = S.activeOverride(settings.override, today), grief = !!settings.grief;
+    settings = settings || {}; var today = settings.today, man = S.activeOverride(settings.override, today), grief = !!(settings.quiet || settings.grief), tender = !!settings.tender;
     var shown = man ? man.value : calc, name = S.NAMES[pillar];
     var lines = [];
-    if (grief) parts.forEach(function (p) { if (p.weight > 0 && p.detail) lines.push(p.label + ": " + p.detail + "."); });
-    else {
+    {
       lines.push(shown == null ? name + ": not enough data for a score yet." : name + " " + shown + (man ? " (set by you" + (man.until ? " until " + man.until : "") + "; calculated " + (calc == null ? "none" : calc) + ")" : "") + ": " + S.word(shown) + ".");
       parts.forEach(function (p) { if (p.weight <= 0 && p.value == null && !(pillar === "health" && p.key === "food")) return; lines.push(p.label + (p.value != null ? " " + p.value : "") + (p.detail ? ": " + p.detail : "") + (p.value == null && p.weight > 0 ? " (left out)" : "") + "."); });
     }
     var moved = null, prev = settings.prev;
-    if (!grief && calc != null) {
+    if (calc != null && !(tender && pillar === "spirit")) {   // V2.9.7: near a loss Spirit carries no "up since" sentence
       if (prev && num(prev.calculated) != null) {
         var d = calc - prev.calculated, best = null;
         parts.forEach(function (p) { var pv = prev.parts ? num(prev.parts[p.key]) : null; if (p.value == null || pv == null || p.weight <= 0) return; var x = (p.value - pv) * p.weight / 100; if (!best || Math.abs(x) > Math.abs(best.x)) best = { x: x, d: p.value - pv, label: p.label }; });
@@ -146,7 +156,7 @@
     }
     return { pillar: pillar, name: name, score: shown == null ? null : shown, calculated: calc == null ? null : calc, manual: man, set_by_you: !!man, word: S.word(shown),
       parts: parts.map(function (p) { return { key: p.key, label: p.label, weight: p.weight, weight_set_by_you: !!p.set, value: p.value == null ? null : p.value, detail: p.detail || "" }; }),
-      explain: { lines: lines, moved: moved }, as_of: settings.as_of || today || null, grief: grief, grief_why: grief ? settings.grief_why || null : undefined, extra: extra || null };
+      explain: { lines: lines, moved: moved }, as_of: settings.as_of || today || null, grief: grief, quiet: grief, quiet_why: grief ? "Quiet mode is on (Settings)" : undefined, tender: tender, extra: extra || null };
   }
   /* the part list with weights and values: vals = { key: { value, detail } } */
   function partsOf(pillar, W, vals) {
@@ -507,8 +517,10 @@
     try { var r = await sb.auth.getUser(); return r && r.data && r.data.user ? r.data.user.id : null; } catch (e) { return null; }
   };
   async function settingsRow(sb, uid) {
-    var q = sb.from("planner_settings").select("user_id,score_overrides,score_weights"); if (uid) q = q.eq("user_id", uid);
-    var r = await q.limit(1); if (r.error) throw new Error(r.error.message + " (the V2.9.3 scores migration may not be applied yet)");
+    var q = sb.from("planner_settings").select("user_id,score_overrides,score_weights,quiet_mode"); if (uid) q = q.eq("user_id", uid);
+    var r = await q.limit(1);
+    if (r.error) { q = sb.from("planner_settings").select("user_id,score_overrides,score_weights"); if (uid) q = q.eq("user_id", uid); r = await q.limit(1); }   // before the V2.9.7 migration
+    if (r.error) throw new Error(r.error.message + " (the V2.9.3 scores migration may not be applied yet)");
     return (r.data || [])[0] || null;
   }
   async function writeSettings(sb, uid, row, patch) {
@@ -544,6 +556,12 @@
     delete all[k]; await writeSettings(sb, uid, row, { score_weights: all }); S.invalidate();
     return { pillar: k, weights: S.defaultWeights(k), sentence: S.NAMES[k] + " is back to its usual weights: " + S.PARTS[k].filter(function (p) { return p.weight > 0 || k === "health"; }).map(function (p) { return p.label + " " + p.weight + " %"; }).join(", ") + "." };
   };
+  /* V2.9.7: Quiet mode (Settings): on hides every score's number; off (the default) shows them */
+  S.setQuiet = async function (sb, on, opts) {
+    var uid = await S.uid(sb, opts), row = await settingsRow(sb, uid);
+    await writeSettings(sb, uid, row, { quiet_mode: !!on }); S.invalidate();
+    return { quiet: !!on, sentence: on ? "Quiet mode is on: the scores are kept, their numbers are hidden." : "Quiet mode is off: the scores show their numbers." };
+  };
   /* "this week" → the coming Sunday (Berlin), "next week", "today", "tomorrow", "this month", "for 3 days", a date */
   S.untilFrom = function (text, today) {
     if (text == null || text === "") return null;
@@ -570,7 +588,7 @@
       var parts = {}; (s.parts || []).forEach(function (p) { parts[p.key] = p.value; });
       var sig = uid + k + today + s.score + "/" + s.calculated + JSON.stringify(parts);
       if (saved[uid + k + today] === sig) return;
-      rows.push({ row: { user_id: uid, pillar: k, date: today, score: s.score, calculated: s.calculated, manual: !!s.set_by_you, parts: parts, grief: !!s.grief, updated_at: new Date().toISOString() }, key: uid + k + today, sig: sig });
+      rows.push({ row: { user_id: uid, pillar: k, date: today, score: s.score, calculated: s.calculated, manual: !!s.set_by_you, parts: parts, grief: false, updated_at: new Date().toISOString() }, key: uid + k + today, sig: sig });
     });
     if (!rows.length) return { saved: 0 };
     var r = await sb.from("pillar_scores").upsert(rows.map(function (x) { return x.row; }), { onConflict: "user_id,pillar,date" });
@@ -587,13 +605,100 @@
     return (r.data || []).map(function (x) { return { date: day(x.date), score: x.score, calculated: x.calculated, manual: !!x.manual, parts: x.parts || {}, grief: !!x.grief }; });
   };
 
+  /* ---------------- past days (V2.9.7) ---------------- */
+  /* The rows as they stood at the end of day D: nothing dated or made after D, a task done after D is open again.
+     Approximate where the planner keeps no history (a task's old date, a waiting status, a person's band): the report
+     and DECISIONS say so. */
+  var DATE_COL = { tracker_entries: "date", t_workouts: "date", t_sleep: "date", person_moments: "date", day_moods: "date", health_checkins: "date", day_summaries: "date", journal: "date",
+    hr_days: "date", hr_workouts: "date", hr_meals: "date", hr_appointments: null, fin_balances: "as_of", location_visits: "start_time", gps_pings: "recorded_at", pillar_scores_prev: "date" };
+  S.asOf = function (raw, D) {
+    var out = {}, end = D;
+    Object.keys(raw || {}).forEach(function (k) {
+      var rows = raw[k]; if (!Array.isArray(rows)) { out[k] = rows; return; }
+      var col = DATE_COL[k];
+      if (col) rows = rows.filter(function (x) { var v = x && x[col]; if (!v) return true; var d = String(v).length > 10 ? berlin(v) : day(v); return !d || d <= end; });
+      if (k === "actions" || k === "hr_actions") rows = rows.filter(function (a) { var c = a.created_at ? berlin(a.created_at) : null; return !c || c <= end; }).map(function (a) {
+        if (!a.done) return a; var dd = a.done_at ? berlin(a.done_at) : null; return dd && dd > end ? Object.assign({}, a, { done: false, done_at: null }) : a; });
+      if (k === "experiences") rows = rows.filter(function (e) { var d = day(e.date); return !d || d <= end || e.status === "planned"; });
+      if (k === "people") rows = rows.map(function (p) { var lc = day(p.last_contact_at); return lc && lc > end ? Object.assign({}, p, { last_contact_at: null }) : p; });
+      out[k] = rows;
+    });
+    out.nowMin = null;
+    return out;
+  };
+  var legacy = function (r) { return !!r.grief && r.score == null; };   // rows nulled by the old grief rule
+  var rowScore = function (k, r) {
+    var parts = (S.PARTS[k] || []).map(function (p) { var v = r.parts ? r.parts[p.key] : null; return { key: p.key, label: p.label, weight: p.weight, weight_set_by_you: false, value: v == null ? null : v, detail: "" }; });
+    return { pillar: k, name: S.NAMES[k], score: r.score == null ? null : r.score, calculated: r.calculated == null ? null : r.calculated, manual: null, set_by_you: !!r.manual, word: S.word(r.score), parts: parts,
+      explain: { lines: [], moved: null }, as_of: day(r.date), grief: false, quiet: false, tender: false, stored: true, extra: null };
+  };
+  /* compute a range of past days from ONE read (as of each day), oldest first; prev = the day a week before, from this
+     run or the stored rows. Past days never take today's manual override (it was not set then); weights are today's. */
+  S.computeRange = async function (sb, from, to, opts) {
+    opts = opts || {}; await S.ensure();
+    var uid = await S.uid(sb, opts), raw = await S.read(sb, from, uid), set = null, days = {}, byDay = {};
+    try { set = await settingsRow(sb, uid); } catch (e) { set = null; }
+    var st = { score_weights: (set && set.score_weights) || {}, score_overrides: {}, quiet_mode: !!(set && set.quiet_mode) };
+    (raw.pillar_scores_prev || []).forEach(function (r) { if (legacy(r)) return; (byDay[day(r.date)] = byDay[day(r.date)] || []).push(r); });
+    for (var d = from; d <= to; d = add(d, 1)) {
+      var R = S.asOf(raw, d), prevRows = [];
+      for (var k = 5; k <= 9; k++) { var pd = add(d, -k); (byDay[pd] || []).forEach(function (r) { prevRows.push(r); }); }
+      R.pillar_scores_prev = prevRows;
+      var out = S.fromRaw(R, d, st); days[d] = out;
+      byDay[d] = S.ORDER.map(function (p) { var s = out[p], parts = {}; (s.parts || []).forEach(function (x) { parts[x.key] = x.value; }); return { pillar: p, date: d, score: s.score, calculated: s.calculated, parts: parts }; });
+    }
+    return days;
+  };
+  S.backfill = async function (sb, from, to, opts) {
+    opts = opts || {}; var uid = await S.uid(sb, opts), days = await S.computeRange(sb, from, to, opts), n = 0, withScore = 0, first = null;
+    var keys = Object.keys(days).sort();
+    for (var i = 0; i < keys.length; i++) {
+      var d = keys[i], out = days[d], rows = S.ORDER.map(function (k) { var s = out[k], parts = {}; (s.parts || []).forEach(function (p) { parts[p.key] = p.value; });
+        return { user_id: uid, pillar: k, date: d, score: s.score, calculated: s.calculated, manual: false, parts: parts, grief: false, updated_at: new Date().toISOString() }; });
+      var has = rows.filter(function (r) { return r.score != null; }).length; if (has && !first) first = d; withScore += has;
+      var r = await sb.from("pillar_scores").upsert(rows, { onConflict: "user_id,pillar,date" }); if (r.error) throw new Error(r.error.message); n += rows.length;
+    }
+    return { from: from, to: to, days: keys.length, rows: n, with_score: withScore, first_day_with_a_score: first };
+  };
+  /* the seven scores of one day */
+  S.loadDay = async function (sb, date, opts) {
+    opts = opts || {}; var today = opts.today || berlin(Date.now());
+    if (!date || date >= today) return date && date > today ? null : S.load(sb, today, opts);
+    var uid = await S.uid(sb, opts), q = sb.from("pillar_scores").select("pillar,date,score,calculated,manual,parts,grief").eq("date", date).is("archived_at", null);
+    if (uid) q = q.eq("user_id", uid);
+    var r = await q, rows = r.error ? [] : (r.data || []), out = {}, quiet = false;
+    try { var set = await settingsRow(sb, uid); quiet = !!(set && set.quiet_mode); } catch (e) { quiet = false; }
+    rows.forEach(function (x) { if (!legacy(x) && S.ORDER.indexOf(x.pillar) >= 0) out[x.pillar] = rowScore(x.pillar, x); });
+    if (Object.keys(out).length < S.ORDER.length) {
+      var calc = (await S.computeRange(sb, date, date, opts))[date];
+      S.ORDER.forEach(function (k) { if (!out[k]) out[k] = calc[k]; });
+      if (opts.save !== false && uid) { try { await S.backfill(sb, date, date, opts); } catch (e) { /* best effort */ } }
+    }
+    /* a loss within a year of that day: wording only (Spirit gets no trend sentence) */
+    var tender = false;
+    try {
+      var ms = await S.readTable(sb, S.TABLES.milestones, date, uid), lc = await S.readTable(sb, S.TABLES.life_chapters, date, uid);
+      tender = S.tenderFrom({ today: date, milestones: ms, chapters: lc }).tender;
+    } catch (e) { tender = false; }
+    if (tender) S.ORDER.forEach(function (k) { if (out[k]) { out[k] = Object.assign({}, out[k], { tender: true }); if (k === "spirit" && out[k].explain) out[k].explain = Object.assign({}, out[k].explain, { moved: null }); } });
+    /* the trend of a past day: against the stored row a week before it */
+    try {
+      var h = sb.from("pillar_scores").select("pillar,date,score,grief").gte("date", add(date, -9)).lte("date", add(date, -5)).is("archived_at", null); if (uid) h = h.eq("user_id", uid);
+      var hr = await h, best = {};
+      (hr.data || []).forEach(function (x) { if (legacy(x) || x.score == null) return; var dist = Math.abs(diff(day(x.date), add(date, -7))); if (!best[x.pillar] || dist < best[x.pillar].dist) best[x.pillar] = { dist: dist, score: x.score }; });
+      S.ORDER.forEach(function (k) { var s = out[k]; if (s && s.score != null && best[k] && !(s.explain && s.explain.moved) && !(tender && k === "spirit")) { var dd = s.score - best[k].score; s.explain = s.explain || { lines: [] }; s.explain.moved = Math.abs(dd) < 2 ? "About the same as a week before." : (dd > 0 ? "Up " : "Down ") + Math.abs(dd) + " since a week before."; } });
+    } catch (e) { /* no trend */ }
+    if (quiet) S.ORDER.forEach(function (k) { if (out[k]) { out[k] = Object.assign({}, out[k], { grief: true, quiet: true }); } });
+    return out;
+  };
+
   /* ---------------- load: read, compute, apply, store ---------------- */
   S.fromRaw = function (raw, today, set) {
     set = set || {}; var ov = set.score_overrides || {}, wt = set.score_weights || {}, out = {};
-    var gr = S.griefFrom({ today: today, milestones: raw.milestones, chapters: raw.life_chapters });
+    var gr = S.tenderFrom({ today: today, milestones: raw.milestones, chapters: raw.life_chapters }), quiet = !!set.quiet_mode;
     var prev = {}; (raw.pillar_scores_prev || []).forEach(function (r) { var d = day(r.date), dist = Math.abs(diff(d, add(today, -7))); if (dist > 2) return; if (!prev[r.pillar] || dist < prev[r.pillar].dist) prev[r.pillar] = { dist: dist, calculated: r.calculated, parts: r.parts || {} }; });
     S.ORDER.forEach(function (k) {
-      var st = { today: today, weights: wt[k] || null, override: ov[k] || null, grief: gr.grief, grief_why: gr.why, prev: prev[k] || null };
+      var st = { today: today, weights: wt[k] || null, override: ov[k] || null, quiet: quiet, tender: gr.tender, prev: prev[k] || null };
       try { out[k] = S.compute(k, I[k](raw, today), st); }
       catch (e) { out[k] = make(k, partsOf(k, S.weightsFor(k, wt[k] || null), {}), null, st); out[k].error = String((e && e.message) || e).slice(0, 160); out[k].explain.lines = [S.NAMES[k] + ": could not be read just now."]; }
     });
@@ -621,14 +726,14 @@
   S.asStat = function (s, old) {
     old = old || {}; if (!s) return old;
     var quiet = !!s.grief, v = s.score, moved = s.explain && s.explain.moved, m = moved ? /^(Up|Down) (\d+)/.exec(moved) : null;
-    var trend = quiet || v == null ? null : m ? (+m[2] >= 3 ? (m[1] === "Up" ? "up" : "down") : "steady") : null;
+    var trend = quiet || v == null || (s.tender && s.pillar === "spirit") ? null : m ? (+m[2] >= 3 ? (m[1] === "Up" ? "up" : "down") : "steady") : null;
     return Object.assign({}, old, { pillar: s.pillar, value: quiet ? null : v, display: quiet || v == null ? null : String(v), label: "score", word: quiet ? null : s.word, trend: trend, trend_good: trend === "up" ? true : trend === "down" ? false : null,
-      as_of: s.as_of || old.as_of || null, status: v == null ? "no_data" : quiet ? "quiet" : "ok", note: quiet ? null : (s.explain.lines[1] || s.explain.lines[0] || null), score: quiet ? null : v, set_by_you: s.set_by_you, grief: quiet, stat_before: { value: old.value == null ? null : old.value, display: old.display == null ? null : old.display, label: old.label || null } });
+      as_of: s.as_of || old.as_of || null, status: v == null ? "no_data" : quiet ? "quiet" : "ok", note: quiet ? null : (s.explain.lines[1] || s.explain.lines[0] || null), score: quiet ? null : v, set_by_you: s.set_by_you, grief: quiet, quiet: quiet, tender: !!s.tender, stat_before: { value: old.value == null ? null : old.value, display: old.display == null ? null : old.display, label: old.label || null } });
   };
-  /* one or two spoken sentences for a score (never an amount; nothing when grief) */
+  /* one or two spoken sentences for a score (never an amount; no number in Quiet mode) */
   S.say = function (s, opts) {
     if (!s) return "";
-    if (s.grief) return s.name + " is shown quietly for now, without a number.";
+    if (s.grief) return s.name + " is shown quietly, without a number: Quiet mode is on.";
     if (s.score == null) return s.name + " has no score yet: " + (s.parts.filter(function (p) { return p.weight > 0 && p.detail; }).map(function (p) { return p.label.toLowerCase() + " " + p.detail; })[0] || "not enough data") + ".";
     var ps = s.parts.filter(function (p) { return p.weight > 0 && p.value != null; });
     var head = s.name + " is " + s.score + (s.set_by_you ? ", set by you" + (s.manual && s.manual.until ? " until " + s.manual.until : "") + " (calculated " + (s.calculated == null ? "none" : s.calculated) + ")" : "") + ".";

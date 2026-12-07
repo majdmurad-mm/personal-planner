@@ -458,3 +458,22 @@ Connector 2.3.0, with 129 owner tools. Skills is parked and Planner (purple) tak
 - Places (`get_day_places`, `get_location_history`): a live place lasts until the next point (capped at 16 hours);
   imported Google Timeline days win over live points for the time they cover; live trips have mode "unknown".
 - Tool counts unchanged: 134 owner tools, 31 voice tools.
+
+## Scores always show; Quiet mode; past days (V2.9.7, connector 2.19.0)
+
+- Every Score (in `get_character`, `score`, the `get_*_stat` tools and the voice `character` / `score` tools) now always
+  carries its number. A loss no longer hides anything.
+- New fields on a Score:
+  - `quiet` (boolean): the owner's Quiet mode is on (Settings › Scores; off by default). Only then are `score`,
+    `calculated`, `word`, the parts' values and `explain` left out. `grief` is kept as an alias of `quiet`, and
+    `grief_note` now says "Quiet mode is on …: do not speak this score".
+  - `tender` (boolean) and `tender_note`: a loss lies within one year before today (ongoing or not). Wording only: the
+    numbers are fine to give when asked; never speak of recovery or improving; never read scores in the same breath as
+    the loss. Spirit carries no `explain.moved` sentence while `tender` is true.
+- `score` gains two actions:
+  - `action: "quiet"`, `on: true | false`: switch Quiet mode. Answers `{ ok, quiet, changed }`.
+  - `action: "day"`, `date: "YYYY-MM-DD"` (optional `pillar`): the scores of one past day, `{ date, scores: [Score] }`.
+    A stored day is read; a day without a stored row is worked out as of that day and stored. A day ahead answers with
+    an empty list and a note. Past days never carry a manual override.
+- Voice: with Quiet mode on, `character` and `score` say that the numbers are left out and why.
+- Tool counts unchanged: 134 owner tools, 31 voice tools.

@@ -321,7 +321,7 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 .gb time{font:400 10px/1.2 var(--ui-mono,var(--sans));color:var(--muted)}
 .gb .mk{margin-top:1px}
 .gb.thin{flex-direction:row;align-items:center;gap:3px;padding-top:0;padding-bottom:0}
-.gb:hover,.gb:focus-visible{box-shadow:var(--glow-soft,0 0 0 1px var(--c));z-index:4;overflow:visible;width:auto!important;min-width:calc(100% - 5px);white-space:nowrap}
+.gb:hover,.gb:focus-visible{box-shadow:var(--glow-soft,0 0 0 1px var(--c));z-index:4}   /* V2.9.7: the full label opens in the tip beside it, the bar keeps its size */
 .gb.past,.gp.past{opacity:.8}
 .gb.k-stay{background:repeating-linear-gradient(135deg,var(--cs) 0 6px,transparent 6px 10px);border-style:solid dashed solid solid}
 .gb.k-stay.home{opacity:.7}
@@ -415,11 +415,6 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 .tday .sh h2{margin:0}
 .btn.sm{min-height:26px;padding:3px 10px;font-size:12px}
 .tday .tlwrap{max-height:none}
-.tday:not(.open) .gb b,.tday:not(.open) .gb time{display:none}
-.tday:not(.open) .gp .it{display:none}
-.tday:not(.open) .gph span{font-size:9.5px}
-.tday:not(.open) .lb time{display:none}
-.tday .gb.k-sleep b{display:inline!important;font-weight:500;font-size:11px}
 @container hm (min-width:900px){
   .hb-grid,.hb-grid.tlopen{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,.8fr);grid-template-rows:minmax(0,1fr);grid-template-areas:none}
   .hb-grid.tlopen{grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,1.5fr)}
@@ -457,3 +452,139 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 /* the waiting line: the fix link on its own line under the text */
 .nd.wt{grid-template-columns:22px minmax(0,1fr)}
 .nd.wt .golink{grid-column:2;justify-self:start;margin:2px 0 0}
+
+/* ===== V2.9.7: Home in two wide slabs, the "Instrument desk" (DECISIONS.md "Home: design directions") =====
+   Left slab: the seven rings as one dial row, the day's vitals and What needs me beside a tall lit well for the body.
+   Right slab: the day's two lanes at full height. Depth from the shared tokens; colour only where it is data.
+   New class names on purpose (h7g, slab, rg, vt, well): none of the older Home rules above reach them. */
+.hb .bw.h7{max-width:none;padding-left:clamp(10px,1.6cqw,26px);padding-right:clamp(10px,1.6cqw,26px)}
+.h7g{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);min-height:0;animation:h7in .18s ease both}
+@keyframes h7in{from{opacity:0;transform:translateY(4px)}}
+.slab{min-width:0;padding:18px 20px;background:var(--surface-1,var(--card)) var(--sheen,none);border:1px solid var(--frame-line,var(--line));border-radius:calc(var(--ui-radius,10px) + 4px);box-shadow:var(--elev-2,none)}
+.h7l{display:grid;grid-template-columns:minmax(0,1fr);gap:16px 22px;align-content:start}
+.h7 .ph{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin:0 0 10px}
+.h7 .ph h2{margin:0}
+.h7 .rnote{margin:0;font-size:12px;color:var(--muted)}
+.h7 .rnote .golink{font-size:12px}
+/* the dial row */
+.rgs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.rg{display:grid;justify-items:center;align-content:start;gap:7px;padding:6px 2px 6px;border-radius:14px;color:var(--text);text-align:center;transition:background .15s}
+.rg:hover,.rg:focus-visible{background:color-mix(in srgb,var(--c) 7%,transparent)}
+.rd{position:relative;display:block;width:min(100%,88px);aspect-ratio:1}
+.rd::before{content:"";position:absolute;inset:15%;border-radius:50%;background:var(--surface-well,var(--inset));box-shadow:var(--inset,none)}
+.rd svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
+.rd .rt{fill:none;stroke:var(--track,var(--line));stroke-width:4.5}
+.rd .rf{fill:none;stroke:var(--c);stroke-width:4.5;stroke-linecap:round;animation:rgin .75s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 45ms)}
+@keyframes rgin{from{stroke-dasharray:0 var(--C,164)}}
+.rd b{position:absolute;inset:0;display:grid;place-items:center;font:500 clamp(15px,2.1cqw,25px)/1 var(--ui-display,var(--ui-mono,var(--sans)));letter-spacing:-.01em;color:var(--text)}
+.rg.none .rd b,.rg.quiet .rd b{color:var(--muted);font-weight:400}
+.rg.quiet .rd .rt{stroke:color-mix(in srgb,var(--c) 32%,transparent)}
+.rn{font:500 10.5px/1.25 var(--ui-mono,var(--sans));letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.rg:hover .rn,.rg:focus-visible .rn{color:var(--text)}
+.rn .tr{display:inline-block;margin-left:5px;font-style:normal;letter-spacing:0;font-size:10.5px}
+.rn .tr.up{color:var(--good)}.rn .tr.dn{color:var(--bad)}.rn .tr.fl{color:var(--muted)}
+.rg .you{font:500 9px/1.5 var(--ui-mono,var(--sans));font-style:normal;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border:1px solid var(--frame-line,var(--line));border-radius:999px;padding:0 6px;margin-top:-3px}
+.rgs.ahead .rg{opacity:.4}
+.rgs.wait .rd b{opacity:.25}
+/* the vitals: three quiet read-outs */
+.vits{display:grid}
+.vt{padding:11px 0 12px;border-top:1px solid var(--track,var(--line))}
+.vt:first-child{border-top:0;padding-top:0}
+.vt .vv{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:12.5px;color:var(--muted);line-height:1.3}
+.vt .vv b{font:500 26px/1 var(--ui-display,var(--ui-mono,var(--sans)));color:var(--text);letter-spacing:-.01em}
+.vt .vv b.w{font-size:20px;text-transform:capitalize}
+.vt .vv .hrs{font:500 14px/1.2 var(--ui-mono,var(--sans));color:var(--text)}
+.vt .miss{color:var(--muted);font-size:13px}
+.h7 .bat{display:grid;gap:4px;margin-top:8px}
+.h7 .bat .bb{display:block;width:auto;height:8px;padding:0;border:0;border-radius:999px;background:var(--surface-well,var(--track));box-shadow:var(--inset,none);overflow:hidden}
+.h7 .bat .bf{display:block;height:100%;border-radius:999px;background:var(--c,var(--text));transition:width .5s ease}
+.h7 .bat small{font-size:11.5px;color:var(--muted)}.h7 .bat small b{font:500 12px/1 var(--ui-mono,var(--sans));color:var(--text)}
+.h7 .bat.none .bb{opacity:.5}
+.h7 .ask{margin-top:8px}
+/* the body: a tall lit well */
+.p-body{display:flex;flex-direction:column;min-width:0;min-height:0}
+.well{position:relative;display:block;flex:1 1 auto;min-height:300px;border:1px solid var(--frame-line,var(--line));border-radius:var(--ui-radius,12px);overflow:hidden;cursor:pointer;
+  background:radial-gradient(120% 75% at 50% 0%,var(--surface-2,var(--card)) 0%,var(--surface-well,var(--inset)) 78%);box-shadow:var(--inset,none);transition:border-color .15s}
+.well:hover,.well:focus-visible{border-color:var(--area-health,var(--text))}
+.well .floor{position:absolute;left:14%;right:14%;bottom:-26px;height:64px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--area-health,var(--muted)) 26%,transparent),transparent);pointer-events:none}
+.well .msil{inset:16px 0 26px}
+.p-binfo{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 16px;padding-top:12px;min-height:64px;align-items:start}
+.p-binfo .bcol{min-width:0}
+.mus{margin:0;display:flex;flex-wrap:wrap;gap:4px}
+.mus .mc{padding:1px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--c,var(--muted)) 55%,transparent);background:var(--cs,transparent);font-size:12px;line-height:1.5;color:var(--text);white-space:nowrap}
+.mus .ma{flex-basis:100%;font-size:11.5px;color:var(--muted)}
+.p-binfo .bnotes{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:12.5px}
+.p-binfo .bnotes li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-binfo .bnotes li.hl{font-weight:600}.p-binfo .bnotes small,.p-binfo .bnotes .more{color:var(--muted)}
+.p-binfo .bnone{margin:0;font-size:12.5px;color:var(--muted)}
+/* What needs me, inside the left slab */
+.p-needs{min-width:0}
+.h7 .needs{display:flex;flex-direction:column;min-height:0}
+.h7 .nd{padding:7px 10px 7px 10px;gap:8px;background:color-mix(in srgb,var(--cs,transparent) 50%,transparent)}
+.h7 .nd.p0{background:color-mix(in srgb,var(--cs,transparent) 85%,transparent)}
+.h7 .nlist{gap:5px}
+/* the day's lanes, full height */
+.h7r{display:flex;flex-direction:column;min-height:0}
+.h7 .tday{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.h7 .tday .tlwrap{flex:1 1 auto;min-height:0;border-top:1px solid var(--track,var(--line));border-bottom:0;scrollbar-width:thin}
+.h7 .dlhead{padding-bottom:6px}
+.h7 .lane{border-left:1px solid var(--frame-line,var(--line))}
+.h7 .gph span{font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;padding-left:5px}
+.h7 .gb{padding:1px 5px 1px 6px;font-size:11.5px;line-height:16px;border-radius:6px}
+.h7 .gb b{font-weight:500}
+.h7 .gb.thin{gap:4px}
+.h7 .gb:hover,.h7 .gb:focus-visible,.h7 .lb:hover,.h7 .lb:focus-visible{z-index:4}
+.h7 .lb{border-radius:7px;padding:3px 7px}
+.h7 .gp .it,.h7 .lp .it{background:var(--surface-1,var(--card))}
+.wkband{position:absolute;left:0;right:0;z-index:0;pointer-events:none;background:color-mix(in srgb,var(--c,var(--muted)) 7%,transparent);border-top:1px dashed color-mix(in srgb,var(--c,var(--muted)) 55%,transparent);border-bottom:1px dashed color-mix(in srgb,var(--c,var(--muted)) 55%,transparent)}
+.wkband span{position:absolute;right:6px;top:4px;padding:1px 6px;border-radius:5px;background:var(--surface-1,var(--card));font:500 10.5px/1.4 var(--ui-mono,var(--sans));letter-spacing:.05em;text-transform:uppercase;color:var(--ct,var(--muted));white-space:nowrap}
+.wkband.past{opacity:.6}
+.h7 .now{border-top-width:1.5px}
+.h7 .now::before{animation:nowp 3s ease-in-out infinite}
+@keyframes nowp{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--bad) 50%,transparent)}55%{box-shadow:0 0 0 8px transparent}}
+.h7 .now span{background:var(--surface-1,var(--card))}
+.tday .tip{position:absolute;z-index:20;max-width:min(340px,92%);padding:5px 9px;border-radius:8px;background:var(--text);color:var(--surface-1,var(--card));font:500 12px/1.35 var(--sans);box-shadow:var(--elev-3,0 6px 20px rgba(0,0,0,.25));pointer-events:none;white-space:pre-wrap}
+.tday .tip[hidden]{display:none}
+/* desktop: two wide slabs, as tall as the window; only the lanes scroll */
+@container hm (min-width:900px){
+  .h7g{grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-rows:minmax(0,1fr);min-height:620px}
+  .h7l{grid-template-columns:minmax(0,1fr) minmax(0,.94fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"rings rings" "vit body" "needs body";min-height:0}
+  .p-rings{grid-area:rings}.p-vit{grid-area:vit}.p-needs{grid-area:needs;min-height:0;overflow-y:auto;scrollbar-width:thin}.p-body{grid-area:body}
+  .well{min-height:0}
+}
+@media (min-width:1100px) and (min-height:620px){
+  .hm.hb>.bw>.h7g{flex:1 1 auto;min-height:0}
+  .hm.hb>.bw.h7{overflow:hidden}
+}
+@container hm (min-width:1500px){.slab{padding:22px 26px}.h7g{gap:20px}.rd{width:min(100%,104px)}.rn{font-size:11.5px}.vt .vv b{font-size:30px}.h7 .nd .it{font-size:14.5px}}
+/* phone landscape and small tablets: the left slab keeps its two columns, the lanes sit below at full width */
+@container hm (min-width:561px) and (max-width:899px){
+  .h7l{grid-template-columns:minmax(0,1fr) minmax(0,.9fr);grid-template-areas:"rings rings" "vit body" "needs body"}
+  .p-rings{grid-area:rings}.p-vit{grid-area:vit}.p-needs{grid-area:needs}.p-body{grid-area:body}
+  .well{min-height:250px}
+  .h7 .tday .tlwrap{max-height:80vh}
+  .slab{padding:14px 16px}
+}
+/* phone portrait: one column, My stats → What needs me → the body → the day */
+@container hm (max-width:560px){
+  .slab{padding:12px 12px}
+  .h7g{gap:12px}
+  .rgs{gap:1px}.rg{padding:4px 0;gap:5px}
+  .rn{font-size:8.5px;letter-spacing:.02em;display:grid;justify-items:center;gap:1px}.rn .tr{margin-left:0;font-size:9.5px}
+  .rg .you{font-size:7.5px;padding:0 3px}
+  .vt .vv b{font-size:22px}
+  .well{min-height:340px;flex:none;height:340px}
+  .h7 .tday .tlwrap{max-height:72vh}
+}
+@media (prefers-reduced-motion:reduce){.h7g,.rd .rf,.h7 .now::before{animation:none}.h7 .bat .bf{transition:none}}
+/* a long block keeps its label in view while the lanes scroll (clip, not hidden, so sticky still works) */
+.h7 .gb,.h7 .lb{overflow:clip}
+.h7 .gb:not(.thin) b,.h7 .lb:not(.thin) b{position:sticky;top:3px}
+.h7 .gb b,.h7 .lb b{flex:none}
+.h7 .gb time,.h7 .lb time{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;flex:none}
+.h7 .emo{padding:1px 7px;font-size:11.5px}
+.h7 .nd.wt .it{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;font-size:13px;line-height:1.35}
+.p-binfo .bnotes li{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3}
+@container hm (max-width:1380px){.p-binfo{grid-template-columns:minmax(0,1fr);gap:8px}}
+/* a block tall enough carries its name on two lines */
+.h7 .gb:not(.thin) b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:15px}

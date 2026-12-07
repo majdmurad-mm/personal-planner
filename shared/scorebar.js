@@ -7,7 +7,8 @@
    The numbers come from the score engine (PPScores, supabase/functions/_shared/scores.js):
      Score = { pillar, name, score (0–100 int | null), calculated, manual: null | { value, until, set_at }, set_by_you,
                parts: [{ key, label, weight, weight_set_by_you, value, detail }], explain: { lines, moved }, as_of, grief }
-   Grief rule: a Score with grief: true shows no number, no parts' values, no explanation and no override; only a calm word.
+   Quiet mode (V2.9.7; Settings, off by default): a Score with quiet (grief is its old name) shows no number, no parts' values,
+   no explanation and no override: only "Quiet mode is on" and a one-tap "Show the numbers". A loss never hides a number.
 
    Two ways to use it:
      PPScoreBar.mount(el, score, { onSetScore(v, until), onSetWeight(key, pct), onClear(), onResetWeights(),
@@ -37,7 +38,7 @@
   var weekEnd = function () { var d = new Date(); d.setDate(d.getDate() + (7 - ((d.getDay() + 6) % 7) - 1)); return isoDay(d); };
   var dm = function (iso) { if (!iso) return ""; var d = new Date(String(iso).slice(0, 10) + "T12:00:00"); return isNaN(d) ? String(iso) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
   var AMT = /([€$£]\s?-?[\d.,]+\s?[kKmM]?|-?\d[\d.,]*\s?(?:€|EUR|eur)\b)/g;
-  var calmWord = "Go gently";
+  var calmWord = "Quiet mode is on";
 
   function ensureCss(el) {
     var root = el.getRootNode ? el.getRootNode() : document, target = root && root.host ? root : document.head;
@@ -50,7 +51,7 @@
   function txt(s, o) { var e = esc(s); return o.hideAmounts ? e.replace(AMT, '<span class="ppsb-amt" aria-hidden="true">$1</span><span class="ppsb-sr">amount hidden</span>') : e; }
   function bigHTML(sc, st, o) {
     var name = sc.name || "Score", has = sc.score != null;
-    if (sc.grief) return '<div class="ppsb-main"><span class="ppsb-name">' + esc(name) + '</span><p class="ppsb-calm">' + calmWord + "</p></div>";
+    if (sc.grief) return '<div class="ppsb-main"><span class="ppsb-name">' + esc(name) + '</span><p class="ppsb-calm">' + calmWord + '</p><p class="ppsb-quiet">The numbers are hidden because Quiet mode is on in Settings. <button type="button" class="ppsb-link" data-sb="quiet-off">Show the numbers</button></p></div>';
     var say = name + ": " + (has ? sc.score + " of 100" : "no score yet") + (sc.set_by_you ? ", set by you" : "") + ". Tap to set it yourself.";
     var h = '<div class="ppsb-main"><span class="ppsb-name">' + esc(name) + "</span>" +
       '<button type="button" class="ppsb-big' + (has ? "" : " nil") + '" data-sb="edit-score" aria-expanded="' + (st.edit === "score") + '" aria-label="' + esc(say) + '" title="Tap to set the score yourself">' +
@@ -99,7 +100,7 @@
   function html(sc, st, o) {
     var parts = sc.parts || [], anyW = parts.some(function (p) { return p.weight_set_by_you; });
     var base = String(sc.name || sc.pillar || "").replace(/\s*score$/i, "");
-    sc = Object.assign({}, sc, { name: sc.grief ? base : base + " score" });   // grief: not even the word "score"
+    sc = Object.assign({}, sc, { name: sc.grief ? base : base + " score" });   // Quiet mode: not even the word "score"
     return '<section class="ppsb pp-frame ' + (o.layout === "column" ? "ppsb-col" : "ppsb-bar") + (sc.grief ? " is-grief" : "") + (sc.set_by_you ? " is-you" : "") + '" aria-label="' + esc(sc.name || "Score") + '">' +
       '<span class="pp-frame-l">' + esc(sc.name || "Score") + "</span>" + bigHTML(sc, st, o) +
       '<div class="ppsb-parts" style="--n:' + Math.max(1, parts.length) + '">' + parts.map(function (p) { return partHTML(p, sc, st, o); }).join("") + "</div>" +
@@ -141,6 +142,7 @@
       if (a === "edit-score") { st.edit = st.edit === "score" ? null : "score"; st.said = ""; paint(el); }
       else if (a === "edit-w") { st.edit = "w:" + b.getAttribute("data-k"); st.said = ""; paint(el); }
       else if (a === "cancel") { st.edit = null; paint(el); var bk = el.querySelector('[data-sb="edit-score"]'); if (bk) bk.focus(); }
+      else if (a === "quiet-off") { b.disabled = true; engine().then(function (E) { return E.setQuiet(client, false); }).then(function () { return refreshAll(); }).catch(function (e2) { b.disabled = false; st.err = (e2 && e2.message) || "That could not be saved."; paint(el); }); }
       else if (a === "clear" && o.onClear) run(el, o.onClear());
       else if (a === "reset-w" && o.onResetWeights) run(el, o.onResetWeights());
     });
@@ -244,7 +246,7 @@
     mount: mount, html: function (sc, o) { return html(sc, {}, o || {}); }, css: CSS,
     useClient: function (sb) { client = sb; },
     load: loadAll, refresh: refreshAll,
-    /* the score Home and other summaries show: the number, or null in grief; set_by_you for the small mark */
+    /* the score Home and other summaries show: the number, or null in Quiet mode; set_by_you for the small mark */
     shown: function (sc) { return !sc || sc.grief ? { n: null, you: false, calm: !!(sc && sc.grief) } : { n: sc.score, you: !!sc.set_by_you, calm: false }; },
     _setCache: function (d) { cache.data = d; cache.at = Date.now(); }   // tests only
   };

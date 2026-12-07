@@ -1,3 +1,18 @@
+# Rolling back V2.9.7: scores always show, Home in two slabs (written 7 Dec 2026, not run)
+
+`live-before-v2.9.7` (= `v2.9.6-live`) is the live state before this round; `v2.9.7-live` is what went live.
+
+1. Website and functions: `git revert <the V2.9.7 commit>` and push, or move master back to `live-before-v2.9.7` and push.
+   Pages and every edge function redeploy; the connector goes back to 2.18.0. Note that the old code brings the old
+   grief rule back (it hides every score while a loss milestone is ongoing).
+2. Database: `supabase/migrations/rollback/20261227050100_v297_quiet_mode.down.sql` switches Quiet mode off. The column
+   `planner_settings.quiet_mode` is kept (the old code ignores it).
+3. The daily score rows written by the backfill can stay (the old code reads them). To put `pillar_scores` back as it
+   was, use the copy in `backup_20261227.pillar_scores` (the commented lines in the down file).
+4. Copied first into `backup_20261227` (`20261227050000_v297_backup.sql`): pillar_scores, planner_settings, milestones,
+   life_chapters, day_moods and a schema snapshot. The full data export is
+   `backups/production-backup-2026-12-07-v297.json` (not in git).
+
 # Rolling back V2.9.6: location, Hevy, Home as Today, reliability (written 7 Dec 2026, not run)
 
 `live-before-v2.9.6` (= `v2.9.5-live`) is the live state before this round; `v2.9.6-live` is what went live.

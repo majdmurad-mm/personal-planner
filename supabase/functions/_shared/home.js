@@ -392,7 +392,26 @@
     var mu = (G.music || []).filter(function (m) { return m && num(m.min) != null; }).sort(function (a, b) { return a.min - b.min; }), ses = null, sess = [];
     mu.forEach(function (m) { if (ses && m.min - ses.last <= 20) { ses.last = m.min; ses.n++; ses.artists[m.artist || ""] = (ses.artists[m.artist || ""] || 0) + 1; } else { ses = { first: m.min, last: m.min, n: 1, artists: {} }; ses.artists[m.artist || ""] = 1; sess.push(ses); } });
     sess.forEach(function (s) { var top = Object.keys(s.artists).filter(Boolean).sort(function (a, b) { return s.artists[b] - s.artists[a]; })[0] || null, b = Math.max(s.last + 4, s.first + 10);
-      Gi.push({ id: null, kind: "music", title: "Music · " + s.n + (s.n === 1 ? " track" : " tracks") + (top ? " · " + top : ""), pillar: "spirit", token: pillarToken("spirit"), startMin: s.first, endMin: b, start: hhmm(s.first), end: hhmm(Math.min(1439, b)), point: false }); });
+      Gi.push({ id: null, kind: "music", title: "Music · " + s.n + (s.n === 1 ? " track" : " tracks"), detail: top || null, pillar: "spirit", token: pillarToken("spirit"), startMin: s.first, endMin: b, start: hhmm(s.first), end: hhmm(Math.min(1439, b)), point: false }); });
+    /* V2.9.7: one event, one block. A workout and another Health entry that cover the same time (a second copy of the
+       workout from another source, or a conversation card about it) are merged into the workout's block: it keeps its
+       name, spans both, and lists the other entry in x.also (the page shows it in the full label). "The same time" =
+       they overlap by at least half of the shorter one; an entry without a length counts when it falls inside. */
+    Gi.filter(function (x) { return x.kind === "workout"; }).forEach(function (w) {
+      if (w.gone) return;
+      Gi.forEach(function (x) {
+        if (x === w || x.gone || x.pillar !== "health" || (x.kind !== "workout" && x.kind !== "card")) return;
+        var ov = Math.min(w.endMin, x.endMin) - Math.max(w.startMin, x.startMin), shorter = Math.min(w.endMin - w.startMin, x.endMin - x.startMin);
+        var same = x.point ? x.startMin >= w.startMin && x.startMin <= w.endMin : shorter > 0 && ov >= shorter / 2;
+        if (!same) return;
+        x.gone = true; w.also = w.also || [];
+        if (String(x.title).toLowerCase() !== String(w.title).toLowerCase() && w.also.indexOf(x.title) < 0) w.also.push(x.title);
+        (x.also || []).forEach(function (t) { if (w.also.indexOf(t) < 0 && String(t).toLowerCase() !== String(w.title).toLowerCase()) w.also.push(t); });
+        if (!x.point) { w.startMin = Math.min(w.startMin, x.startMin); w.endMin = Math.max(w.endMin, x.endMin); w.start = hhmm(w.startMin); w.end = hhmm(Math.min(1439, w.endMin)); w.minutes = w.endMin - w.startMin; }
+        if (!w.id && x.id && x.kind === "workout") w.id = x.id;
+      });
+    });
+    Gi = Gi.filter(function (x) { return !x.gone; });
     Gi.forEach(function (x) { x.past = past(x.point ? x.startMin + 1 : x.endMin); });
     var order = function (a, b) { return a.startMin - b.startMin || (a.point ? 1 : 0) - (b.point ? 1 : 0) || (b.endMin - a.endMin) || String(a.title).localeCompare(String(b.title)); };
     P.sort(order); Gi.sort(order);
@@ -424,6 +443,13 @@
       lo = wk0 != null ? wk0 - 30 : Math.min(7 * 60, firstAny == null ? 7 * 60 : firstAny);
       hi = now != null ? now + 30 : P.concat(Gi).reduce(function (m, x) { return Math.max(m, x.point ? x.startMin + 30 : x.endMin); }, lo + 120);
       if (now == null) hi = Math.min(hi, 1440);
+    }
+    /* V2.9.7: o.span "waking" (Home's full-height lanes): from half an hour before waking (so the night's end shows) to
+       the end of the day as planned and gathered (21:00 at least); without a wake-up time from the first thing, 07:00 at the latest */
+    if (o.span === "waking") {
+      var wk1 = sl && mins(sl.wake) != null ? mins(sl.wake) : null, first1 = P.concat(Gi).filter(function (x) { return x.kind !== "sleep" && x.kind !== "stay"; }).map(function (x) { return x.startMin; }).sort(function (a, b) { return a - b; })[0];
+      lo = wk1 != null ? Math.min(wk1 - 30, first1 == null ? 1440 : first1) : Math.min(7 * 60, first1 == null ? 7 * 60 : first1);
+      if (work) lo = Math.min(lo, work.startMin);
     }
     var from = Math.max(0, Math.floor(lo / 60) * 60), to = Math.min(1440, Math.ceil(hi / 60) * 60);
     // free gaps in the planned lane (60 minutes or more), between waking (or 08:00) and 22:00; today only after now
