@@ -21227,7 +21227,7 @@
   /* Knowledge page (knowledge/): files and saved items, sorted and linked. Files are read in the browser;
      rows live in the knowledge_* tables and files in the private "knowledge" bucket, all behind RLS.
      Bump KNOWLEDGE_VER with each release of knowledge/*. */
-  var KNOWLEDGE_VER = "13", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
+  var KNOWLEDGE_VER = "14", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
   var KN = { items:null, edges:[], topics:{}, files:{}, settings:{ external:{} }, usage:null, meaning:{ ready:false, pending:0, busy:false } };
   var KN_MAX_FILE = 50 * 1024 * 1024, KN_PLAN_LIMIT = 1024 * 1024 * 1024;   // free-plan figures, shown as a guide
   function knowledgeLoadScripts(){
@@ -21596,7 +21596,7 @@
     return j;
   }
   // Read the text of OneDrive files marked to be read, one at a time, while this page is open.
-  var KN_OCR_MAX_PAGES = 20, KN_OCR_MAX_IMAGE_MB = 25;   // V2.9.8: the time and size limits of text recognition
+  var KN_OCR_MAX_PAGES = 20, KN_OCR_MAX_IMAGE_MB = 25, KN_READ_TIMEOUT_MIN = 10;   // V2.9.8: the time and size limits of text recognition
   /* V2.9.8: files a sync marked to be read (new letters, scans waiting for text recognition) are read whenever the planner
      is open on a computer, not only on the Knowledge page: 45 s after it opens and every 10 minutes, one file at a time.
      Reading happens in this browser; the scan never leaves it. Phones are left out (text recognition is heavy). */
@@ -21630,7 +21630,10 @@
           if(office){ try{ res = await odApi("/fetch", { itemId:it.id, pdf:true }); name = it.title.replace(/\.[^.]+$/, "") + ".pdf"; }catch(e1){ res = null; } }
           if(!res) res = await odApi("/fetch", { itemId:it.id });
           var blob = await res.blob(), file = new File([blob], /\.csv$/i.test(name) ? name.replace(/\.csv$/i, ".txt") : name, { type:blob.type });
-          var r = await X.read(file, function(){}, { ocr:!!src.ocr, maxOcrPages:KN_OCR_MAX_PAGES });
+          /* V2.9.8: at most KN_READ_TIMEOUT_MIN minutes per file; a read that hangs is given up (marked failed with that
+             reason) and the engine is restarted, so one stuck file never stops the queue */
+          var timer = null, r = await Promise.race([X.read(file, function(){}, { ocr:!!src.ocr, maxOcrPages:KN_OCR_MAX_PAGES }),
+            new Promise(function(_, rej){ timer = setTimeout(function(){ if(X.resetOcr) X.resetOcr(); rej(new Error("took longer than " + KN_READ_TIMEOUT_MIN + " minutes to read")); }, KN_READ_TIMEOUT_MIN * 60000); })]).finally(function(){ clearTimeout(timer); });
           await sb.from("knowledge_chunks").delete().eq("item_id", it.id);
           var chunks = K.chunks(r.pages).map(function(ch){ return { item_id:it.id, page:ch.page, content:ch.content }; });
           for(var i = 0; i < chunks.length; i += 200){ var cr = await sb.from("knowledge_chunks").insert(chunks.slice(i, i + 200)); if(cr.error) throw cr.error; }

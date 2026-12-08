@@ -66,6 +66,8 @@
   }
   async function ocr(image, progress) { return (await ocrRead(image, progress)).text; }
   X.ocrRead = ocrRead;
+  // V2.9.8: a read that never finishes (a stuck engine worker) is given up; the workers are closed and made fresh
+  X.resetOcr = function () { Object.keys(workers).forEach(function (k) { var w = workers[k]; delete workers[k]; Promise.resolve(w).then(function (x) { try { x.terminate(); } catch (e) { /* already gone */ } }, function () {}); }); };
   var strip = function (html) { var d = new DOMParser().parseFromString(html, "text/html"); [].forEach.call(d.querySelectorAll("script,style,nav"), function (e) { e.remove(); }); return (d.body ? d.body.textContent : "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*\n+/g, "\n\n").trim(); };
   async function pdf(file, progress, noOcr, maxOcr) {
     await script(LIBS.pdf);

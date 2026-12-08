@@ -4150,3 +4150,18 @@ floor light) instead of a thumbnail.
   `ocr`; `comm_status` `lastRead`, `lastReadBy`, `failedAt`; score admin `tasks`, `wait_days`.
 - Changed: `get_sync_status` `garmin_nightly` and `hevy` no longer report failures (see CONNECTOR.md).
 - 134 owner tools, 32 voice tools.
+
+## V2.9.8 — Found during the live check
+
+- `comm_accounts` uses column grants (the stored password stays unreadable from the page). The four new status columns
+  were not granted, so the page's whole mail query failed and the account silently dropped out of the Health check.
+  `20261228060200_v298_mail_grants.sql` grants read on them (timestamps and a "via" word only).
+- Turning OCR on first queued 218 files instead of 44: the "does this file have text?" check read chunks in bulk and
+  the API caps a read at 1000 rows, so files with text looked empty. The check is now one row per file; the 174 files
+  queued by mistake were put back from `backup_20261228.knowledge_items` within minutes (a re-read in between only refreshes a file's text).
+- Health page: the header already said when Garmin and Hevy were last saved, so the extra note was a duplicate. The
+  header now carries the quiet line ("Garmin · last updated 17:29", "Hevy · last workout yesterday"); HEALTH_VER 40.
+- A file whose read never finishes is given up after 10 minutes (marked failed, "took longer than 10 minutes to read")
+  and the engine restarted; the first catch-up stalled on one such file.
+- Catch-up limit: one hour of reading in the owner's browser on this run; whatever is left is read in the background
+  while the planner is open on a computer (every 10 minutes), so nothing needs a button.
