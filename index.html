@@ -21227,7 +21227,7 @@
   /* Knowledge page (knowledge/): files and saved items, sorted and linked. Files are read in the browser;
      rows live in the knowledge_* tables and files in the private "knowledge" bucket, all behind RLS.
      Bump KNOWLEDGE_VER with each release of knowledge/*. */
-  var KNOWLEDGE_VER = "14", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
+  var KNOWLEDGE_VER = "15", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
   var KN = { items:null, edges:[], topics:{}, files:{}, settings:{ external:{} }, usage:null, meaning:{ ready:false, pending:0, busy:false } };
   var KN_MAX_FILE = 50 * 1024 * 1024, KN_PLAN_LIMIT = 1024 * 1024 * 1024;   // free-plan figures, shown as a guide
   function knowledgeLoadScripts(){
@@ -21635,7 +21635,8 @@
           var timer = null, r = await Promise.race([X.read(file, function(){}, { ocr:!!src.ocr, maxOcrPages:KN_OCR_MAX_PAGES }),
             new Promise(function(_, rej){ timer = setTimeout(function(){ if(X.resetOcr) X.resetOcr(); rej(new Error("took longer than " + KN_READ_TIMEOUT_MIN + " minutes to read")); }, KN_READ_TIMEOUT_MIN * 60000); })]).finally(function(){ clearTimeout(timer); });
           await sb.from("knowledge_chunks").delete().eq("item_id", it.id);
-          var chunks = K.chunks(r.pages).map(function(ch){ return { item_id:it.id, page:ch.page, content:ch.content }; });
+          /* V2.9.8: the database refuses text with a NUL character (some scans and PDFs carry one): it is dropped */
+          var chunks = K.chunks(r.pages).map(function(ch){ return { item_id:it.id, page:ch.page, content:String(ch.content || "").replace(/\u0000/g, "") }; });
           for(var i = 0; i < chunks.length; i += 200){ var cr = await sb.from("knowledge_chunks").insert(chunks.slice(i, i + 200)); if(cr.error) throw cr.error; }
           var c = K.classify({ name:it.title, text:r.text });
           // V2.9.8: how the text was read (OCR confidence, poorly read pages), whether there was any text, and for a newly read letter the suggestions

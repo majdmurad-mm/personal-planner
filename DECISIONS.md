@@ -4165,3 +4165,8 @@ floor light) instead of a thumbnail.
   and the engine restarted; the first catch-up stalled on one such file.
 - Catch-up limit: one hour of reading in the owner's browser on this run; whatever is left is read in the background
   while the planner is open on a computer (every 10 minutes), so nothing needs a button.
+- Text with a NUL character is refused by the database ("unsupported Unicode escape sequence"); two scans failed on it.
+  The character is now dropped before saving, and those two were queued again.
+- Catch-up result after its hour (19:10 Berlin): 70 files read by text recognition (43 PNG, 17 JPG, 10 PDF), 37 of them
+  marked poorly read, 7 with no text found; 18 failed (14 pictures over the 25 MB limit, 2 over the 10-minute limit,
+  2 on the NUL character, re-queued); 99 still queued (68 JPG, 30 PDF, 1 PNG), read in the background from here on.
