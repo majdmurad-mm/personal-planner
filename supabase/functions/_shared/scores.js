@@ -256,22 +256,35 @@
     return make("spirit", parts, calc, st);
   };
   /* ADMIN: additive. 100 − overdue points − waiting points + on-time bonus, each scaled by weight ÷ default weight.
-     inputs: { overdue: [days over], waiting: [days waiting], onTime, late } */
-  S.ADMIN = { perOverdue: 5, perWeek: 1, maxPerTask: 15, stuckDays: 14, perStuck: 3, maxStuck: 30, perOnTime: 1, maxBonus: 10 };
+     inputs: { overdue: [days over | { days, title, id }], waiting: [days waiting | { days, title, id, on }], onTime, late,
+               waitDays: the owner's "waiting counts after N days" (planner_settings.waiting_days, default 7) }
+     V2.9.8: a task waiting on someone counts once it has waited longer than waitDays (it was 14 days, with no way to say
+     who or since when). Each such task takes 10 points off the Waiting part, plus 10 for every further full week (at
+     most 40 a task); the score loses 0.3 × those points at the default weight. A waiting task is never also overdue.
+     The parts' details name the tasks that pulled them down ("Sample form approval, waiting 26 days"). */
+  S.ADMIN = { perOverdue: 5, perWeek: 1, maxPerTask: 15, waitDays: 7, perWaiting: 10, perWaitWeek: 10, maxPerWaiting: 40, waitToScore: 0.3, perOnTime: 1, maxBonus: 10 };
+  var asTask = function (x) { return typeof x === "number" ? { days: x, title: null } : (x || { days: 0 }); };
+  var named = function (list, word) { var t = list.filter(function (x) { return x.title; }).sort(function (a, b) { return b.days - a.days; });
+    return t.slice(0, 3).map(function (x) { return x.title + ", " + word(x); }).join("; ") + (t.length > 3 ? "; and " + (t.length - 3) + " more" : ""); };
   C.admin = function (inp, st) {
     var W = S.weightsFor("admin", st.weights), i = inp || {}, A = S.ADMIN, D = S.defaultWeights("admin");
-    var od = (i.overdue || []), odPts = od.reduce(function (a, d) { return a + Math.min(A.maxPerTask, A.perOverdue + Math.floor(d / 7) * A.perWeek); }, 0);
-    var stuck = (i.waiting || []).filter(function (d) { return d >= A.stuckDays; }).length, wPts = Math.min(A.maxStuck, stuck * A.perStuck);
+    var N = i.waitDays != null && !isNaN(+i.waitDays) ? Math.max(0, Math.round(+i.waitDays)) : A.waitDays;
+    var od = (i.overdue || []).map(asTask), odPts = od.reduce(function (a, x) { return a + Math.min(A.maxPerTask, A.perOverdue + Math.floor(x.days / 7) * A.perWeek); }, 0);
+    var wt = (i.waiting || []).map(asTask), over = wt.filter(function (x) { return x.days > N; });
+    var wLoss = over.reduce(function (a, x) { return a + Math.min(A.maxPerWaiting, A.perWaiting + Math.floor((x.days - N - 1) / 7) * A.perWaitWeek); }, 0);
+    var wVal = Math.max(0, 100 - wLoss), wPts = wLoss * A.waitToScore;
     var onT = i.onTime || 0, late = i.late || 0, bonus = Math.min(A.maxBonus, onT * A.perOnTime);
-    var oldest = od.length ? Math.max.apply(null, od) : 0;
+    var oldest = od.length ? Math.max.apply(null, od.map(function (x) { return x.days; })) : 0;
+    var odNames = named(od, function (x) { return plural(x.days, "day") + " over"; }), wNames = named(over, function (x) { return (x.on ? "waiting on " + x.on + " " : "waiting ") + plural(x.days, "day"); });
     var vals = {
-      overdue: { value: 100 - odPts, detail: od.length ? plural(od.length, "task") + " overdue" + (oldest >= 7 ? ", the oldest by " + plural(oldest, "day") : "") : "nothing overdue" },
-      waiting: { value: 100 - 10 * stuck, detail: stuck ? plural(stuck, "task") + " waiting for two weeks or more" : "nothing stuck waiting" },
+      overdue: { value: 100 - odPts, detail: od.length ? (odNames || plural(od.length, "task") + " overdue" + (oldest >= 7 ? ", the oldest by " + plural(oldest, "day") : "")) : "nothing overdue" },
+      waiting: { value: wVal, detail: over.length ? (wNames || plural(over.length, "task") + " waiting more than " + plural(N, "day")) : wt.length ? plural(wt.length, "task") + " waiting, none longer than " + plural(N, "day") : "nothing waiting on anyone" },
       ontime: onT + late ? { value: 100 * onT / (onT + late), detail: onT + " of " + plural(onT + late, "task") + " done in the last two weeks were on time" } : { value: null, detail: "no dated tasks done in the last two weeks" }
     };
     var parts = partsOf("admin", W, vals);
     var calc = r100(100 - odPts * W.w.overdue / D.overdue - wPts * W.w.waiting / D.waiting + bonus * W.w.ontime / D.ontime);
-    return make("admin", parts, calc, st, { points: { overdue: odPts, waiting: wPts, bonus: bonus } });
+    return make("admin", parts, calc, st, { points: { overdue: odPts, waiting: wPts, bonus: bonus }, wait_days: N,
+      tasks: { overdue: od.filter(function (x) { return x.title; }), waiting: over.filter(function (x) { return x.title; }) } });
   };
   S.compute = function (pillar, inputs, settings) {
     var k = S.key(pillar); if (!k) throw new Error("unknown pillar " + pillar);
@@ -424,19 +437,22 @@
   I.admin = function (raw, today) {
     var P = g.PPPillars, isOD = P ? P.isOverdue : function (a, t) { return !a.archived_at && !a.someday && !a.done && !a.recurrence && !!a.date && day(a.date) < t; };
     var overdue = [], waiting = [], onTime = 0, late = 0, from = add(today, -13);
+    var ps = (raw.planner_settings || [])[0] || {}, waitDays = ps.waiting_days != null ? +ps.waiting_days : null;
     (raw.actions || []).forEach(function (a) {
       if (a.archived_at) return;
-      if (isOD(a, today)) overdue.push(diff(day(a.date), today));
-      if (!a.done && a.status === "waiting") { var since = berlin(a.status_changed_at) || berlin(a.created_at); if (since) waiting.push(diff(since, today)); }
+      var isWaiting = !a.done && a.status === "waiting";
+      // V2.9.8: a task waiting on someone counts under Waiting (from waiting_since, else when its status changed), never as overdue
+      if (isWaiting) { var since = day(a.waiting_since) || berlin(a.status_changed_at) || berlin(a.created_at); if (since) waiting.push({ id: a.id, title: a.title || null, on: a.waiting_on || null, since: since, days: diff(since, today) }); }
+      else if (isOD(a, today)) overdue.push({ id: a.id, title: a.title || null, date: day(a.date), days: diff(day(a.date), today) });
       if (a.done && !a.recurrence && a.date) { var dd = berlin(a.done_at) || day(a.date); if (dd >= from && dd <= today) { if (dd <= day(a.date)) onTime++; else late++; } }
     });
-    return { overdue: overdue, waiting: waiting, onTime: onTime, late: late };
+    return { overdue: overdue, waiting: waiting, onTime: onTime, late: late, waitDays: waitDays };
   };
 
   /* ---------------- reading ---------------- */
   /* table reads: back = days before today on the date column; page = read in pages of 1,000 (up to max rows) */
   S.TABLES = {
-    actions: { table: "actions", select: "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,status,created_at,priority,status_changed_at", fallback: "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,status,created_at,priority", live: true, page: 6000 },
+    actions: { table: "actions", select: "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,status,created_at,priority,status_changed_at,waiting_on,waiting_since", fallback: "id,title,date,time_of_day,duration_minutes,duration_source,category,pillar,parent_type,parent_id,done,done_at,all_day,kind,someday,archived_at,recurrence,recurrence_exceptions,recurrence_done,status,created_at,priority", live: true, page: 6000 },
     events: { table: "events", select: "id,title,date,time_of_day,duration_minutes,duration_source,category,all_day,archived_at,recurrence,recurrence_exceptions,pillar", live: true, page: 4000 },
     habits: { table: "habits", select: "*" },
     tracker_entries: { table: "tracker_entries", select: "variable_id,date,value", back: 60, page: 5000 },
@@ -472,7 +488,7 @@
     work: ["projects", "goals", "actions", "milestones", "planner_settings", "events", "habits", "tracker_entries", "t_workouts", "life_chapters", "t_sleep"],
     people: ["people", "person_moments", "day_summaries", "points_of_interest", "location_visits", "gps_pings", "actions"],
     spirit: ["day_moods", "health_checkins", "day_summaries", "journal", "hr_days", "experiences", "spirit_settings", "milestones", "life_chapters"],
-    admin: ["actions"]
+    admin: ["actions", "planner_settings"]
   };
   /* the Health reads come from PPPillars.HEALTH_READS (the same as get_health_stat), named hr_<key> */
   function tables() {

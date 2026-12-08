@@ -11,7 +11,8 @@
    3. week     one row per pillar: this week so far against the usual week (the mean of the last eight weeks), and one
                plain sentence. Each pillar's measure is its page's key number (DECISIONS.md, "V2.9.1 — Home").
                A pillar without a measure here shows as coming, never with a made-up value.
-   Plus sinceYesterday (at most one line), syncProblem (at most one line) and summaryNudge (after 21:00 without a
+   Plus sinceYesterday (at most one line), syncProblem (at most one line; V2.9.8: never Garmin or Hevy, see MANUAL),
+   sourceNotes (V2.9.8: the quiet "last updated" line per source) and summaryNudge (after 21:00 without a
    day summary). say(brief) is the same answer as one short spoken paragraph, in the same order. */
 (function (g) {
   var B = {};
@@ -300,13 +301,63 @@
   B.garminDays = function (r) { var fd = r && r.meta && Array.isArray(r.meta.fail_days) ? r.meta.fail_days : null; return fd ? fd.length : (r && r.fail_streak) || 0; };
   B.garminCounts = function (r) { return B.failing(r) && B.garminDays(r) >= 3; };
   var TODO = { garmin: "Ask Claude to read Garmin in the browser, or run the login script again.", spotify: "Connect Spotify again in Settings › Music.", bank: "Open Money › Accounts and connect the bank again." };
+  /* V2.9.8: sources whose automatic sync is switched off. Claude reads them in the browser (Garmin Connect, Hevy) and
+     writes them through upsert_health, so a failed or missing automatic run is not a problem and never warns. To turn a
+     sync back on, take its name out of this list (and switch its job back on: see ROLLBACK.md). */
+  B.MANUAL = { garmin: true, hevy: true };
+  B.manual = function (s) { return !!B.MANUAL[String(s || "").toLowerCase()]; };
+  /* V2.9.8: a past day counts as complete once it was written at or after 17:00 Berlin that day (a morning write that is
+     topped up later is no longer partial), or any time after it ended. dayStart(d) is the Berlin midnight in ms. */
+  B.TOPUP_HOUR = 17;
+  B.isPartial = function (date, syncedAt, today, dayStart) {
+    var d = day(date); if (!d || !syncedAt || (today && d >= today)) return false;
+    var at = new Date(syncedAt).getTime(); if (isNaN(at)) return false;
+    var start = typeof dayStart === "function" ? dayStart(d) : new Date(d + "T00:00:00").getTime();
+    return at < start + B.TOPUP_HOUR * 3600000;
+  };
+  /* V2.9.8: the quiet note per source where its data is shown: "Garmin · last updated 8 Dec, 17:40",
+     "Hevy · last workout 7 Dec". o: { garmin: ISO time of the newest health_daily write, hevy: date of the newest workout }.
+     No red, no key instructions. */
+  var short = function (iso, withTime) {
+    if (!iso) return null; var dt = new Date(/T/.test(iso) ? iso : iso + "T12:00:00"); if (isNaN(dt.getTime())) return null;
+    var o = { day: "numeric", month: "short", timeZone: "Europe/Berlin" }; var s = dt.toLocaleDateString("en-GB", o);
+    return withTime && /T/.test(iso) ? s + ", " + dt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/Berlin" }) : s;
+  };
+  B.sourceNote = function (k, v) {
+    if (k === "garmin") return "Garmin · " + (v ? "last updated " + short(v, true) : "nothing saved yet");
+    if (k === "hevy") return "Hevy · " + (v ? "last workout " + short(day(v)) : "no workout saved yet");
+    return null;
+  };
+  B.sourceNotes = function (o) { o = o || {}; return ["garmin", "hevy"].filter(function (k) { return k in o; }).map(function (k) { return { source: k, text: B.sourceNote(k, o[k]) }; }); };
+  /* V2.9.8: a mail account (comm_accounts row) is failing only while its last failure is newer than its last successful
+     read (search, fetch, attachment or sync: last_ok_at). Rows from before V2.9.8 (no such columns) fall back to status. */
+  B.mailFailing = function (m) {
+    if (!m) return false;
+    if ("last_ok_at" in m || "last_failed_at" in m) return !!(m.last_failed_at && (!m.last_ok_at || m.last_failed_at > m.last_ok_at));
+    return m.status === "error" || m.status === "reconnect";
+  };
+  /* V2.9.8: tasks waiting on someone for longer than N days (planner_settings.waiting_days, default 7), longest first, as
+     "What needs me" lines: "follow up: Sample form approval, waiting on the office 26 days". list: tasks with status, done,
+     title, and waiting_since/waitingSince, waiting_on/waitingOn, status_changed_at (when the status changed). */
+  B.WAIT_DAYS = 7;
+  B.waitingOver = function (list, today, n) {
+    var N = n != null && !isNaN(+n) ? +n : B.WAIT_DAYS, out = [];
+    (list || []).forEach(function (a) {
+      if (!a || a.done || a.archived_at || a.status !== "waiting") return;
+      var since = day(a.waiting_since || a.waitingSince) || (a.status_changed_at ? new Date(a.status_changed_at).toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" }) : null);
+      if (!since) return;
+      var days = Math.round((new Date(today + "T12:00:00Z") - new Date(since + "T12:00:00Z")) / 864e5), on = a.waiting_on || a.waitingOn || null;
+      if (days > N) out.push({ id: a.id, title: a.title, on: on, since: since, days: days, text: "follow up: " + a.title + ", waiting" + (on ? " on " + on : "") + " " + days + " days", go: "command", label: "Open the task" });
+    });
+    return out.sort(function (x, y) { return y.days - x.days; });
+  };
   B.syncProblem = function (rows) {
     var list = Array.isArray(rows) ? rows : Object.keys(rows || {}).map(function (k) { var r = rows[k]; return r && typeof r === "object" && !Array.isArray(r) && r.service ? r : null; }).filter(Boolean);
     var hit = null;
     list.forEach(function (r) {
       if (hit || !r || !r.service) return; var s = String(r.service);
       var kind = s === "garmin" ? "garmin" : s === "spotify" ? "spotify" : /bank|fin|gocardless|enable/i.test(s) ? "bank" : null;
-      if (!kind) return;
+      if (!kind || B.manual(s)) return;   // V2.9.8: Garmin and Hevy are read by Claude now, never a warning
       if (kind === "garmin" ? B.garminCounts(r) : B.failing(r)) {
         var n = kind === "garmin" ? B.garminDays(r) : null;
         hit = { service: s, line: (kind === "garmin" ? "Garmin has not synced: it failed on " + n + " separate days." : kind === "spotify" ? "Spotify has not synced." : "The bank has not synced.") + " " + TODO[kind], todo: TODO[kind], reason: r.reason || null };

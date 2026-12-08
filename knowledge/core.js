@@ -231,11 +231,17 @@
     });
     return out.sort(function (a, b) { return b.score - a.score; });
   };
+  /* V2.9.8: a file text recognition read poorly (pages under the confidence line) or could not read at all */
+  K.poorlyRead = function (i) {
+    var m = (i && i.meta) || {}, o = i && i.onedrive;
+    return !!((m.ocr && Array.isArray(m.ocr.poor) && m.ocr.poor.length) || (o && o.indexStatus === "failed" && (m.read_error || m.needs_ocr)));
+  };
   K.filter = function (items, f) {
     return items.filter(function (i) {
       if (i.archived) return false;
       if (f.zone && i.zone !== f.zone) return false; if (f.area && K.areaOf(i) !== f.area) return false; if (f.type && i.type !== f.type) return false; if (f.topic && i.topic !== f.topic) return false; if (f.source && i.source !== f.source) return false;
       if (f.from && String(i.createdAt || "").slice(0, 10) < f.from) return false; if (f.to && String(i.createdAt || "").slice(0, 10) > f.to) return false;
+      if (f.poor && !K.poorlyRead(i)) return false;   // V2.9.8: only files that text recognition read poorly or could not read
       return true;
     });
   };

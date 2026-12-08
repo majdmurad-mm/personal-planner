@@ -173,6 +173,11 @@
       return '<section class="rsec" aria-labelledby="hbStats"><div class="ph"><h2 id="hbStats" class="eyebrow">' + title + "</h2>" + (note ? '<p class="rnote">' + note + "</p>" : "") + "</div>" +
         '<div class="rgs' + (ahead ? " ahead" : "") + (!m && !S.err.mine ? " wait" : "") + '" role="group" aria-label="The seven pillar scores">' + RING.map(function (k, i) { return ringHTML(k, ahead ? null : sc, i, ahead); }).join("") + "</div></section>";
     }
+    // V2.9.8: the quiet "last updated" line per source (Garmin under Energy, Hevy under Training), today only; never a warning
+    function srcLine(k) {
+      var h = S.how, n = h && mode() === "today" && (h.sources || []).filter(function (x) { return x.source === k; })[0];
+      return n && n.text ? '<p class="src">' + esc(n.text) + "</p>" : "";
+    }
     function vitalsHTML() {
       var h = S.how, m = S.mine, md = mode(), dots = '<span class="miss">…</span>', nope = function (t) { return '<span class="miss">' + esc(t) + "</span>"; };
       // energy: sleep score and hours, Body Battery as a bar
@@ -180,7 +185,7 @@
       var energy = '<div class="vt en" style="' + ptok("health") + '"><p class="sl">Energy</p>' +
         '<p class="vv">' + (!h ? (S.err.how ? nope(NOT_IN) : dots) : sl && !sl.missing ? (sl.score != null ? "<b>" + Math.round(sl.score) + "</b><small>sleep</small>" : "") + (sl.hours ? '<span class="hrs">' + esc(sl.hours) + "</span>" : "") : nope(md === "future" ? "not yet" : "sleep " + NOT_IN)) + "</p>" +
         '<div class="bat' + (bbn == null ? " none" : "") + '" role="img" aria-label="Body Battery ' + (bbn == null ? NOT_IN : bbn + " of 100" + (bb.note ? ", " + bb.note : "")) + '"><span class="bb"><span class="bf" style="width:' + (bbn || 0) + '%"></span></span>' +
-        '<small aria-hidden="true">Body Battery ' + (bbn == null ? (md === "future" ? "not yet" : NOT_IN) : "<b>" + bbn + "</b>" + (bb.note ? " · " + esc(bb.note) : "")) + "</small></div></div>";
+        '<small aria-hidden="true">Body Battery ' + (bbn == null ? (md === "future" ? "not yet" : NOT_IN) : "<b>" + bbn + "</b>" + (bb.note ? " · " + esc(bb.note) : "")) + "</small></div>" + srcLine("garmin") + "</div>";
       // mood: the word, or a quick "how are you?" on today
       var mo = h && h.mood, mine = mo && mo.by === "you", ask = md === "today" && h && !mine;
       var mood = '<div class="vt mo" style="' + ptok("spirit") + '"><p class="sl">Mood</p><p class="vv">' + (!h ? (S.err.how ? nope(NOT_IN) : dots) : mo && !mo.missing ? '<b class="w">' + esc(mo.value) + "</b><small>" + esc(mo.note || "") + "</small>" : nope(md === "future" ? "not yet" : "no check-in")) + "</p>" +
@@ -188,7 +193,7 @@
       // training: that day's workout, or whole days since the last one
       var stk = m && m.streak, here = m && m.gym && m.gym.trained;
       var train = '<div class="vt sk" style="' + ptok("health") + '"><p class="sl">Training</p><p class="vv">' + (!m ? (S.err.mine ? nope(NOT_IN) : dots) : here ? '<b class="w">Trained</b><small>' + esc(here) + "</small>" :
-        stk ? "<b>" + stk.days + "</b><small>" + (stk.days === 1 ? "day" : "days") + " since the last workout</small>" : nope("no workout saved yet")) + "</p></div>";
+        stk ? "<b>" + stk.days + "</b><small>" + (stk.days === 1 ? "day" : "days") + " since the last workout</small>" : nope("no workout saved yet")) + "</p>" + srcLine("hevy") + "</div>";
       return '<div class="vits" role="group" aria-label="Energy, mood and training">' + energy + mood + train + "</div>";
     }
     // the body: a tall well sized by the layout alone (nothing jumps when the model arrives); the page paints the muscles
@@ -395,7 +400,7 @@
       var all = [];
       if (which.needs) all.push(go("needs", needs));
       if (which.needs && L.happened && date <= S.today) all.push(Promise.resolve().then(function () { return L.happened(date); }).then(function (v) { if (seq === S.seq && v) { S.happened = Object.assign({ date: date }, v); needs(); } }, function (e) { if (window.console) console.warn("Home: happened", e); }));
-      if (which.how) all.push(go("how", stats));
+      if (which.how) { S.howAt = Date.now(); all.push(go("how", stats)); }
       if (which.how) all.push(go("mine", function () { stats(); needs(); }));
       if (which.week) { S.weekOf = mondayOf(date); all.push(go("week", function () { if (S.view === "character") { var w = hm.querySelector(".charweek"); if (w) w.innerHTML = weekHTML(); } })); }
       if (which.extras) all.push(go("extras", home(function () { part(".tail", tailHTML()); part(".top-sync", topHTML()); })));
@@ -476,6 +481,10 @@
       if (quick && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) setDay(addDay(S.date, dx < 0 ? 1 : -1));
     }, { passive: true });
     ["wheel", "touchmove", "pointerdown", "keydown"].forEach(function (ev) { root.addEventListener(ev, function (e) { if (e.target && e.target.closest && e.target.closest(".tlwrap")) S.scrolled = true; }, { capture: true, passive: true }); });
+    document.addEventListener("visibilitychange", function () {   // V2.9.8: the tab shows again after a while: fresh health and extras
+      if (document.visibilityState !== "visible" || !host.isConnected || S.view !== "home" || (S.howAt && Date.now() - S.howAt < 60000)) return;
+      load({ needs: true, how: true, extras: true });
+    });
     var rsz = null; window.addEventListener("resize", function () { if (!host.isConnected) return; clearTimeout(rsz); rsz = setTimeout(fitLanes, 150); });
     draw();
     var first = load({ needs: true, how: true, week: false, extras: true });
@@ -490,7 +499,10 @@
         if (S.view === "character") { if (S.charHandle) S.charHandle.update({ theme: theme, today: S.today, pillars: o.pillars, refresh: d.refresh }); return; }
         hm.dataset.theme = theme;
         if (d.refresh) { S.seq++; S.week = null; }
-        load(d.refresh ? { needs: true, how: true, extras: true } : { needs: true });
+        /* V2.9.8: coming back to Home re-reads the day's health row when the last read is over a minute old, so sleep
+           written by Claude meanwhile shows on the Energy card (it used to wait for a full reload) */
+        var stale = !S.howAt || Date.now() - S.howAt > 60000;
+        load(d.refresh || stale ? { needs: true, how: true, extras: true } : { needs: true });
       },
       day: function (d) { setDay(d); },
       state: function () { return { view: S.view, date: S.date, today: S.today, how: S.how, needs: S.needs, mine: S.mine, week: S.week, extras: S.extras, happened: S.happened, body: S.body }; }

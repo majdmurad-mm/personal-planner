@@ -24,7 +24,8 @@
 <link rel="stylesheet" href="shared/ui/tokens.css?v=2">
 <script src="shared/areas.js?v=4"></script>
 <script src="supabase/functions/_shared/colour.js?v=1"></script>
-<script src="supabase/functions/_shared/scores.js?v=4"></script>
+<script src="supabase/functions/_shared/scores.js?v=5"></script>
+<script src="supabase/functions/_shared/home.js?v=24"></script><!-- V2.9.8: loaded up front (Settings, Health, Day and mail status use it); keep ?v= equal to HOME_VER -->
 <script src="shared/scorebar.js?v=2"></script>
 <script src="shared/nav.js?v=2" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -5481,7 +5482,8 @@
     state.projects.sort(function(a,b){ return a.position - b.position; });
     var loadedActions = (results[2].data || []).map(function(r){ return { pillar:r.pillar||null, secondPillars:r.second_pillars||[], id:r.id, archivedAt:r.archived_at||null, focusDate:r.focus_date||null, parentType:r.parent_type, parentId:r.parent_id, title:r.title, priority:r.priority, date:r.date, done:r.done, position:r.position||0, timeOfDay:r.time_of_day ? r.time_of_day.slice(0,5) : null, durationMinutes:r.duration_minutes||null, category:r.category||null, secondaryCategories:r.secondary_categories || [], isMilestone:!!r.is_milestone, isDecision:!!r.is_decision,
       locationAddress:r.location_address||"", locationLat:(r.location_lat!=null?r.location_lat:null), locationLng:(r.location_lng!=null?r.location_lng:null), notesMd:r.notes_md||"", dependencies:r.dependencies||[], linkedPeopleIds:r.linked_people_ids||[], source:r.source||null, externalId:r.external_id||null,
-      kind:r.kind||(r.is_milestone ? "deadline" : "task"), someday:!!r.someday, allDay:!!r.all_day, estimateMin:r.estimate_min||null, recurrence:r.recurrence||null, recurrenceExceptions:r.recurrence_exceptions||[], recurrenceDone:r.recurrence_done||[], reminders:r.reminders||[], muted:!!r.muted, doneAt:r.done_at||null }; });
+      kind:r.kind||(r.is_milestone ? "deadline" : "task"), someday:!!r.someday, allDay:!!r.all_day, estimateMin:r.estimate_min||null, recurrence:r.recurrence||null, recurrenceExceptions:r.recurrence_exceptions||[], recurrenceDone:r.recurrence_done||[], reminders:r.reminders||[], muted:!!r.muted, doneAt:r.done_at||null,
+      status:r.status||null, statusChangedAt:r.status_changed_at||null, waitingOn:r.waiting_on||"", waitingSince:r.waiting_since||null }; });
     state.archivedActions = UI_FLAGS.showArchived ? [] : loadedActions.filter(function(a){ return a.archivedAt; });
     state.actions = UI_FLAGS.showArchived ? loadedActions : loadedActions.filter(function(a){ return !a.archivedAt; });
     state.actions.sort(function(a,b){ return a.position - b.position; });
@@ -20510,7 +20512,7 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "38", healthLoading = null;
+  var HEALTH_VER = "39", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
     var files = ["../shared/ui/ppui", "body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "strip", "bodypage", "subpages", "health"];
@@ -20615,7 +20617,7 @@
     var host = document.getElementById("healthSection");
     healthLoadScripts().then(function(){
       if(activeSection !== "health") return;
-      window.PPHealth.mount(host, { sb: sb, userId: currentUser ? currentUser.id : null, syncStatus: function(){ return loadSyncStatus(); } });
+      window.PPHealth.mount(host, { sb: sb, userId: currentUser ? currentUser.id : null, syncStatus: function(){ return loadSyncStatus(); }, sourceFresh: function(){ return loadSourceFresh(); } });
     }).catch(function(err){
       if(!host.shadowRoot) host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The Health page couldn’t load. Check your connection and open it again.</div>';
       console.warn(err);
@@ -20921,7 +20923,7 @@
   /* Command Center (command/): one page for tasks, events, deadlines and time blocks. The module only
      draws; every save goes through the functions below, so the activity log and undo keep working.
      Bump COMMAND_VER with each release of command/*. */
-  var COMMAND_VER = "22", commandLoading = null, commandHandle = null;
+  var COMMAND_VER = "23", commandLoading = null, commandHandle = null;
   // Hours that count as booked in the free-time bars. Change here if the work pattern changes.
   var COMMAND_WORK = { days:[1, 2, 3, 4, 5], start:"09:00", end:"18:00" };
   function commandLoadScripts(){
@@ -21086,7 +21088,8 @@
       return { id:a.id, table:"actions", kind:a.kind || "task", title:a.title, date:a.date || null, time:a.timeOfDay || null, dur:a.durationMinutes || null, allDay:!!a.allDay, est:a.estimateMin || null,
         area:actionCategory(a) || "", pillar:a.pillar || null, priority:a.priority || null, done:!!a.done, someday:!!a.someday, recurrence:a.recurrence || null, exceptions:a.recurrenceExceptions || [], doneDates:a.recurrenceDone || [],
         reminders:a.reminders || [], muted:!!a.muted, notes:a.notesMd || "", location:a.locationAddress || "", people:commandPeople(a.linkedPeopleIds), secondary:a.secondaryCategories || [],
-        dependsOn:(a.dependencies || []).map(function(d){ return d.id; }), goalId:goalId || null, projectId:proj ? proj.id : null, parentLabel:proj ? proj.title : goal ? goal.title : "", source:a.source || "me" };
+        dependsOn:(a.dependencies || []).map(function(d){ return d.id; }), goalId:goalId || null, projectId:proj ? proj.id : null, parentLabel:proj ? proj.title : goal ? goal.title : "", source:a.source || "me",
+        status:a.status || null, waitingOn:a.waitingOn || "", waitingSince:a.waitingSince || (a.status === "waiting" && a.statusChangedAt ? dateToLocalStr(new Date(a.statusChangedAt)) : null) };
     }).concat(state.events.map(function(e){
       return { id:e.id, table:"events", kind:"event", title:e.title, date:e.date || null, time:e.timeOfDay || null, dur:e.durationMinutes || null, allDay:!!e.allDay, est:null, area:eventCategory(e) || "", pillar:e.pillar || null, priority:null,
         done:false, someday:false, recurrence:e.recurrence || null, exceptions:e.recurrenceExceptions || [], doneDates:[], reminders:e.reminders || [], muted:!!e.muted, notes:e.notesMd || "", location:e.locationAddress || "",
@@ -21111,10 +21114,12 @@
   }
   // The module's field names → table columns, and → the fields on the loaded object.
   var COMMAND_COLS = { title:"title", kind:"kind", date:"date", time:"time_of_day", dur:"duration_minutes", allDay:"all_day", est:"estimate_min", area:"category", priority:"priority", done:"done", someday:"someday",
-    recurrence:"recurrence", exceptions:"recurrence_exceptions", doneDates:"recurrence_done", reminders:"reminders", muted:"muted", notes:"notes_md", location:"location_address", parentType:"parent_type", parentId:"parent_id" };
+    recurrence:"recurrence", exceptions:"recurrence_exceptions", doneDates:"recurrence_done", reminders:"reminders", muted:"muted", notes:"notes_md", location:"location_address", parentType:"parent_type", parentId:"parent_id",
+    status:"status", waitingOn:"waiting_on", waitingSince:"waiting_since" };   // V2.9.8: waiting on someone (who, since when)
   var COMMAND_LOCAL = { title:"title", kind:"kind", date:"date", time:"timeOfDay", dur:"durationMinutes", allDay:"allDay", est:"estimateMin", area:"category", priority:"priority", done:"done", someday:"someday",
-    recurrence:"recurrence", exceptions:"recurrenceExceptions", doneDates:"recurrenceDone", reminders:"reminders", muted:"muted", notes:"notesMd", location:"locationAddress", parentType:"parentType", parentId:"parentId" };
-  var COMMAND_EVENT_ONLY_SKIP = { kind:1, est:1, priority:1, done:1, someday:1, doneDates:1, parentType:1, parentId:1 };
+    recurrence:"recurrence", exceptions:"recurrenceExceptions", doneDates:"recurrenceDone", reminders:"reminders", muted:"muted", notes:"notesMd", location:"locationAddress", parentType:"parentType", parentId:"parentId",
+    status:"status", waitingOn:"waitingOn", waitingSince:"waitingSince" };
+  var COMMAND_EVENT_ONLY_SKIP = { kind:1, est:1, priority:1, done:1, someday:1, doneDates:1, parentType:1, parentId:1, status:1, waitingOn:1, waitingSince:1 };
   function commandFind(id){
     var a = state.actions.find(function(x){ return x.id === id; });
     if(a) return { table:"actions", obj:a };
@@ -21222,7 +21227,7 @@
   /* Knowledge page (knowledge/): files and saved items, sorted and linked. Files are read in the browser;
      rows live in the knowledge_* tables and files in the private "knowledge" bucket, all behind RLS.
      Bump KNOWLEDGE_VER with each release of knowledge/*. */
-  var KNOWLEDGE_VER = "12", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
+  var KNOWLEDGE_VER = "13", knowledgeLoading = null, knowledgeHandle = null, knowledgeFetching = null;
   var KN = { items:null, edges:[], topics:{}, files:{}, settings:{ external:{} }, usage:null, meaning:{ ready:false, pending:0, busy:false } };
   var KN_MAX_FILE = 50 * 1024 * 1024, KN_PLAN_LIMIT = 1024 * 1024 * 1024;   // free-plan figures, shown as a guide
   function knowledgeLoadScripts(){
@@ -21591,6 +21596,19 @@
     return j;
   }
   // Read the text of OneDrive files marked to be read, one at a time, while this page is open.
+  var KN_OCR_MAX_PAGES = 20, KN_OCR_MAX_IMAGE_MB = 25;   // V2.9.8: the time and size limits of text recognition
+  /* V2.9.8: files a sync marked to be read (new letters, scans waiting for text recognition) are read whenever the planner
+     is open on a computer, not only on the Knowledge page: 45 s after it opens and every 10 minutes, one file at a time.
+     Reading happens in this browser; the scan never leaves it. Phones are left out (text recognition is heavy). */
+  function knowledgeBackgroundRead(){
+    if(!currentUser || !sb || (KN.od && KN.od.reading) || document.visibilityState === "hidden") return;
+    if(window.matchMedia && matchMedia("(max-width: 899px), (pointer: coarse)").matches) return;
+    sb.from("knowledge_items").select("id", { count:"exact", head:true }).eq("provider", "onedrive").eq("index_status", "pending").is("archived_at", null).then(function(r){
+      if(r.error || !r.count) return;
+      knowledgeLoadScripts().then(function(){ return KN.od && KN.od.loaded ? null : knowledgeOdStatus(); }).then(knowledgeIndexQueue).catch(function(e){ console.warn("Knowledge background read", e && e.message); });
+    }, function(){});
+  }
+  setTimeout(knowledgeBackgroundRead, 45000); setInterval(knowledgeBackgroundRead, 600000);
   async function knowledgeIndexQueue(){
     if(KN.od.reading || !currentUser) return;
     var X = window.PPKnowledgeExtract, K = window.PPKnowledgeCore;
@@ -21598,26 +21616,36 @@
     KN.od.reading = { done:0, left:0 };
     try{
       for(var round = 0; round < 500; round++){
-        var todo = await sb.from("knowledge_items").select("id,title,mime_type,size_bytes,source_id").eq("provider", "onedrive").eq("index_status", "pending").is("archived_at", null).order("remote_modified_at", { ascending:false }).limit(1);
+        var todo = await sb.from("knowledge_items").select("id,title,mime_type,size_bytes,source_id,meta").eq("provider", "onedrive").eq("index_status", "pending").is("archived_at", null).order("remote_modified_at", { ascending:false }).limit(1);
         if(todo.error || !todo.data || !todo.data.length) break;
         var it = todo.data[0], src = (KN.od.sources || []).find(function(x){ return x.id === it.source_id; }) || {};
         var left = await sb.from("knowledge_items").select("id", { count:"exact", head:true }).eq("provider", "onedrive").eq("index_status", "pending").is("archived_at", null);
         KN.od.reading.left = left.count || 0; knowledgeRefresh();
+        var meta0 = it.meta || {};
         try{
+          /* V2.9.8: text recognition for scans and pictures (when the source's OCR switch is on): a picture over
+             KN_OCR_MAX_IMAGE_MB is not read (too slow here), at most KN_OCR_MAX_PAGES scanned pages per PDF */
+          if(src.ocr && /\.(png|jpe?g|tiff?|webp|bmp)$/i.test(it.title) && (Number(it.size_bytes) || 0) > KN_OCR_MAX_IMAGE_MB * 1048576) throw Object.assign(new Error("too large to read here (" + Math.round((Number(it.size_bytes) || 0) / 1048576) + " MB; the limit is " + KN_OCR_MAX_IMAGE_MB + " MB)"), { why:"too_large" });
           var office = /\.(docx?|pptx?|odt|odp|rtf)$/i.test(it.title), res = null, name = it.title;
           if(office){ try{ res = await odApi("/fetch", { itemId:it.id, pdf:true }); name = it.title.replace(/\.[^.]+$/, "") + ".pdf"; }catch(e1){ res = null; } }
           if(!res) res = await odApi("/fetch", { itemId:it.id });
           var blob = await res.blob(), file = new File([blob], /\.csv$/i.test(name) ? name.replace(/\.csv$/i, ".txt") : name, { type:blob.type });
-          var r = await X.read(file, function(){}, { ocr:!!src.ocr });
+          var r = await X.read(file, function(){}, { ocr:!!src.ocr, maxOcrPages:KN_OCR_MAX_PAGES });
           await sb.from("knowledge_chunks").delete().eq("item_id", it.id);
           var chunks = K.chunks(r.pages).map(function(ch){ return { item_id:it.id, page:ch.page, content:ch.content }; });
           for(var i = 0; i < chunks.length; i += 200){ var cr = await sb.from("knowledge_chunks").insert(chunks.slice(i, i + 200)); if(cr.error) throw cr.error; }
           var c = K.classify({ name:it.title, text:r.text });
-          await sb.from("knowledge_items").update({ index_status:"indexed", summary:c.summary || "", updated_at:new Date().toISOString() }).eq("id", it.id).eq("index_status", "pending");
-          KN.od.reading.done++;
+          // V2.9.8: how the text was read (OCR confidence, poorly read pages), whether there was any text, and for a newly read letter the suggestions
+          var meta1 = Object.assign({}, meta0); delete meta1.read_error; delete meta1.needs_ocr;
+          meta1.no_text = !String(r.text || "").replace(/\s/g, "").length;
+          if(r.ocrInfo){ meta1.ocr = r.ocrInfo; var sg = X.suggest ? X.suggest(r.text, it.title) : null; if(sg) meta1.suggest = Object.assign(sg, { at:new Date().toISOString() }); }
+          if(r.note) meta1.note = r.note;
+          await sb.from("knowledge_items").update({ index_status:"indexed", summary:c.summary || "", meta:meta1, updated_at:new Date().toISOString() }).eq("id", it.id).eq("index_status", "pending");
+          KN.od.reading.done++; if(r.ocrInfo){ KN.od.reading.ocr = (KN.od.reading.ocr || 0) + 1; if(r.ocrInfo.poor.length) KN.od.reading.poor = (KN.od.reading.poor || 0) + 1; }
         }catch(err){
           console.warn("OneDrive read", err && err.message);
-          await sb.from("knowledge_items").update({ index_status:"failed", updated_at:new Date().toISOString() }).eq("id", it.id);
+          KN.od.reading.failed = (KN.od.reading.failed || 0) + 1;
+          await sb.from("knowledge_items").update({ index_status:"failed", meta:Object.assign({}, meta0, { read_error:String((err && err.message) || err || "could not be read").slice(0, 200), read_error_at:new Date().toISOString() }), updated_at:new Date().toISOString() }).eq("id", it.id);
         }
       }
     } finally {
@@ -21653,6 +21681,8 @@
       knowledgeHandle = window.PPKnowledge.mount(host, Object.assign(knowledgeData(), {
         css: "knowledge/knowledge.css?v=" + KNOWLEDGE_VER,
         onUpload: knowledgeUpload, onSearch: knowledgeSearch, onPatch: knowledgePatch, onArchive: knowledgeArchive, onCreate: knowledgeCreate,
+        // V2.9.8: a suggested task from a newly read letter, added only when the owner presses "Add this task"
+        onSuggestTask: async function(t){ var id = await commandCreate({ kind:"task", title:t.title, date:t.date || null }); if(!id) return; if(t.pillar) await sb.from("actions").update({ pillar:t.pillar }).eq("id", id); toast("Task added: " + t.title); },
         onOpenFile: knowledgeOpenFile, onSetting: knowledgeSetting, onMeaning: knowledgeMeaning, onLink: knowledgeLink, onUnlink: function(a, b){ return knowledgeUnlink(a, b); }, onPreview: knowledgePreview, onBulk: knowledgeBulk, onBulkArchive: knowledgeBulkArchive, onTopic: knowledgeTopic,
         onOpenMirror: function(){ showSection("self"); renderAll(); }, onOpenNotes: function(){ showSection("self"); renderAll(); },
         onOneDrive: knowledgeOd, onSaveCopy: knowledgeSaveCopy
@@ -21995,7 +22025,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "23", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "24", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -22143,7 +22173,7 @@
     var c = homeFresh(); if(c.settings) return c.settings;
     c.settings = Promise.all([
       sb.from("planner_settings").select("*").maybeSingle().then(function(r){ return r.error ? null : r.data; }, function(){ return null; }),
-      homeRows(sb.from("comm_accounts").select("id,provider,address,label,status,last_error,last_sync_at,archived_at").is("archived_at", null))
+      homeRows(sb.from("comm_accounts").select("id,provider,address,label,status,last_error,last_sync_at,last_ok_at,last_failed_at,archived_at").is("archived_at", null))
     ]).then(function(r){ return { planner:r[0], mail:r[1] }; });
     return c.settings;
   }
@@ -22153,8 +22183,12 @@
     if(when === "future") return Promise.resolve(window.PPHomeBrief.howAmI({ when:"future" }));
     return Promise.all([
       sb.from("health_daily").select("date,sleep_score,sleep_minutes,sleep_minutes_corrected,body_battery_now,body_battery_high").is("archived_at", null).eq("date", d).maybeSingle().then(function(r){ return r.error ? null : r.data; }, function(){ return null; }),
-      homeSpirit(d).catch(function(){ return null; })
-    ]).then(function(r){ var sp = r[1]; return window.PPHomeBrief.howAmI({ when:when, health:r[0], mood:sp && (d === today ? sp.mood : sp.moodOf(d)), curveWord:sp && (d === today ? sp.word : sp.wordOf(d)) }); });
+      homeSpirit(d).catch(function(){ return null; }),
+      when === "today" ? loadSourceFresh().catch(function(){ return null; }) : Promise.resolve(null)
+    ]).then(function(r){ var sp = r[1], B = window.PPHomeBrief, out = B.howAmI({ when:when, health:r[0], mood:sp && (d === today ? sp.mood : sp.moodOf(d)), curveWord:sp && (d === today ? sp.word : sp.wordOf(d)) });
+      // V2.9.8: the quiet "last updated" line per source, whoever wrote the data (Claude through the connector counts the same)
+      if(r[2]) out.sources = B.sourceNotes({ garmin:r[2].garmin, hevy:r[2].hevy });
+      return out; });
   }
   // today, from the page's own data (Things): occurrences through PPCommandCore, so repeats count on their day
   /* V2.9.3: the chosen day (date; today when not given) from the page's own data (Things): occurrences through
@@ -22172,14 +22206,18 @@
       var work = ps.work_source === "set" && (ps.work_days || [1, 2, 3, 4, 5]).indexOf(wd) >= 0 && ps.work_start && ps.work_end ? { start:String(ps.work_start).slice(0, 5), end:String(ps.work_end).slice(0, 5) } : null;
       var waiting = [], props = isToday ? inboxPending().length : 0;
       if(props) waiting.push(props + (props === 1 ? " suggestion to approve" : " suggestions to approve"));
-      var bad = (set.mail || []).filter(function(m){ return m.status === "error" || (m.last_error && m.status !== "ok" && m.status !== "connected"); });
+      /* V2.9.8: a mail account warns only while its last failure is newer than its last successful read (search, fetch or
+         sync: PPHomeBrief.mailFailing), with the date of that failure */
+      var bad = (set.mail || []).filter(function(m){ return B.mailFailing(m); });
       // V2.9.2: each failing mail account by name, with a link to where it is fixed (Communication)
       /* V2.9.6: the real cause, not just "did not sync": iCloud refusing the app-specific password means a new one is needed
          (made at account.apple.com › Sign-In and Security › App-Specific Passwords), entered again in Communication */
-      bad.forEach(function(m){ var nm = m.label || (m.provider === "icloud" ? "iCloud Mail" : m.address || m.provider || "without a name"), since = m.last_sync_at ? " since " + new Date(m.last_sync_at).toLocaleDateString("en-GB", { day:"numeric", month:"short" }) : "";
+      bad.forEach(function(m){ var nm = m.label || (m.provider === "icloud" ? "iCloud Mail" : m.address || m.provider || "without a name"), fd = m.last_failed_at || m.last_sync_at, since = fd ? " on " + new Date(fd).toLocaleDateString("en-GB", { day:"numeric", month:"short" }) : "";
         var why = /password|accept|auth|login/i.test(String(m.last_error || "")) || m.status === "reconnect" ? ": " + (m.provider === "icloud" ? "iCloud" : "the server") + " no longer accepts the app password; make a new one and reconnect" : m.last_error ? ": " + String(m.last_error).slice(0, 90) : "";
-        waiting.push({ text:"the mail account " + nm + " has not synced" + since + why, go:"comm", label:"Reconnect in Communication" }); });
-      Object.keys(sync).forEach(function(k){ var s = sync[k]; if(s && s.service && B.failing(s) && !/^(garmin|spotify)$/.test(s.service) && !/bank|fin|gocardless|enable/i.test(s.service)) waiting.push("the " + s.service + " sync failed"); });
+        waiting.push({ text:"the mail account " + nm + " could not be read" + since + why, go:"comm", label:"Reconnect in Communication" }); });
+      Object.keys(sync).forEach(function(k){ var s = sync[k]; if(s && s.service && B.failing(s) && !B.manual(s.service) && !/^(garmin|spotify)$/.test(s.service) && !/bank|fin|gocardless|enable/i.test(s.service)) waiting.push("the " + s.service + " sync failed"); });
+      // V2.9.8: tasks waiting on someone longer than the days set in Settings (default 7)
+      if(isToday) B.waitingOver(d.items.filter(function(i){ return i.table === "actions"; }), today, ps.waiting_days).forEach(function(w){ waiting.push(w); });
       var main = isToday && d.mainId ? d.items.filter(function(i){ return i.id === d.mainId; })[0] : null;
       if(!isToday) waiting = [];
       var nowMin = now.getHours() * 60 + now.getMinutes();
@@ -22410,6 +22448,7 @@
     else if(act === "garminkey") garminMakeKey();
     else if(act === "hevysync") hevySyncNow();
     else if(act === "quiet") setQuietMode(arg === "on");
+    else if(act === "waitdays") setWaitDays();
     else if(act === "open"){ if(/^https:\/\/github\.com\//.test(String(arg))) window.open(arg, "_blank", "noopener"); }
     else if(act === "spotifyconnect") spotifyConnect();
     else if(act === "spotifysync") musicSyncNow().then(function(){ if(activeSection === "settings") renderSettings(); });
@@ -22504,7 +22543,6 @@
         { title:"My week", note:"Work days, work start and end, and the sleep window: what work hours and free hours are computed from. Until you set them, work hours are not counted and free hours say \u201cassumed\u201d.", items:[{ title:"Work days, work hours and sleep window", sub:"Time › My week", act:"go", arg:"time/myweek" }, { title:"Cash floor and shared accounts", sub:"Money › Accounts › Settings", act:"go", arg:"finance" }, { title:"Reminders on this device", sub:"Things › Reminders", act:"go", arg:"command" }] },
         quietSection(),
         healthCheckSection(),
-        healthSyncSection(),
         musicSettingsSection(),
         locationSettingsSection(),
         { title:"My data", items:[{ title:"Export everything", sub:"A file with all your planner data", act:"click", arg:"exportDataBtn" }, { title:"Trash", sub:"Archived items; nothing is deleted", act:"click", arg:"openTrashBtn" }] },
@@ -22515,15 +22553,26 @@
      row says why they are hidden and one tap turns it off. Nothing else hides a score. */
   var quietState = null;
   function quietSection(){
-    if(quietState == null && sb && currentUser){ quietState = "wait"; sb.from("planner_settings").select("quiet_mode").maybeSingle().then(function(r){ quietState = r.error ? "na" : !!(r.data && r.data.quiet_mode); if(activeSection === "settings") renderSettings(); }, function(){ quietState = "na"; }); }
+    if(quietState == null && sb && currentUser){ quietState = "wait"; sb.from("planner_settings").select("quiet_mode,waiting_days").maybeSingle().then(function(r){ quietState = r.error ? "na" : !!(r.data && r.data.quiet_mode); waitDaysSetting = r.data && r.data.waiting_days != null ? +r.data.waiting_days : 7; if(activeSection === "settings") renderSettings(); }, function(){ quietState = "na"; }); }
     var on = quietState === true;
     return { title:"Scores", note:"The pillar scores always show their numbers. Quiet mode hides them for as long as you want; the scores are still worked out and kept.", items:[
       quietState === "na" ? { title:"Quiet mode", sub:"Not ready on this database yet." } :
       on ? { title:"Quiet mode is on: the numbers are hidden", sub:"You switched it on here. Tap to turn it off and show the numbers again.", act:"quiet", arg:"off" } :
-        { title:"Quiet mode", sub:quietState === "wait" || quietState == null ? "Reading…" : "Off · the scores show their numbers. Tap to hide the numbers for a while.", act:"quiet", arg:"on" }
+        { title:"Quiet mode", sub:quietState === "wait" || quietState == null ? "Reading…" : "Off · the scores show their numbers. Tap to hide the numbers for a while.", act:"quiet", arg:"on" },
+      // V2.9.8: when a task waiting on someone starts to count (Admin's Waiting part, and What needs me)
+      { title:"Waiting counts after " + (waitDaysSetting == null ? 7 : waitDaysSetting) + " days", sub:"A task marked waiting on someone lowers Admin and shows in What needs me once it has waited longer than this. Tap to change.", act:"waitdays" }
     ] };
   }
   window.addEventListener("pp-score-change", function(){ quietState = null; if(homeHandles.character && activeSection === "character") homeHandles.character.update({ refresh:true }); });
+  var waitDaysSetting = null;
+  function setWaitDays(){
+    var v = prompt("After how many days should a waiting task count? (1 to 60)", String(waitDaysSetting == null ? 7 : waitDaysSetting));
+    if(v == null) return; var n = Math.round(+v); if(!(n >= 1 && n <= 60)){ toast("A number from 1 to 60, please"); return; }
+    sb.from("planner_settings").upsert({ user_id:currentUser.id, waiting_days:n }, { onConflict:"user_id" }).then(function(r){
+      if(r.error){ toast("Could not save: " + r.error.message); return; }
+      waitDaysSetting = n; toast("Waiting tasks count after " + n + " days"); if(window.PPScoreBar) window.PPScoreBar.refresh(); renderSettings();
+    });
+  }
   function setQuietMode(on){
     if(!window.PPScores || !sb) return;
     window.PPScores.setQuiet(sb, on).then(function(){ quietState = !!on; if(window.PPScoreBar) window.PPScoreBar.refresh(); toast(on ? "Quiet mode on: numbers hidden" : "Quiet mode off: numbers shown"); renderSettings(); },
@@ -22590,6 +22639,22 @@
   }
   // sync_status rows, read when Settings, Numbers, Home or Health need them (20 s cache)
   var syncStatus = null, syncStatusAt = 0, syncStatusWaiting = null;
+  /* V2.9.8: when each hand-read source was last saved, whatever wrote it (Claude through the connector or an old sync):
+     { garmin: newest health_daily write (ISO), hevy: date of the newest workout }. Cached for a minute. */
+  var sourceFresh = null, sourceFreshAt = 0;
+  function loadSourceFresh(force){
+    if(!force && sourceFresh && Date.now() - sourceFreshAt < 60000) return Promise.resolve(sourceFresh);
+    sourceFreshAt = Date.now();
+    var one = function(q){ return q.then(function(r){ return r.error ? null : r.data; }, function(){ return null; }); };
+    return Promise.all([
+      one(sb.from("health_daily").select("date,synced_at,updated_at").is("archived_at", null).order("updated_at", { ascending:false, nullsFirst:false }).limit(1)),
+      one(sb.from("workouts").select("date").is("archived_at", null).order("date", { ascending:false }).limit(1))
+    ]).then(function(r){
+      var h = (r[0] || [])[0], w = (r[1] || [])[0];
+      sourceFresh = { garmin:h ? (h.updated_at || h.synced_at || null) : null, hevy:w ? String(w.date).slice(0, 10) : null };
+      return sourceFresh;
+    });
+  }
   function loadSyncStatus(force){
     if(!force && syncStatus && Date.now() - syncStatusAt < 20000) return Promise.resolve(syncStatus);
     if(syncStatusWaiting && !force) return syncStatusWaiting;
@@ -22743,20 +22808,9 @@
   var GARMIN_RUN_URL = "https://github.com/majdmurad-mm/personal-planner/actions/workflows/garmin-sync.yml";
 
   /* ---------- Settings sections ---------- */
-  function healthSyncSection(){
-    loadSyncStatus().then(function(){ if(activeSection === "settings" && !healthSyncSection.drawn){ healthSyncSection.drawn = true; renderSettings(); } });
-    var g = syncStatus && syncStatus.garmin, key = syncStatus && syncStatus.keys && syncStatus.keys.garmin, items = [];
-    if(!syncStatus) return { title:"Health", items:[{ title:"Garmin sync", sub:"Reading…" }] };
-    // V2.9.1: a key problem is reported by the job through a ping (no key, only the reason), so it says exactly which
-    var keyWords = { key_rejected:"key not accepted", key_malformed:"the key in GitHub looks wrong", no_key:"no key in GitHub" };
-    if(syncFailing(g) && keyWords[g.reason_code]) items.push({ title:"⚠ Garmin sync: " + keyWords[g.reason_code], sub:g.reason + " · " + syncWhen(g.last_failed_at), act:"garminkey" });
-    else if(syncFailing(g)) items.push({ title:"⚠ " + g.reason, sub:"Failed " + syncWhen(g.last_failed_at) + (g.fail_streak > 1 ? " · " + g.fail_streak + " times in a row" : "") + (g.meta && g.meta.fail_days && g.meta.fail_days.length > 1 ? " · on " + g.meta.fail_days.length + " days" : "") });
-    items.push({ title:"Garmin sync: " + (g && g.last_ok_at ? "last ok " + syncWhen(g.last_ok_at) + (g.last_days ? " · " + g.last_days + (g.last_days === 1 ? " day" : " days") : "") : "not run yet"),
-      sub:"Twice a day, 09:00 and 17:00 (Berlin), from GitHub. " + (g && g.meta && g.meta.backfill_done_at ? "The gaps since 16 Oct are filled." : "The first run fills the gaps since 16 Oct.") });
-    items.push({ title:key ? "Make a new Garmin sync key" : "Make the Garmin sync key", sub:key ? "A key is set (" + syncDay(key.created_at) + (key.last_used_at ? ", last used " + syncWhen(key.last_used_at) : ", not used yet") + "). The new one replaces it." : "Shown once; it goes into GitHub as PLANNER_SYNC_KEY and can only write health data.", act:"garminkey" });
-    items.push({ title:"Run the Garmin sync now", sub:"Opens the workflow on GitHub › Run workflow", act:"open", arg:GARMIN_RUN_URL });
-    return { title:"Health", items:items };
-  }
+  /* V2.9.8: the Garmin sync section (key, run button, failures) is retired with the automatic sync; its code is in git
+     history (v2.9.7) and ROLLBACK.md says how to bring it back. Settings › Health check shows the quiet line instead. */
+  function healthSyncSection(){ return null; }
   /* V2.9.6: Settings › Health check, one list of every sync: last success, last failure with the plain reason, and the
      one thing that fixes it. Reads sync_status plus the tables each connection keeps (never a secret column). */
   var hcExtra = null, hcExtraAt = 0;
@@ -22766,14 +22820,15 @@
     var one = function(q){ return q.then(function(r){ return r.error ? null : r.data; }, function(){ return null; }); };
     var cnt = function(q){ return q.then(function(r){ return r.error ? null : (r.count || 0); }, function(){ return null; }); };
     Promise.all([
-      one(sb.from("comm_accounts").select("id,provider,address,label,status,last_error,last_sync_at").is("archived_at", null)),
+      one(sb.from("comm_accounts").select("id,provider,address,label,status,last_error,last_sync_at,last_ok_at,last_failed_at").is("archived_at", null)),
       one(sb.from("knowledge_sources").select("status,last_synced_at,last_error").is("archived_at", null)),
       one(sb.from("fin_imports").select("created_at,bank").order("created_at", { ascending:false }).limit(1)),
       one(sb.from("location_settings").select("paused,last_ping_at,post_day,post_count").maybeSingle()),
       cnt(sb.from("gps_pings").select("id", { count:"exact", head:true }).eq("source", "owntracks").gte("recorded_at", start)),
-      cnt(sb.from("location_visits").select("id", { count:"exact", head:true }).eq("source", "live").is("archived_at", null).gte("end_time", start))
+      cnt(sb.from("location_visits").select("id", { count:"exact", head:true }).eq("source", "live").is("archived_at", null).gte("end_time", start)),
+      loadSourceFresh(true)
     ]).then(function(r){
-      hcExtra = { mail:r[0] || [], onedrive:r[1] || [], bank:(r[2] || [])[0] || null, own:r[3], points:r[4], stays:r[5] };
+      hcExtra = { mail:r[0] || [], onedrive:r[1] || [], bank:(r[2] || [])[0] || null, own:r[3], points:r[4], stays:r[5], fresh:r[6] || {} };
       if(activeSection === "settings") renderSettings();
     });
   }
@@ -22794,16 +22849,11 @@
     var s = syncStatus || {}, x = hcExtra || {}, items = [];
     var ok = function(t){ return "✓ " + t; }, bad = function(t){ return "⚠ " + t; };
     var line = function(row, fallback){ var p = []; if(row && row.last_ok_at) p.push("last ok " + syncWhen(row.last_ok_at)); if(row && row.last_failed_at && syncFailing(row)) p.push("failed " + syncWhen(row.last_failed_at)); return p.join(" · ") || fallback; };
-    // Garmin
-    var g = s.garmin, gTest = !!(g && g.meta && g.meta.test);
-    if(syncFailing(g) && !gTest){
-      items.push({ title:bad("Garmin: " + (String(g.reason || "").replace(/^Garmin sync failed on [^:]+: /, "").split(". ")[0] || "the last run failed")), sub:line(g, "") + (g.fail_streak > 1 ? " · " + g.fail_streak + " times in a row" : "") });
-      (GARMIN_STEPS[g.reason_code] || GARMIN_STEPS.other).forEach(function(t, i, a){ var it = { title:(a.length > 1 ? (i + 1) + ". " : "") + t, sub:"" }; if(/sync key/.test(t)){ it.act = "garminkey"; it.sub = "Tap to make it (shown once)"; } else if(/^Run the Garmin sync/.test(t)){ it.act = "open"; it.arg = GARMIN_RUN_URL; it.sub = "Opens the workflow on GitHub › Run workflow"; } items.push(it); });
-    } else items.push({ title:ok("Garmin"), sub:line(g, "not run yet") + (gTest ? " · the last failure was a test" : "") + " · twice a day from GitHub" });
-    // Hevy
-    var h = s.hevy;
-    if(syncFailing(h)) items.push({ title:bad("Hevy: " + h.reason), sub:line(h, "") + " · then press Sync now", act:"hevysync" });
-    else items.push({ title:h && h.last_ok_at ? ok("Hevy") : "Hevy: not synced yet", sub:(h && h.last_ok_at ? line(h, "") + (h.detail && h.detail.created != null ? " · " + h.detail.created + " new last run" : "") : "Add HEVY_API_KEY in Supabase › Edge Functions › Secrets, then Sync now") + " · hourly · tap to sync now", act:"hevysync" });
+    /* V2.9.8: Garmin and Hevy are read by Claude in the browser and written through the connector (the automatic syncs
+       are switched off), so no failure, key or step list here: one quiet "last updated" line each */
+    var fr = x.fresh || {}, BB = window.PPHomeBrief;
+    items.push({ title:BB ? BB.sourceNote("garmin", fr.garmin) : "Garmin", sub:"Claude reads Garmin Connect and saves it here" });
+    items.push({ title:BB ? BB.sourceNote("hevy", fr.hevy) : "Hevy", sub:"Claude reads Hevy and saves each workout here" });
     // OwnTracks
     var own = x.own, posts = own && own.post_day === todayStr() ? own.post_count || 0 : 0;
     var ownSub = [x.points != null ? x.points + (x.points === 1 ? " point" : " points") + " today" : null, posts + (posts === 1 ? " post" : " posts") + " today", x.stays != null ? x.stays + (x.stays === 1 ? " stay" : " stays") + " today" : null, own && own.last_ping_at ? "last post " + syncWhen(own.last_ping_at) : null].filter(Boolean).join(" · ");
@@ -22824,12 +22874,12 @@
     // iCloud Mail and other mail accounts
     (x.mail || []).forEach(function(m){
       var nm = m.label || (m.provider === "icloud" ? "iCloud Mail" : m.address || m.provider || "Mail");
-      var stale = !m.last_sync_at || Date.now() - Date.parse(m.last_sync_at) > 2 * 864e5;
-      var pw = /password|accept|auth|login|credential/i.test(String(m.last_error || "")) || m.status === "reconnect";
-      if(m.status === "error" || m.status === "reconnect" || m.last_error || stale){
+      // V2.9.8: failing only while the last failure is newer than the last successful read (search, fetch or sync)
+      var pw = /password|accept|auth|login|credential/i.test(String(m.last_error || "")) || m.status === "reconnect", lastOk = m.last_ok_at || m.last_sync_at;
+      if(window.PPHomeBrief.mailFailing(m)){
         var why = pw ? (m.provider === "icloud" ? "iCloud no longer accepts the app-specific password" : "the server no longer accepts the password") : (m.last_error ? String(m.last_error).slice(0, 120) : "no sync for a while");
-        items.push({ title:bad(nm + ": " + why), sub:(m.last_sync_at ? "last ok " + syncWhen(m.last_sync_at) : "never synced") + (m.provider === "icloud" ? " · make a new app-specific password at account.apple.com › Sign-In and Security, then reconnect in Communication" : " · reconnect in Communication"), act:"go", arg:"comm" });
-      } else items.push({ title:ok(nm), sub:"last ok " + syncWhen(m.last_sync_at), act:"go", arg:"comm" });
+        items.push({ title:bad(nm + ": " + why), sub:"failed " + syncWhen(m.last_failed_at || m.last_sync_at) + (lastOk ? " · last read ok " + syncWhen(lastOk) : "") + (m.provider === "icloud" ? " · make a new app-specific password at account.apple.com › Sign-In and Security, then reconnect in Communication" : " · reconnect in Communication"), act:"go", arg:"comm" });
+      } else items.push({ title:ok(nm), sub:lastOk ? "last read ok " + syncWhen(lastOk) : "not read yet", act:"go", arg:"comm" });
     });
     // OneDrive
     var od = x.onedrive || [];
@@ -23075,7 +23125,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "20", workLoading = null, workHandle = null;
+  var WORK_VER = "21", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap && window.PPTree && window.PPColour) return Promise.resolve();
     if(workLoading) return workLoading;
@@ -23095,7 +23145,7 @@
       rows(sb.from("links").select("id,from_kind,from_id,to_kind,to_id,archived_at").in("from_kind", ["project", "goal"]).is("archived_at", null)),
       rows(sb.from("milestones").select("id,title,date,year,month,sort_date,project_id,archived_at").not("project_id", "is", null).is("archived_at", null)),
       rows(sb.from("fin_invoices").select("id,project_id,title,client,due_on,due_precision,amount,status,archived_at").is("archived_at", null)),
-      rows(sb.from("comm_accounts").select("id,provider,label,status,last_error,last_sync_at,archived_at"))
+      rows(sb.from("comm_accounts").select("id,provider,label,status,last_error,last_sync_at,last_ok_at,last_failed_at,archived_at"))
     ]);
     var links = got[5], ids = function(k){ return links.filter(function(l){ return l.to_kind === k; }).map(function(l){ return l.to_id; }); };
     var mIds = ids("email"), dIds = ids("document"), nIds = ids("note");
@@ -23264,7 +23314,7 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
-  var DAY_VER = "14", dayLoading = null, dayHandle = null, dayLog = null;
+  var DAY_VER = "15", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore && window.PPMood && window.PPPillars && window.PPPlaces && window.PPDayTimeline && window.PPDayMap) return Promise.resolve();
     if(dayLoading) return dayLoading;

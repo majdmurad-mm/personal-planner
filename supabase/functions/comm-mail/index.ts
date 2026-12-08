@@ -187,10 +187,11 @@ async function syncAccount(acc: any, budget = PER_RUN): Promise<{ added: number;
       await db.from("comm_accounts").update({ state }).eq("id", acc.id);
       if (more) break;
     }
-    await db.from("comm_accounts").update({ status: "ok", last_error: null, last_sync_at: new Date().toISOString(), state }).eq("id", acc.id);
+    const at = new Date().toISOString();
+    await db.from("comm_accounts").update({ status: "ok", last_error: null, last_sync_at: at, last_ok_at: at, last_ok_via: "sync", state }).eq("id", acc.id);
   } catch (e) {
     const rc = e instanceof Reconnect;
-    await db.from("comm_accounts").update({ status: rc ? "reconnect" : "error", last_error: String((e as Error).message || e).slice(0, 300), state }).eq("id", acc.id);
+    await db.from("comm_accounts").update({ status: rc ? "reconnect" : "error", last_error: String((e as Error).message || e).slice(0, 300), last_failed_at: new Date().toISOString(), last_failed_via: "sync", state }).eq("id", acc.id);
     if (rc) throw e;
     throw e;
   } finally { if (c) { try { await c.logout(); } catch { /* closed */ } } }
@@ -225,11 +226,23 @@ async function mailAccount(uid: string, via: string): Promise<{ acc?: any; pass?
   if (p.error || !p.data) return { error: "iCloud Mail needs to be connected again on the Communication page.", status: 409 };
   return { acc: a.data, pass: p.data as string };
 }
+/* V2.9.8: the mail status follows the last successful read (search, fetch, attachment or sync), not an old failure.
+   Every read that reaches iCloud marks the account ok with last_ok_at; a read that iCloud refuses marks
+   last_failed_at with the reason. The page and the connector warn only while last_failed_at is newer than last_ok_at. */
+async function readOk(id: string, via: string) {
+  const now = new Date().toISOString();
+  await db.from("comm_accounts").update({ status: "ok", last_error: null, last_ok_at: now, last_ok_via: via }).eq("id", id).then(() => null, () => null);
+}
+async function readFailed(id: string, e: unknown, via: string) {
+  const rc = e instanceof Reconnect;
+  await db.from("comm_accounts").update({ status: rc ? "reconnect" : "error", last_error: String((e as Error)?.message || e).slice(0, 300), last_failed_at: new Date().toISOString(), last_failed_via: via }).eq("id", id).then(() => null, () => null);
+}
 // deno-lint-ignore no-explicit-any
 async function withMail<T>(req: Request, uid: string, via: string, fn: (c: any) => Promise<T>): Promise<Response> {
   const A = await mailAccount(uid, via); if (A.error) return json(req, { error: A.error }, A.status || 500);
-  const c = await open(A.acc.address, A.pass!);
-  try { return json(req, await fn(c)); } finally { try { await c.logout(); } catch { /* closed */ } }
+  let c;
+  try { c = await open(A.acc.address, A.pass!); } catch (e) { await readFailed(A.acc.id, e, via === "connector" ? "claude" : "page"); throw e; }
+  try { const out = await fn(c); await readOk(A.acc.id, via === "connector" ? "claude" : "page"); return json(req, out); } finally { try { await c.logout(); } catch { /* closed */ } }
 }
 async function mailFolders(req: Request, uid: string, via: string) {
   // deno-lint-ignore no-explicit-any
@@ -372,7 +385,7 @@ async function connect(req: Request, uid: string) {
   }
   const s = await db.rpc("comm_secret_set", { p_account: id, p_secret: pass });
   if (s.error) return json(req, { error: "Could not store the password safely: " + s.error.message }, 500);
-  await db.from("comm_accounts").update({ status: "ok", last_error: null }).eq("id", id);
+  await db.from("comm_accounts").update({ status: "ok", last_error: null, last_ok_at: new Date().toISOString(), last_ok_via: "connect" }).eq("id", id);
   return json(req, { ok: true, id });
 }
 async function syncNow(req: Request, uid: string) {
@@ -394,7 +407,9 @@ async function body(req: Request, uid: string) {
   const pass = await db.rpc("comm_secret_get", { p_account: m.data.account_id });
   if (!acc.data || pass.error || !pass.data) return json(req, { error: "iCloud Mail needs to be connected again", reconnect: true }, 409);
   const parts = m.data.external_id.split(":"), uidNo = parts.pop()!, uv = parts.pop()!, path = parts.join(":");
-  const c = await open(acc.data.address, pass.data as string);
+  let c;
+  try { c = await open(acc.data.address, pass.data as string); } catch (e) { await readFailed(acc.data.id, e, "page"); throw e; }
+  await readOk(acc.data.id, "page");
   try {
     const lock = await c.getMailboxLock(path, { readOnly: true });
     try {
@@ -446,7 +461,11 @@ Deno.serve(async (req) => {
     if (path === "/probe" && req.method === "GET") return await probe(req);
     if (path === "/cron/sync") {
       if (!(await cronOk(req))) return json(req, { error: "unauthorized" }, 401);
-      const a = await db.from("comm_accounts").select("*").eq("provider", "icloud").is("archived_at", null).neq("status", "reconnect");
+      /* V2.9.8: an account marked "reconnect" is tried again once an hour (it used to be skipped for good, so a passing
+         refusal on 17 Nov stayed on screen while mail search worked); the others every run */
+      const hourly = new Date().getUTCMinutes() < 10;
+      const a = hourly ? await db.from("comm_accounts").select("*").eq("provider", "icloud").is("archived_at", null)
+        : await db.from("comm_accounts").select("*").eq("provider", "icloud").is("archived_at", null).neq("status", "reconnect");
       let added = 0; for (const acc of a.data || []) { try { added += (await syncAccount(acc)).added; } catch { /* recorded on the account */ } }
       return json(req, { ok: true, accounts: (a.data || []).length, added });
     }

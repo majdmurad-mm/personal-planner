@@ -1,3 +1,19 @@
+# Rolling back V2.9.8: honest warnings, Admin waiting, scanned letters (written 8 Dec 2026, not run)
+
+`live-before-v2.9.8` (= `v2.9.7-live`) is the live state before this round; `v2.9.8-live` is what went live.
+
+1. Website and functions: `git revert <the V2.9.8 commit>` and push, or move master back to `live-before-v2.9.8` and push.
+   Pages and every edge function redeploy; the connector goes back to 2.19.0 and the Garmin/Hevy warnings return.
+2. Database: `supabase/migrations/rollback/20261228060100_v298_waiting_mail_ocr.down.sql` schedules the `hevy-sync` job
+   again (from `backup_20261228.cron_job`). The new columns (`comm_accounts.last_ok_*` / `last_failed_*`,
+   `actions.waiting_on` / `waiting_since`, `planner_settings.waiting_days`) are kept; the old code ignores them.
+3. Garmin nightly: uncomment the `schedule:` lines in `.github/workflows/garmin-sync.yml`.
+4. OCR results live in `knowledge_items.meta` and `knowledge_chunks`; the old code reads the chunks and ignores the
+   meta. To switch reading off: `knowledge_source` `set_privacy` with `ocr: false`.
+5. Copied first into `backup_20261228` (`20261228060000_v298_backup.sql`): sync_status, comm_accounts, actions,
+   planner_settings, knowledge_sources, knowledge_items, knowledge_chunks, health_daily, cron jobs and a schema
+   snapshot. The full data export is `backups/production-backup-2026-12-08-v298.json` (not in git).
+
 # Rolling back V2.9.7: scores always show, Home in two slabs (written 7 Dec 2026, not run)
 
 `live-before-v2.9.7` (= `v2.9.6-live`) is the live state before this round; `v2.9.7-live` is what went live.

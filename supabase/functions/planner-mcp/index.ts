@@ -538,13 +538,13 @@ async function homeBrief(c: { date: string; evs: any[]; due: any[]; overdue: any
   // deno-lint-ignore no-explicit-any
   const rows = async (q: any) => { try { const r = await q; return r.error ? [] : (r.data || []); } catch { return []; } };
   const mon = B.monday(today), from = B.addDays(mon, -7 * B.WEEKS), yday = B.addDays(today, -1) + "T00:00:00";
-  const [sRaw, tRaw, spend, moments, pillars, props, mail, summaries, newExp, newTrips, newArtists, hs, stats] = await Promise.all([
+  const [sRaw, tRaw, spend, moments, pillars, props, mail, summaries, newExp, newTrips, newArtists, hs, stats, waitingTasks, pset] = await Promise.all([
     spiritRaw(60).catch(() => null), timeRaw().catch(() => null),
     rows(owned("fin_transactions").select("date,amount,kind,internal,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
     rows(owned("person_moments").select("date,person_id,is_contact,kind,archived_at").is("archived_at", null).gte("date", from).limit(5000)),
     pillarRows().catch(() => PPPillars.LIST),
     rows(owned("agent_proposals").select("id,status").eq("status", "pending")),
-    rows(owned("comm_accounts").select("id,provider,address,label,status,last_error,archived_at").is("archived_at", null)),
+    rows(owned("comm_accounts").select("id,provider,address,label,status,last_error,last_ok_at,last_failed_at,archived_at").is("archived_at", null)),
     rows(owned("day_summaries").select("date,cards,archived_at").is("archived_at", null).eq("date", today)),
     // V2.9.2: since yesterday goes by the date a thing happened, not the date its record was saved
     rows(owned("experiences").select("id,title,date,status,created_at,archived_at").is("archived_at", null).gte("date", B.addDays(today, -1)).lte("date", today)),
@@ -552,6 +552,9 @@ async function homeBrief(c: { date: string; evs: any[]; due: any[]; overdue: any
     rows(owned("music_artists").select("name,first_played_at").gte("first_played_at", yday).limit(5)),
     healthScoreNow().catch(() => null),
     pillarStatsNow().catch(() => ({})),
+    // V2.9.8: tasks waiting on someone, and after how many days they count
+    rows(owned("actions").select("id,title,done,status,waiting_on,waiting_since,status_changed_at,archived_at").eq("status", "waiting").eq("done", false).is("archived_at", null)),
+    rows(owned("planner_settings").select("waiting_days").limit(1)),
   ]);
   // 1. how am I
   let mood = null, curveWord = null;
@@ -569,13 +572,17 @@ async function homeBrief(c: { date: string; evs: any[]; due: any[]; overdue: any
   const waiting: any[] = [];
   if (props.length) waiting.push(props.length + (props.length === 1 ? " suggestion to approve" : " suggestions to approve"));
   // deno-lint-ignore no-explicit-any
-  const badMail = (mail as any[]).filter((m) => m.status === "error" || (m.last_error && m.status !== "ok" && m.status !== "connected"));
+  // V2.9.8: tasks waiting on someone longer than the days set in Settings
+  // deno-lint-ignore no-explicit-any
+  B.waitingOver(waitingTasks as any[], today, ((pset as any[])[0] || {}).waiting_days).forEach((w: any) => waiting.push(w));
+  // V2.9.8: only a current failure (newer than the last successful read), with its date
+  const badMail = (mail as any[]).filter((m) => B.mailFailing(m));
   // V2.9.2: each failing mail account by name, with where it is fixed (Communication)
   // deno-lint-ignore no-explicit-any
-  (badMail as any[]).forEach((m) => waiting.push({ text: "the mail account " + (m.label || m.address || m.provider || "without a name") + " did not sync", go: "comm", label: "Fix in Communication" }));
+  (badMail as any[]).forEach((m) => waiting.push({ text: "the mail account " + (m.label || m.address || m.provider || "without a name") + " could not be read" + (m.last_failed_at ? " on " + new Date(m.last_failed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Berlin" }) : ""), go: "comm", label: "Fix in Communication" }));
   const syncLine = B.syncProblem(c.sync);
   // deno-lint-ignore no-explicit-any
-  (c.sync || []).forEach((s: any) => { if (B.failing(s) && !/^(garmin|spotify)$/.test(s.service) && !/bank|fin|gocardless|enable/i.test(s.service)) waiting.push("the " + s.service + " sync failed"); });
+  (c.sync || []).forEach((s: any) => { if (B.failing(s) && !B.manual(s.service) && !/^(garmin|spotify)$/.test(s.service) && !/bank|fin|gocardless|enable/i.test(s.service)) waiting.push("the " + s.service + " sync failed"); });
   const needs = B.needsMe({ today, nowMin: today === now.today ? now.nowMin : null, occs, overdue: c.overdue.map((a) => ({ id: a.id, title: a.title, date: a.date, priority: a.priority, pillar: P.of(a) })), work, waiting, main: c.main ? { id: c.main.id, title: c.main.title } : null });
   // 3. the week by pillar
   const week = B.week({ today, pillars, stats, raw: { workouts: tRaw ? tRaw.workouts : [], spend, moments, experiences: sRaw ? sRaw.experiences : [], actions: tRaw ? tRaw.actions : [], projects: tRaw ? tRaw.projects : [], goals: tRaw ? tRaw.goals : [], T: tRaw }, T: PPTime });
@@ -610,7 +617,8 @@ tool("get_today_overview", {
     ]);
     // V2.8: a sync that failed after its last success is part of the morning overview
     // deno-lint-ignore no-explicit-any
-    const syncNotices = (((syncR && syncR.data) || []) as any[]).filter((s) => s.fail_streak > 0 && s.reason && (!s.last_ok_at || s.last_failed_at > s.last_ok_at))
+    // V2.9.8: never Garmin or Hevy (read by Claude in the browser now; their automatic syncs are off)
+    const syncNotices = (((syncR && syncR.data) || []) as any[]).filter((s) => !PPHomeBrief.manual(s.service) && s.fail_streak > 0 && s.reason && (!s.last_ok_at || s.last_failed_at > s.last_ok_at))
       .map((s) => ({ service: s.service, notice: s.reason, failuresInARow: s.fail_streak }));
     if (actionsR.error) return fail(actionsR.error.message);
     const acts = (actionsR.data || []).filter((a: any) => !a.archived_at && !a.someday);
@@ -2303,7 +2311,9 @@ tool("read_scans", {
         else if (!has) { why = "no text at all (probably a scan)"; rank = 1; }
         else if (total && has < total * 0.8) { why = has + " of " + total + " pages have text"; rank = 2; }
         else if (/not read/i.test(String((r.meta && r.meta.note) || ""))) { why = "some scanned pages were skipped"; rank = 3; }
-        else if (r.meta && r.meta.ocr) { why = "its text came from quick OCR in the browser and may be weak"; rank = 5; }
+        // V2.9.8: text recognition keeps a confidence per page: only the poorly read pages are worth your reading
+        else if (r.meta && r.meta.ocr && Array.isArray(r.meta.ocr.poor) && r.meta.ocr.poor.length) { why = "text recognition read page" + (r.meta.ocr.poor.length === 1 ? " " : "s ") + scanRange(r.meta.ocr.poor) + " poorly"; rank = 2; }
+        else if (r.meta && r.meta.ocr && !Array.isArray(r.meta.ocr.poor)) { why = "its text came from quick OCR in the browser and may be weak"; rank = 5; }
         return why ? { id: r.id, title: r.title, zone: r.zone, type: r.type, folder: r.remote_path || (r.meta && r.meta.folder) || undefined, pages: total || undefined, pagesWithText: has, why, rank, readByClaude: done ? scanRange(done.pages || []) : undefined } : null;
       }).filter(Boolean).sort((x: any, y: any) => x.rank - y.rank).slice(0, a.limit || 30).map(({ rank: _r, ...x }: any) => x);
       return ok({ count: rows.length, items: rows, next: rows.length ? "Call read_scans with an id to see its pages." : "Nothing needs reading: every readable scan has text." });
@@ -4230,7 +4240,11 @@ async function healthUpsert(
     return { id: ins.data.id, result: "created", changed: Object.keys(patch) };
   }
   const changed = Object.keys(patch).filter((k) => !sameVal(existing[k], patch[k]));
-  if (!changed.length) return { id: existing.id, result: "unchanged", changed: [] };
+  if (!changed.length) {
+    // V2.9.8: a re-read that changes nothing still says the day was read now (so a topped-up day is not left partial)
+    if (stamps.includes("synced_at")) await db.from(table).update({ synced_at: new Date().toISOString() }).eq("id", existing.id).eq("user_id", OWNER);
+    return { id: existing.id, result: "unchanged", changed: [] };
+  }
   const upd: Record<string, unknown> = {};
   changed.forEach((k) => { upd[k] = patch[k]; });
   const now = new Date().toISOString();
@@ -4294,9 +4308,9 @@ tool("upsert_health_day", {
     const since = addDays(berlinToday(), -6);
     // deno-lint-ignore no-explicit-any
     const recent = (((await owned("health_daily").gte("date", since).lt("date", berlinToday()).is("archived_at", null).select("date,synced_at")).data) || []) as any[];
-    const partial = recent.filter((x) => !x.synced_at || new Date(x.synced_at).getTime() < PPPlaces.dayStart(addDays(String(x.date).slice(0, 10), 1))).map((x) => String(x.date).slice(0, 10)).sort();
+    const partial = recent.filter((x) => PPHomeBrief.isPartial(x.date, x.synced_at, berlinToday(), PPPlaces.dayStart)).map((x) => String(x.date).slice(0, 10)).sort();
     return ok({ ok: true, date, result: r.result, changed: r.changed, stillEmpty: stillEmpty.length ? stillEmpty : undefined,
-      partial_days: partial.length ? partial : undefined, note: partial.length ? "These past days were last synced before they ended: read them again from Garmin and send them (steps, stress, body battery and the series)." : undefined });
+      partial_days: partial.length ? partial : undefined, note: partial.length ? "These past days were last written before 17:00 that day: read them again from Garmin and send them (steps, stress, body battery and the series)." : undefined });
   },
 });
 
@@ -5515,7 +5529,7 @@ function itemOut(row: any, table: string, openDeps?: Set<string>) {
   const kind = ccKind(row, table), hasDone = kind === "task" || kind === "deadline";
   const start = hhmm(row.time_of_day), dur = row.duration_minutes || null, deps = table === "actions" ? (row.dependencies || []).map((d: { id: string }) => d.id) : [];
   return {
-    id: row.id, kind, title: row.title, notes: row.notes_md || "", ...(table === "actions" && row.status === "waiting" ? { waiting: true } : {}),
+    id: row.id, kind, title: row.title, notes: row.notes_md || "", ...(table === "actions" && row.status === "waiting" ? { waiting: true, waiting_on: row.waiting_on || null, waiting_since: row.waiting_since || (row.status_changed_at ? String(row.status_changed_at).slice(0, 10) : null) } : {}),
     area: row.category || null, secondaryAreas: row.secondary_categories || [],
     goalId: table === "actions" && row.parent_type === "goal" ? row.parent_id : null,
     projectId: table === "actions" && row.parent_type === "project" ? row.parent_id : null,
@@ -5617,8 +5631,8 @@ function statusPatch(status: string, row: any, table: string): Record<string, un
   if (table === "events") { if (status === "done" || status === "someday") return "an event has no " + status + " state"; return p; }
   if (status === "someday") { p.someday = true; p.date = null; p.time_of_day = null; }
   else if (status === "done") { if (row.recurrence) return "a repeating task is ticked off per date: use set_done (kind item) with the date"; p.done = true; p.someday = false; }
-  else if (status === "waiting") { p.done = false; p.someday = false; p.status = "waiting"; }
-  else { p.done = false; p.someday = false; if (table === "actions") p.status = "open"; }
+  else if (status === "waiting") { p.done = false; p.someday = false; p.status = "waiting"; if (!row.waiting_since || row.status !== "waiting") p.waiting_since = berlinToday(); }
+  else { p.done = false; p.someday = false; if (table === "actions") { p.status = "open"; if (row.status === "waiting") { p.waiting_on = null; p.waiting_since = null; } } }
   return p;
 }
 // deno-lint-ignore no-explicit-any
@@ -5651,6 +5665,13 @@ async function itemEdit(id: string, a: any): Promise<{ item?: any; error?: strin
   const built = await itemRow(a, f.table, f.row); if (built.error) return { error: built.error };
   const patch = built.row!;
   if (a.status) { const sp = statusPatch(a.status, f.row, f.table); if (typeof sp === "string") return { error: sp }; Object.assign(patch, sp); }
+  // V2.9.8: waiting on someone: who and since when (setting either marks the task waiting)
+  if (a.waiting_on !== undefined || a.waiting_since !== undefined) {
+    if (f.table !== "actions") return { error: "only a task can wait on someone" };
+    if (a.waiting_on !== undefined) patch.waiting_on = a.waiting_on ? String(a.waiting_on).trim().slice(0, 120) : null;
+    if (a.waiting_since !== undefined) patch.waiting_since = a.waiting_since || null;
+    if (!a.status && f.row.status !== "waiting" && (a.waiting_on || a.waiting_since)) { patch.status = "waiting"; patch.done = false; if (patch.waiting_since === undefined && !f.row.waiting_since) patch.waiting_since = berlinToday(); }
+  }
   if (a.date && f.table === "actions" && patch.someday === undefined && f.row.someday) patch.someday = false;
   if (!Object.keys(patch).length) return { error: "nothing to change: pass at least one field" };
   const up = await safeWrite((p) => db.from(f.table).update(p).eq("id", id).eq("user_id", OWNER), patch);
@@ -5666,8 +5687,10 @@ tool("create_item", {
   handler: async (a: Record<string, unknown>) => itemResult(await itemCreate(a)),
 });
 tool("edit_item", {
-  description: "Change any field of an item (task, event, deadline or block). Only the fields you pass change. status: open | done | archived | someday (done for a repeating task needs set_done (kind item) with a date). To move one date of a repeating item use recurrence (action edit_occurrence) or recurrence (action skip). Returns the full item.",
-  inputSchema: z.object({ id: ITEM_ID, kind: z.enum(ITEM_KINDS).optional().describe("task, deadline and block can switch between each other; event cannot"), status: z.enum(ITEM_EDIT_STATUS).optional().describe("waiting: open, but waiting on someone or something"), ...ITEM_FIELDS }),
+  description: "Change any field of an item (task, event, deadline or block). Only the fields you pass change. status: open | waiting | done | archived | someday. V2.9.8: waiting means waiting on someone: pass waiting_on (who: a person or company) and waiting_since (the day it started; today when left out); a waiting task lowers Admin and shows in What needs me after the days set in Settings (default 7); status open clears both (done for a repeating task needs set_done (kind item) with a date). To move one date of a repeating item use recurrence (action edit_occurrence) or recurrence (action skip). Returns the full item.",
+  inputSchema: z.object({ id: ITEM_ID, kind: z.enum(ITEM_KINDS).optional().describe("task, deadline and block can switch between each other; event cannot"), status: z.enum(ITEM_EDIT_STATUS).optional().describe("waiting: open, but waiting on someone or something"), ...ITEM_FIELDS,
+    waiting_on: z.string().max(120).nullable().optional().describe("V2.9.8: who the task waits on (a person or company); setting it marks the task waiting"),
+    waiting_since: DAY.nullable().optional().describe("V2.9.8: since when it waits (YYYY-MM-DD); today when marked waiting without one") }),
   handler: async (a: Record<string, unknown>) => { const { id, ...rest } = a; return itemResult(await itemEdit(String(id), rest)); },
 });
 tool("get_item", {
@@ -6310,7 +6333,7 @@ tool("get_communication_status", {
   description: "Which message sources are connected on the Communication page (iCloud Mail, WhatsApp): status, last sync, any error, how many messages and how many unread, and whether Claude may read them.",
   inputSchema: z.object({}),
   handler: async () => {
-    const a = await db.from("comm_accounts").select("id,provider,address,label,status,last_error,last_sync_at,claude_access").eq("user_id", OWNER).is("archived_at", null);
+    const a = await db.from("comm_accounts").select("id,provider,address,label,status,last_error,last_sync_at,last_ok_at,last_ok_via,last_failed_at,claude_access").eq("user_id", OWNER).is("archived_at", null);
     if (a.error) return fail(a.error.message + COMM_HINT);
     const out = [];
     for (const x of a.data || []) {
@@ -6318,7 +6341,8 @@ tool("get_communication_status", {
         db.from("comm_messages").select("id", { count: "exact", head: true }).eq("account_id", x.id).is("archived_at", null),
         db.from("comm_messages").select("id", { count: "exact", head: true }).eq("account_id", x.id).is("archived_at", null).eq("unread", true),
       ]);
-      out.push({ source: x.provider === "icloud" ? "iCloud Mail" : "WhatsApp", address: x.provider === "icloud" ? x.address : undefined, status: x.status, lastSync: x.last_sync_at, error: x.last_error || undefined, messages: n.count || 0, unread: u.count || 0, claudeMayRead: x.claude_access });
+      const failing = PPHomeBrief.mailFailing(x);
+      out.push({ source: x.provider === "icloud" ? "iCloud Mail" : "WhatsApp", address: x.provider === "icloud" ? x.address : undefined, status: failing ? x.status : "ok", lastSync: x.last_sync_at, lastRead: x.last_ok_at || undefined, lastReadBy: x.last_ok_via || undefined, failedAt: failing ? x.last_failed_at || undefined : undefined, error: failing ? x.last_error || undefined : undefined, messages: n.count || 0, unread: u.count || 0, claudeMayRead: x.claude_access });
     }
     return ok({ sources: out, note: out.length ? undefined : "Nothing connected yet. iCloud Mail is connected on the Communication page; WhatsApp is saved by Claude on the desktop with save_whatsapp_chat." });
   },
@@ -6403,8 +6427,9 @@ function hevyStatus(j: any, ss: any, w: any) {
   // deno-lint-ignore no-explicit-any
   const s = ((ss || []) as any[]).find((x) => x.service === "hevy"), d = (s && s.detail) || {};
   const latest = w && w[0] ? { date: String(w[0].date).slice(0, 10), saved: w[0].updated_at, source: w[0].source } : null;
-  if (!s) return { last_run: null, last_workout: latest, note: "the hourly Hevy sync has not run yet (HEVY_API_KEY in Supabase › Edge Functions › Secrets)" };
-  return { ...(j || {}), last_run: s.last_attempt_at || s.last_ok_at || null, last_workout: d.last_workout || latest, last_run_counts: { new: d.created || 0, changed: d.updated || 0, archived: d.archived || 0 } };
+  // V2.9.8: the hourly sync is switched off; Claude reads Hevy in the browser. Only when the last workout was saved, no failure or key note.
+  void j; void d;
+  return { automatic_sync: "off", last_workout: latest, note_line: PPHomeBrief.sourceNote("hevy", latest && latest.date), how: "Claude reads Hevy in the browser and saves each workout with upsert_health (kind workout)", last_automatic_run: s ? s.last_ok_at || null : null };
 }
 /* V2.9.6: OwnTracks today: distinct fixes, posts received and the stays they make (so "points arrive but do not group"
    shows). Counts only, never a position. */
@@ -6417,7 +6442,7 @@ async function owntracksToday(l: any) {
   return { last_point: l.last_ping_at || null, paused: !!l.paused, points_today: pts.count ?? null, posts_today: l.post_day === today ? (l.post_count || 0) : 0, stays_today: stays };
 }
 tool("get_sync_status", {
-  description: "When each source last synced. V2.8: garmin.nightly and spotify say when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data; V2.9.1 also: no sync key in the GitHub secret, the key looks wrong, the planner did not accept the key, no Garmin tokens) with what to do, how many failures in a row and on how many separate days (failure_days); the Garmin sync runs at 09:00 and 17:00 Berlin; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
+  description: "When each source last synced or was last updated. V2.9.8: Garmin and Hevy are read by Claude in the browser (their automatic syncs are off): garmin and hevy give only note_line ('Garmin · last updated 8 Dec, 17:40', 'Hevy · last workout 7 Dec'), the latest day and the past days still partial (last written before 17:00 that day); no failure or key notice for them. V2.8: spotify says when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data; V2.9.1 also: no sync key in the GitHub secret, the key looks wrong, the planner did not accept the key, no Garmin tokens) with what to do, how many failures in a row and on how many separate days (failure_days); the Garmin sync runs at 09:00 and 17:00 Berlin; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
   inputSchema: z.object({}),
   handler: async () => {
     // deno-lint-ignore no-explicit-any
@@ -6436,12 +6461,14 @@ tool("get_sync_status", {
       const failing = s.fail_streak > 0 && (!s.last_ok_at || s.last_failed_at > s.last_ok_at);
       return { last_ok: s.last_ok_at, last_failure: s.last_failed_at, failure_reason: failing ? s.reason_code : undefined, notice: failing ? s.reason : undefined, failures_in_a_row: s.fail_streak || 0, failure_days: failing && s.meta && Array.isArray(s.meta.fail_days) ? s.meta.fail_days.length : undefined, last_count: s.last_days, detail: s.detail || undefined }; };
     // deno-lint-ignore no-explicit-any
-    const hs = (h || []) as any[], partial = hs.filter((x) => String(x.date).slice(0, 10) < berlinToday() && (!x.synced_at || new Date(x.synced_at).getTime() < PPPlaces.dayStart(addDays(String(x.date).slice(0, 10), 1)))).map((x) => String(x.date).slice(0, 10));
+    // V2.9.8: a past day is partial only when it was last written before 17:00 that day (PPHomeBrief.isPartial)
+    const hs = (h || []) as any[], partial = hs.filter((x) => PPHomeBrief.isPartial(x.date, x.synced_at, berlinToday(), PPPlaces.dayStart)).map((x) => String(x.date).slice(0, 10));
     return ok({
-      garmin_nightly: job("garmin") || { note: "the Garmin sync (09:00 and 17:00 Berlin) has not reported yet: no run has reached the planner. Check that PLANNER_SYNC_KEY and GARMIN_TOKENS are set in GitHub and start a run." },
+      // V2.9.8: the Garmin job is switched off; Claude reads Garmin Connect in the browser. No failure or key notice.
+      garmin_nightly: { automatic_sync: "off", how: "Claude reads Garmin Connect in the browser and saves each day with upsert_health (kind day)", last_automatic_run: (job("garmin") as any)?.last_ok ?? null },
       spotify: job("spotify") || { note: "Spotify is not connected yet" },
       timeline: job("timeline"),
-      garmin: hs.length ? { last_sync: hs[0].synced_at, latest_day: String(hs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0].date).slice(0, 10), partial_days: partial.length ? partial : undefined } : null,
+      garmin: hs.length ? { last_updated: hs[0].synced_at, last_sync: hs[0].synced_at, note_line: PPHomeBrief.sourceNote("garmin", hs[0].synced_at), latest_day: String(hs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0].date).slice(0, 10), partial_days: partial.length ? partial : undefined } : { note_line: PPHomeBrief.sourceNote("garmin", null) },
       hevy: hevyStatus(job("hevy"), ss, w),
       owntracks: l ? await owntracksToday(l) : { last_point: null, note: "not set up yet" },
       bank: f && f[0] ? { last_import: f[0].created_at } : null,
@@ -6460,9 +6487,9 @@ tool("add_knowledge_source", {
   handler: (a: Record<string, unknown>) => odCall("/sources/add", { folderId: a.folder_id, privacy: a.privacy, zone: a.zone, includeSubfolders: a.include_subfolders, fileTypes: a.file_types, excludes: a.excludes, maxIndexMb: a.max_index_mb }),
 });
 tool("set_source_privacy", {
-  description: "Change a source's privacy level, its per-subfolder overrides ({ \"Sub/Folder\": \"private\" }), its zone or its filters. Lowering a level removes text that is no longer allowed; the folder is walked again.",
-  inputSchema: z.object({ source_id: z.string(), privacy: OD_PRIVACY.optional(), overrides: z.record(z.string(), z.enum(["index", "links", "private"])).optional(), zone: z.string().regex(/^[a-z][a-z0-9_-]{1,29}$/).optional(), include_subfolders: z.boolean().optional(), file_types: z.array(z.string()).max(40).optional(), excludes: z.array(z.string()).max(40).optional(), max_index_mb: z.number().int().min(1).max(500).optional() }),
-  handler: (a: Record<string, unknown>) => odCall("/sources/update", { id: a.source_id, privacy: a.privacy, overrides: a.overrides, zone: a.zone, includeSubfolders: a.include_subfolders, fileTypes: a.file_types, excludes: a.excludes, maxIndexMb: a.max_index_mb }),
+  description: "Change a source's privacy level, its per-subfolder overrides ({ \"Sub/Folder\": \"private\" }), its zone, its filters or (V2.9.8) its text recognition: ocr true reads scanned PDFs and pictures (German, English, Arabic) in the planner each time it syncs, the original is never touched; turning it on queues the folder's scans that have no text yet. Lowering a level removes text that is no longer allowed; the folder is walked again.",
+  inputSchema: z.object({ source_id: z.string(), privacy: OD_PRIVACY.optional(), ocr: z.boolean().optional().describe("V2.9.8: read scans and pictures with text recognition (off by default)"), overrides: z.record(z.string(), z.enum(["index", "links", "private"])).optional(), zone: z.string().regex(/^[a-z][a-z0-9_-]{1,29}$/).optional(), include_subfolders: z.boolean().optional(), file_types: z.array(z.string()).max(40).optional(), excludes: z.array(z.string()).max(40).optional(), max_index_mb: z.number().int().min(1).max(500).optional() }),
+  handler: (a: Record<string, unknown>) => odCall("/sources/update", { id: a.source_id, privacy: a.privacy, ocr: a.ocr, overrides: a.overrides, zone: a.zone, includeSubfolders: a.include_subfolders, fileTypes: a.file_types, excludes: a.excludes, maxIndexMb: a.max_index_mb }),
 });
 tool("remove_knowledge_source", {
   description: "Stop mapping a OneDrive folder: the source and its items are archived in the planner. Nothing in OneDrive is touched.",
@@ -8193,7 +8220,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.19.0";
+const CONNECTOR_VERSION = "2.20.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -8309,7 +8336,7 @@ merged("upsert_health", "Save synced health data, idempotent (formerly upsert_he
 merged("topics", "Knowledge topics. actions: list, rename, merge.", ["action"], [
   { when: { action: "list" }, tool: "list_topics" }, { when: { action: "rename" }, tool: "rename_topic" }, { when: { action: "merge" }, tool: "merge_topics" },
 ]);
-merged("knowledge_source", "Change the OneDrive folders mapped into Knowledge (read-only in OneDrive). actions: add, set_privacy (level, overrides, zone, filters), remove (archives in the planner), sync.", ["action"], [
+merged("knowledge_source", "Change the OneDrive folders mapped into Knowledge (read-only in OneDrive). actions: add, set_privacy (level, overrides, zone, filters, ocr: true/false switches text recognition of scanned letters and pictures for that folder), remove (archives in the planner), sync.", ["action"], [
   { when: { action: "add" }, tool: "add_knowledge_source" }, { when: { action: "set_privacy" }, tool: "set_source_privacy" },
   { when: { action: "remove" }, tool: "remove_knowledge_source" }, { when: { action: "sync" }, tool: "sync_source" },
 ]);
@@ -8459,6 +8486,20 @@ vtool("done", "Mark a task done by saying its name.", z.object({ title: z.string
   if (m.many) return vWhich(m.many);
   const r = m.one, res = vOut(await itemComplete(r.id, true, r.recurrence ? berlinToday() : undefined));
   return res.error ? "I couldn't mark " + r.title + " done: " + res.error : "Done: " + r.title + ".";
+});
+/* V2.9.8: mark a task as waiting on someone (or not any more), by voice */
+vtool("waiting", "Mark a task as waiting on someone, by its name: who it waits on and since when (today when not said). Say off to stop waiting.", z.object({ title: z.string().min(2).max(200), on: z.string().max(120).optional().describe("who: a person or company"), since: z.string().max(40).optional().describe("since when: a date or 'last Monday'; today when left out"), off: z.boolean().optional().describe("true: not waiting any more") }), async (a) => {
+  // deno-lint-ignore no-explicit-any
+  const rows = (await vOpen(false)).filter((r: any) => r._table !== "events" && ccKind(r, "actions") !== "block");
+  const m = vPick(a.title, rows, (r) => r.title, vBoost);
+  if (m.none) return "I couldn't find an open task called " + a.title + ".";
+  if (m.many) return vWhich(m.many);
+  const r = m.one;
+  if (a.off) { const res = vOut(itemResult(await itemEdit(r.id, { status: "open" }))); return res.error ? "I couldn't change it: " + res.error : r.title + " is no longer waiting."; }
+  let since: string | undefined;
+  if (a.since) { const p = qaParse("x " + a.since, berlinToday(), CATEGORIES); since = p.date || vResolveDay(a.since) || undefined; if (since && since > berlinToday()) since = undefined; }
+  const res = vOut(itemResult(await itemEdit(r.id, { status: "waiting", waiting_on: a.on || undefined, waiting_since: since })));
+  return res.error ? "I couldn't mark it: " + res.error : r.title + " is waiting" + (a.on ? " on " + a.on : "") + (since && since !== berlinToday() ? " since " + vDay(since) : " from today") + ".";
 });
 vtool("move", "Move a task or event by name to another time: tomorrow, Friday 9:00, or someday.", z.object({ title: z.string().min(2).max(200), when: z.string().min(2).max(60) }), async (a) => {
   const m = vPick(a.title, await vOpen(true), (r) => r.title, vBoost);
@@ -9136,7 +9177,7 @@ const SERVER_INSTRUCTIONS = [
   "To add something said aloud, quick_add takes plain language (\"call the landlord Wed 10:00\").",
   "Archive, never delete. Health notes and notes about other people are private: summarise them, and only read details aloud when asked.",
   "Health: what the owner ate goes to log_meal (you estimate each item, with how sure you are), aches, injuries and conditions to body_note (it asks which side when unclear), weight, waist and blood pressure to log_measurement. get_body and get_food read them back.",
-  "Garmin arrives by itself twice a day (09:00 and 17:00 Berlin, V2.9.1): you no longer read Garmin in the browser each day. Read it in the browser and send it with upsert_health only when get_sync_status (garmin_nightly) or get_today_overview (syncProblems) shows a failed sync, or when the owner asks. If the reason is 'login expired' or 'no Garmin tokens', tell the owner to run the login script again (tools/garmin_login.py); if the key was not accepted, looks wrong or is missing, tell them to make a new key in Settings › Health and paste it into the GitHub secret PLANNER_SYNC_KEY.",
+  "Garmin and Hevy (V2.9.8): the automatic syncs are switched off and the owner will not add their keys. You read Garmin Connect and Hevy in the browser and write them with upsert_health (kind day for a Garmin day, kind workout for a Hevy session); what you write counts exactly like synced data on Home, the Health page, the Day page and the Health score. Read today's Garmin day when the owner asks or at a check-in, and send a day again later (in the evening or the next morning) so it is not left partial. Never tell the owner a Garmin or Hevy sync failed or that a key is missing: get_sync_status shows only when each was last updated.",
   "Music (V2.8): get_music for top artists and tracks of a period, what was played on a day, or one artist's history with the concerts linked to them; experience takes artists so a concert or festival links to the artists it had. Spotify syncs every two hours by itself.",
   "For money from the banks, the owner signs in to each bank in the browser and approves 2FA; you read balances and transactions and send them with push_finance (get_finance view freshness lists what to read and how). Read-only: never click anything that moves money, and never keep a full IBAN or card number.",
   "Money: get_money_stat for the stat, get_finance views net_worth, spending, loans and investments for detail; finance_to_check and categorise for transactions the rules could not place; update_balance or log_transaction for a number the owner tells you. If a read missed an account or a month, say so rather than guessing.",

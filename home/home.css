@@ -588,3 +588,6 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 @container hm (max-width:1380px){.p-binfo{grid-template-columns:minmax(0,1fr);gap:8px}}
 /* a block tall enough carries its name on two lines */
 .h7 .gb:not(.thin) b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:15px}
+
+/* V2.9.8: the quiet "last updated" line under Energy (Garmin) and Training (Hevy) */
+.h7g .vt .src,.vt .src{margin:6px 0 0;font-size:11px;line-height:1.3;color:var(--muted);opacity:.8}

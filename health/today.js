@@ -10,6 +10,9 @@
     var d = String(row.date).slice(0, 10), end = new Date(d + "T00:00:00"); end.setDate(end.getDate() + 1);
     var at = row.synced_at ? new Date(row.synced_at) : null;
     if (at && at >= end) return "";
+    // V2.9.8: a past day written at or after 17:00 that day is complete (PPHomeBrief.isPartial); today stays a running total
+    var B = window.PPHomeBrief, today = H.today ? H.today() : null;
+    if (B && B.isPartial && end.getTime() <= Date.now() && !B.isPartial(d, row.synced_at, today || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), window.PPPlaces && window.PPPlaces.dayStart)) return "";
     return " · partial" + (at ? " (synced " + pad2(at.getHours()) + ":" + pad2(at.getMinutes()) + ")" : "");
   }
   var ic = function (s) { return '<b class="ic ' + s + '" aria-hidden="true">' + STATUS[s].icon + "</b> "; };

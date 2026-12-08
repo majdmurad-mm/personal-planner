@@ -202,6 +202,10 @@
       if (f === "title") { v = v.trim(); if (!v) { e.target.value = it.title; return; } }
       if (f === "dur") v = v === "" ? null : Math.max(0, Math.round(+v) || 0);
       if (f === "date" || f === "time" || f === "area" || f === "priority" || f === "recurrence") v = v || null;
+      /* V2.9.8: waiting on someone: the switch sets the status (and today as "since" unless one is kept); who and since are optional */
+      if (f === "waiting") { var on = !!e.target.checked; guard(call("onPatch", it.id, on ? { status: "waiting", waitingSince: it.waitingSince || S.today } : { status: "open", waitingOn: null, waitingSince: null }, on ? "mark waiting" : "stop waiting")); return; }
+      if (f === "waitingOn") v = v.trim() || null;
+      if (f === "waitingSince") v = v || null;
       if (f === "parent") { var pp = v ? v.split(":") : ["none", null]; guard(call("onPatch", it.id, { parentType: pp[0], parentId: pp[1] || null }, "move")); return; }
       patch[f] = v;
       if (f === "date" && v) patch.someday = false;

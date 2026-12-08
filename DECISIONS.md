@@ -4066,3 +4066,87 @@ floor light) instead of a thumbnail.
 - Score: `quiet`, `tender`, `tender_note` (new); `grief` is an alias of `quiet`; `grief_note` reworded.
 - `score`: actions `quiet` (`on`) and `day` (`date`) (new).
 - Tool counts unchanged: 134 owner tools, 31 voice tools.
+
+
+## V2.9.8 — Garmin and Hevy are manual sources
+
+- Garmin and Hevy are now "sources Claude fills in", not syncs that can fail. Nothing about them is ever a warning:
+  the red Home banner, the Settings › Health lines, the `get_sync_status` notices, the Health page block and the What
+  needs me item are gone. In their place is one quiet line per source, "Garmin · last updated 8 Dec, 17:40" (newest
+  `health_daily.updated_at`) and "Hevy · last workout 7 Dec" (newest `workouts.date`), Berlin time.
+  *Why:* the nightly job needs a login the planner cannot keep alive, and Claude reading Garmin in the browser already
+  writes the same rows. *Other options:* keep warnings but softer (rejected: the brief asks for none).
+- `PPHomeBrief.MANUAL = {garmin, hevy}`; `syncProblem` and the connector's `syncNotices` skip them. Spotify and
+  Timeline still warn as before (not named in the brief).
+- The scheduled jobs stop, the code stays: the `schedule:` lines of `.github/workflows/garmin-sync.yml` are commented
+  out (a comment says how to turn them on; `workflow_dispatch` still works), and the pg_cron job `hevy-sync` is
+  unscheduled by the migration (the rollback puts it back from `backup_20261228.cron_job`).
+- The connector carries a server instruction: Claude reads Garmin and Hevy in the browser, saves with `upsert_health`,
+  and never tells the owner about a failed automatic sync.
+
+## V2.9.8 — One stored day; "partial" until 17:00
+
+- Energy card, Health page, Day page and Health score all read the same `health_daily` row, whoever wrote it. The
+  stale Energy card ("sleep not in yet" while the row was stored) came from Home re-reading only What needs me on
+  return; Home now reloads its health and score data when it is older than 60 s or the tab becomes visible again.
+- A past day is partial only if its last write was before 17:00 Berlin on that day (`PPHomeBrief.isPartial`, one rule
+  used by the Health page, Day page, `get_sync_status` and `upsert_health`). *Why 17:00:* a morning write misses the
+  day's steps and stress; one after 17:00 has nearly all of it, and a later top-up moves `synced_at` forward. A write
+  that changes no value still moves `synced_at`, so re-reading a day clears the mark. *Other options:* midnight (a
+  day read at 22:00 would stay partial for ever); counting filled fields (Garmin leaves some empty on normal days).
+
+## V2.9.8 — iCloud Mail status
+
+- The status now follows the last successful read. New columns on `comm_accounts`: `last_ok_at` / `last_ok_via`
+  (search, fetch, attachment, folders, sync, connect) and `last_failed_at` / `last_failed_via`. The account is failing
+  only while `last_failed_at` is newer than `last_ok_at` (`PPHomeBrief.mailFailing`; the same rule in `_shared/work.js`
+  and the connector). A failure shows with its date: "could not be read on 8 Dec".
+- Cause of the stale 17 Nov warning: the background job (`comm-mail-sync`, every 10 minutes) skipped accounts marked
+  "reconnect" for good, so one old failure never cleared, while mail search with the same stored password worked. The
+  job now retries such accounts once an hour; any successful read clears the state. No password was asked for or
+  stored.
+
+## V2.9.8 — Admin: waiting
+
+- Why the waiting items did not count: waiting counted only after 14 days, and the item marked waiting had waited one
+  day; another said "Waiting" only in its title (no status, and filed under Money); a third conversation had its tasks
+  marked done; one task with status waiting was already done. No pillar filter was involved. None of the owner's
+  tasks were changed.
+- A waiting task counts once it has waited more than N days (`planner_settings.waiting_days`, default 7, 1–60, set in
+  Settings › Scores). Its loss: 10 points, plus 10 for each further full week, at most 40. The Waiting part is 100
+  minus the losses; the Admin score loses 0.3 × the loss. The same N decides when it shows in What needs me ("follow
+  up: …, waiting on … N days"). *Why:* one week is how long a reply normally takes; after that it is the owner's turn
+  to chase. *Other options:* a flat 14 days (what hid them); a fixed loss per task (a two-month wait would weigh the
+  same as eight days).
+- "Since" is `waiting_since`, else the date the status changed, else when the task was made. A waiting task is never
+  also counted overdue (the due date is someone else's to meet).
+- Setting it: the task sheet has "Waiting on someone" with Who and Since; `edit_item` takes `waiting_on` /
+  `waiting_since`; voice has `waiting`. "How this is worked out" names each task with its days, in all three parts
+  (Overdue, On time, Waiting).
+
+## V2.9.8 — Knowledge: reading scanned letters
+
+- Engine: tesseract.js 5.1.1, run in the owner's browser by the existing Knowledge indexer. *Why:* edge functions get
+  about two seconds of CPU per request, far too little for text recognition; the browser already downloads each file
+  from OneDrive to index it, so the letter never goes anywhere new. Only the engine and the language models are
+  fetched from the CDN; the letter's bytes stay on the device. *Other options:* a cloud OCR service (letters would
+  leave the planner; left as an optional engine later, the stored `meta.ocr.engine` names which one read a file);
+  a GitHub Action (the scans would pass through a public repository's runner).
+- Languages: German + English first; if the confidence is below 55, Arabic + English is tried too and the better
+  reading kept. A page is "poorly read" under 60 confidence or with fewer than 25 letters; those files carry a flag,
+  a filter chip "Poorly read" and a note in the file's detail.
+- Limits: 20 scanned pages per PDF, images up to 25 MB, images over 12 megapixels scaled down. Skipped pages are
+  counted and shown.
+- When it runs: at each sync (new and changed files are queued) and in the background while the planner is open on a
+  computer (45 s after load, then every 10 minutes; never on a phone). No scan button.
+- Per-folder switch: "Read scans (text recognition)" on each source; `knowledge_source` (`set_privacy`) takes `ocr`.
+  Turning it on queues the files that were indexed with no text and the ones that failed.
+- Suggestions (nice to have): a date, a subject, the sender, a due phrase and a likely pillar are read from the text;
+  a suggested task can be added with one click. Nothing is filed automatically.
+
+## V2.9.8 — Connector 2.20.0
+
+- New: `edit_item` `waiting_on`, `waiting_since`; voice tool `waiting`; `knowledge_source` / `set_source_privacy`
+  `ocr`; `comm_status` `lastRead`, `lastReadBy`, `failedAt`; score admin `tasks`, `wait_days`.
+- Changed: `get_sync_status` `garmin_nightly` and `hevy` no longer report failures (see CONNECTOR.md).
+- 134 owner tools, 32 voice tools.

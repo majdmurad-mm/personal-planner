@@ -184,7 +184,19 @@ async function status(req: Request, uid: string) {
     db.from("knowledge_sources").select("*").eq("user_id", uid).is("archived_at", null).order("created_at"),
     db.from("knowledge_jobs").select("source_id,status,kind,stats,not_before,created_at").eq("user_id", uid).in("status", ["queued", "running"]),
   ]);
-  const sources = (s.data || []).map((x) => ({ id: x.id, path: x.display_path, privacy: x.privacy, indexPrivately: x.index_privately, overrides: x.privacy_overrides, zone: x.zone, includeSubfolders: x.include_subfolders, fileTypes: x.file_types, excludes: x.excludes, ocr: x.ocr, maxIndexMb: x.max_index_mb, status: (j.data || []).some((q) => q.source_id === x.id) ? "syncing" : x.status, lastSyncedAt: x.last_synced_at, items: x.item_count, indexed: x.indexed_count, lastError: x.last_error }));
+  // V2.9.8: per source, how text recognition is doing: read by OCR, poorly read, waiting to be read, could not be read
+  const ocrOf: Record<string, { read: number; poor: number; pending: number; failed: number }> = {};
+  for (const x of (s.data || []).filter((q) => q.ocr)) {
+    const [o, p, f] = await Promise.all([
+      db.from("knowledge_items").select("id,poor:meta->ocr->poor").eq("source_id", x.id).is("archived_at", null).not("meta->ocr", "is", null).limit(5000),
+      db.from("knowledge_items").select("id", { count: "exact", head: true }).eq("source_id", x.id).is("archived_at", null).eq("index_status", "pending"),
+      db.from("knowledge_items").select("id", { count: "exact", head: true }).eq("source_id", x.id).is("archived_at", null).eq("index_status", "failed"),
+    ]);
+    // deno-lint-ignore no-explicit-any
+    const rows = (o.data || []) as any[];
+    ocrOf[x.id] = { read: rows.length, poor: rows.filter((r) => Array.isArray(r.poor) && r.poor.length).length, pending: p.count || 0, failed: f.count || 0 };
+  }
+  const sources = (s.data || []).map((x) => ({ id: x.id, path: x.display_path, ocrStats: ocrOf[x.id] || undefined, privacy: x.privacy, indexPrivately: x.index_privately, overrides: x.privacy_overrides, zone: x.zone, includeSubfolders: x.include_subfolders, fileTypes: x.file_types, excludes: x.excludes, ocr: x.ocr, maxIndexMb: x.max_index_mb, status: (j.data || []).some((q) => q.source_id === x.id) ? "syncing" : x.status, lastSyncedAt: x.last_synced_at, items: x.item_count, indexed: x.indexed_count, lastError: x.last_error }));
   return json(req, { configured: !!CLIENT_ID && !!CLIENT_SECRET, connected: !!c.data, status: c.data?.status || "disconnected", account: c.data?.account_label || "", connectedAt: c.data?.connected_at || null, sources, commit: BUILD_COMMIT });
 }
 async function browse(req: Request, uid: string) {
@@ -243,8 +255,30 @@ async function updateSource(req: Request, uid: string) {
   // a change that affects which files are kept or how they are treated: walk the folder again
   const rescan = ["privacy", "index_privately", "privacy_overrides", "include_subfolders", "file_types", "excludes", "ocr", "max_index_mb"].some((k) => k in fields);
   if ("zone" in fields) await db.from("knowledge_items").update({ zone: fields.zone, updated_at: new Date().toISOString() }).eq("user_id", uid).eq("source_id", b.id);
+  const queued = fields.ocr === true && !cur.data.ocr ? await queueForOcr(uid, b.id) : 0;
   if (rescan) { await db.from("knowledge_sources").update({ delta_link: null }).eq("id", b.id); await enqueue(uid, b.id, "full"); await runJobs(uid, 1); }
-  return json(req, { ok: true, rescanning: rescan });
+  return json(req, { ok: true, rescanning: rescan, queuedForOcr: fields.ocr === true ? queued : undefined });
+}
+/* V2.9.8: OCR switched on for a source: its PDFs and pictures that were read without any text (scans), or that could not
+   be read, go back to "pending" so the planner reads them with text recognition. Pictures that were links only come back
+   through the folder walk (classify). Nothing in OneDrive changes. Returns how many were queued. */
+export async function queueForOcr(uid: string, sourceId: string): Promise<number> {
+  const it = await db.from("knowledge_items").select("id,title,index_status,meta").eq("user_id", uid).eq("source_id", sourceId).is("archived_at", null).in("index_status", ["indexed", "failed"]).limit(5000);
+  // deno-lint-ignore no-explicit-any
+  const cand = ((it.data || []) as any[]).filter((r) => /\.(pdf|png|jpe?g)$/i.test(String(r.title || "")));
+  const withText = new Set<string>();
+  for (let i = 0; i < cand.length; i += 150) {
+    const part = cand.slice(i, i + 150).map((r) => r.id);
+    const ch = await db.from("knowledge_chunks").select("item_id").in("item_id", part).limit(20000);
+    for (const c of ch.data || []) withText.add(c.item_id);
+  }
+  let n = 0;
+  for (const r of cand) {
+    if (r.index_status === "indexed" && withText.has(r.id) && !(r.meta && r.meta.no_text)) continue;
+    const up = await db.from("knowledge_items").update({ index_status: "pending", meta: { ...(r.meta || {}), needs_ocr: true }, updated_at: new Date().toISOString() }).eq("id", r.id).eq("user_id", uid);
+    if (!up.error) n++;
+  }
+  return n;
 }
 async function removeSource(req: Request, uid: string) {
   const b = await req.json().catch(() => ({}));

@@ -477,3 +477,27 @@ Connector 2.3.0, with 129 owner tools. Skills is parked and Planner (purple) tak
     an empty list and a note. Past days never carry a manual override.
 - Voice: with Quiet mode on, `character` and `score` say that the numbers are left out and why.
 - Tool counts unchanged: 134 owner tools, 31 voice tools.
+
+
+## Manual sources, mail status, waiting, scanned letters (V2.9.8, connector 2.20.0)
+
+- `get_sync_status`:
+  - `garmin_nightly` is now `{ automatic_sync: "off", how, last_automatic_run }`; the failure fields and `notice` are
+    gone. `garmin` gains `last_updated` and `note_line` ("Garmin · last updated 8 Dec, 17:40").
+  - `hevy` is `{ automatic_sync: "off", last_workout, note_line, how, last_automatic_run }`.
+  - A day is `partial` only when its last write was before 17:00 Berlin on that day.
+- `get_today_overview` / `home`: Garmin and Hevy never appear in `sync_problem`, `syncProblems` or `needs_me`. A
+  waiting task waited longer than `waiting_days` appears in `needs_me` as "follow up: …". A mail account appears only
+  while its last failure is newer than its last good read, with the date.
+- `comm_status` (`view: "sources"`): each mail account gains `lastRead`, `lastReadBy` (search, fetch, attachment,
+  folders, sync, connect) and `failedAt`; `status` is `ok` unless it is failing now.
+- `edit_item`: `waiting_on` (who) and `waiting_since` (YYYY-MM-DD). Setting either marks the task waiting; status
+  `open` clears both. `get_item` / lists show them.
+- Voice: new tool `waiting` (`title`, `on`, `since`, `off: true` to clear).
+- `knowledge_source` (`action: "set_privacy"`) and `set_source_privacy`: `ocr: true | false` switches text recognition
+  for scans in that folder. Turning it on answers `queuedForOcr` (files queued). `list_knowledge_sources` gains
+  `ocrStats { read, poor, pending, failed }` per source with OCR on.
+- `read_scans`: poorly read pages (OCR confidence under 60) rank lower.
+- `score` / Score for Admin: `explain` names the tasks; new `tasks { overdue, on_time, waiting }` (each
+  `{ id, title, days, on?, since? }`) and `wait_days`.
+- Tool counts: 134 owner tools, 32 voice tools.

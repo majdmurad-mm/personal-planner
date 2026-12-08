@@ -139,8 +139,9 @@
       if (!h || !h.synced_at || S.date >= S.today || !window.PPPlaces) return "";   // no sync time on record: unknown, not partial
       var end = window.PPPlaces.dayStart(D.add(S.date, 1)), at = h.synced_at ? new Date(h.synced_at).getTime() : null;
       if (at != null && at >= end) return "";
+      if (window.PPHomeBrief && window.PPHomeBrief.isPartial && !window.PPHomeBrief.isPartial(S.date, h.synced_at, S.today, window.PPPlaces.dayStart)) return "";   // V2.9.8: written at or after 17:00 that day
       var when = at ? new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "an unknown time";
-      return ' <span class="tag partial" title="' + esc("Last synced " + when + ", before the day ended; the next Garmin sync fills it in") + '">partial</span>';
+      return ' <span class="tag partial" title="' + esc("Last synced " + when + ", before 17:00 that day; reading Garmin again fills it in") + '">partial</span>';
     }
     var pill = function (d, k) { return (d.pillars || []).filter(function (p) { return p.key === k; })[0] || null; };
 

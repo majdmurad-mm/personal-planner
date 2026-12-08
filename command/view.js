@@ -36,7 +36,7 @@
       '<span class="ti"><button data-open="' + esc(it.id) + '" data-date="' + o.date + '">' + esc(it.title || "Untitled") + "</button>" +
       areaTag(it) +
       (it.kind === "deadline" ? '<span class="tag">◆ deadline</span>' : "") + (it.priority && it.priority <= "P1" ? '<span class="tag">' + esc(it.priority) + "</span>" : "") +
-      (o.repeats ? '<span class="tag" title="' + esc(C.ruleText(it.recurrence)) + '">↻ repeats</span>' : "") + (blocked(S, it) ? '<span class="tag">waiting on another task</span>' : "") + (it.source === "google" ? '<span class="tag">Google</span>' : "") +
+      (o.repeats ? '<span class="tag" title="' + esc(C.ruleText(it.recurrence)) + '">↻ repeats</span>' : "") + (blocked(S, it) ? '<span class="tag">waiting on another task</span>' : "") + (it.status === "waiting" && !it.done ? '<span class="tag wait">' + esc(waitText(S, it)) + "</span>" : "") + (it.source === "google" ? '<span class="tag">Google</span>' : "") +
       '</span><span class="when">' + esc(extra != null ? extra : w) + "</span></div>";
   }
   V.row = row; V.triage = function (o, b) { return triage(o, b); };
@@ -251,6 +251,12 @@
   var opt = function (list, cur) { return list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(x[0]) === String(cur == null ? "" : cur) ? " selected" : "") + ">" + esc(x[1]) + "</option>"; }).join(""); };
   var REPEATS = [["", "Does not repeat"], ["FREQ=DAILY", "Every day"], ["FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "Every weekday"], ["FREQ=WEEKLY", "Every week"], ["FREQ=WEEKLY;INTERVAL=2", "Every 2 weeks"], ["FREQ=MONTHLY", "Every month"], ["FREQ=YEARLY", "Every year"]];
   var REM = [[0, "At the time"], [10, "10 min before"], [30, "30 min before"], [60, "1 hour before"], [1440, "1 day before"]];
+  /* V2.9.8: "waiting on the supplier · 12 days" (who and since when are optional) */
+  function waitText(S, it) {
+    var n = it.waitingSince ? Math.max(0, Math.round((new Date(S.today + "T12:00:00") - new Date(String(it.waitingSince).slice(0, 10) + "T12:00:00")) / 864e5)) : null;
+    return "waiting" + (it.waitingOn ? " on " + it.waitingOn : "") + (n != null ? " · " + n + (n === 1 ? " day" : " days") : "");
+  }
+  V.waitText = waitText;
   V.sheet = function (S, it, date, hist) {
     var ro = it.source === "google", key = it.id + "@" + (date || it.date || S.today), has = C.hasDone(it), done = it.recurrence ? (it.doneDates || []).indexOf(date) >= 0 : it.done, rep = REPEATS.slice(), dis = ro ? " disabled" : "";
     if (it.recurrence && !rep.some(function (r) { return r[0] === it.recurrence; })) rep.push([it.recurrence, C.ruleText(it.recurrence) || it.recurrence]);
@@ -263,6 +269,9 @@
       '<div class="row3"><div class="f"><label for="ccD">Date</label><input class="in" id="ccD" type="date" data-f="date" value="' + esc(it.date || "") + '"' + dis + '></div><div class="f"><label for="ccH">Start</label><input class="in" id="ccH" type="time" data-f="time" value="' + esc(it.time || "") + '"' + dis + '></div><div class="f"><label for="ccL">Minutes</label><input class="in" id="ccL" type="number" min="0" step="5" data-f="dur" value="' + esc(it.dur == null ? "" : it.dur) + '"' + dis + "></div></div>" +
       '<div class="row2"><div class="f"><label for="ccR">Repeats</label><select class="in" id="ccR" data-f="recurrence"' + dis + ">" + opt(rep, it.recurrence || "") + '</select></div><div class="f"><label for="ccP">Priority</label><select class="in" id="ccP" data-f="priority"' + (it.table === "events" || ro ? " disabled" : "") + ">" + opt([["", "None"], ["P0", "P0"], ["P1", "P1"], ["P2", "P2"], ["P3", "P3"]], it.priority) + "</select></div></div>" +
       (it.table === "events" ? "" : '<div class="f"><label for="ccU">Project or goal</label><select class="in" id="ccU" data-f="parent"' + dis + ">" + opt([["", "Not filed (loose)"]].concat((S.projects || []).filter(function (p) { return !p.done || p.id === it.projectId; }).map(function (p) { return ["project:" + p.id, "Project · " + p.title]; }), (S.goals || []).map(function (g) { return ["goal:" + g.id, "Goal · " + g.title]; })), it.projectId ? "project:" + it.projectId : it.goalId ? "goal:" + it.goalId : "") + "</select></div>") +
+      (it.table === "actions" && !it.recurrence ? '<div class="f wait"><label class="chk"><input type="checkbox" id="ccW" data-f="waiting"' + (it.status === "waiting" ? " checked" : "") + dis + '> Waiting on someone</label>' +
+        (it.status === "waiting" ? '<div class="row2"><div class="f"><label for="ccWo">Who</label><input class="in" id="ccWo" data-f="waitingOn" placeholder="a person or a company" value="' + esc(it.waitingOn || "") + '"' + dis + '></div><div class="f"><label for="ccWs">Since</label><input class="in" id="ccWs" type="date" data-f="waitingSince" value="' + esc(it.waitingSince ? String(it.waitingSince).slice(0, 10) : "") + '"' + dis + "></div></div>" +
+          '<p class="sub" style="font-size:12px">Counts against Admin and shows in What needs me once it has waited longer than the days set in Settings.</p>' : "") + "</div>" : "") +
       '<div class="f"><span class="l">Remind me</span><div class="opts">' + REM.map(function (r) { return '<button class="opt" data-rem="' + r[0] + '" aria-pressed="' + ((it.reminders || []).indexOf(r[0]) >= 0) + '"' + dis + ">" + r[1] + "</button>"; }).join("") + '<button class="opt" data-mute="1" aria-pressed="' + !!it.muted + '"' + dis + ">Muted</button></div>" + '<p class="sub" style="font-size:12px">Reminders are saved now and start reaching your phone once notifications are set up.</p></div>' +
       '<div class="f"><label for="ccN">Notes</label><textarea class="in" id="ccN" data-f="notes"' + dis + ">" + esc(it.notes || "") + '</textarea></div><div class="f"><label for="ccO">Place</label><input class="in" id="ccO" data-f="location" value="' + esc(it.location || "") + '"' + dis + "></div>";
     if ((it.people || []).length) html += '<div class="f"><span class="l">People</span><p>' + it.people.map(function (p) { return esc(p); }).join(", ") + "</p></div>";

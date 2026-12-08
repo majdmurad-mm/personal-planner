@@ -372,12 +372,29 @@
     var mb = function (b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; };
     var PRIVL = { index: "Index (read the text)", links: "Links only (never read)", private: "Private (hidden from Claude)" };
     function odState(i) { var o = i.onedrive; if (o.gone) return "no longer in OneDrive"; if (o.privacy === "private") return o.indexStatus === "indexed" ? "private, text searchable only by you" : "private, hidden from Claude"; return { indexed: "text read for search", pending: "waiting to be read", links_only: "link only, content never read", skipped: "skipped", failed: "could not be read", private: "private" }[o.indexStatus] || "link only"; }
+    /* V2.9.8: how text recognition read this file, the poorly read pages, why it could not be read, and the suggestions
+       for a newly read letter (name, pillar, a task with its due date). Suggestions only: nothing is created unless pressed. */
+    var PILLAR_NAME = { money: "Money", health: "Health", work: "Work", admin: "Admin", people: "People", time: "Time and Place", spirit: "Spirit" };
+    function ocrHtml(i) {
+      var m = i.meta || {}, oc = m.ocr, o = i.onedrive || {}, h = "";
+      if (o.indexStatus === "failed" && m.read_error) h += '<p class="warn">Could not be read: ' + esc(m.read_error) + ". Claude can still read its pages (read_scans).</p>";
+      if (oc) {
+        h += '<p class="sub" style="margin-top:10px">Text read by text recognition' + (oc.langs && oc.langs.length ? " (" + oc.langs.map(function (l) { return l.replace("deu", "German").replace("eng", "English").replace("ara", "Arabic").replace(/\+/g, ", "); }).join("; ") + ")" : "") + (oc.avg != null ? " · confidence " + oc.avg + " of 100" : "") + (oc.at ? " · " + fmtD(oc.at) : "") + "</p>";
+        if (oc.poor && oc.poor.length) h += '<p class="warn">Poorly read: ' + (oc.pages && oc.pages.length === 1 ? "this page" : (oc.poor.length === 1 ? "page " : "pages ") + oc.poor.join(", ")) + '. The text may be wrong or missing; ask Claude to read ' + (oc.poor.length === 1 ? "it" : "them") + ' again, or open the original.</p>';
+        if (oc.skipped) h += '<p class="sub">' + oc.skipped + " more scanned pages were not read (the limit is per file).</p>";
+      }
+      var sg = m.suggest;
+      if (sg && (sg.name || sg.pillar || sg.task)) h += '<div class="sec"><p class="lab">Suggestions</p><p class="sub">Only suggestions: nothing is created unless you press it.</p>' +
+        (sg.name ? '<p style="margin-top:6px">Name: <b>' + esc(sg.name) + "</b></p>" : "") + (sg.pillar ? "<p>Pillar: <b>" + esc(PILLAR_NAME[sg.pillar] || sg.pillar) + "</b></p>" : "") +
+        (sg.task ? "<p>Task: <b>" + esc(sg.task.title) + "</b>" + (sg.task.due ? " · due " + esc(fmtD(sg.task.due)) : "") + '</p><div class="acts"><button class="btn sm" data-act="sgtask">Add this task</button></div>' : "") + "</div>";
+      return h;
+    }
     function odDetail(i, lk) {
       var o = i.onedrive, crumbs = (o.path || "").split("/").filter(Boolean);
       return "<h2>" + esc(i.title) + '</h2><p class="sub">' + ["OneDrive", o.size ? mb(o.size) : "", o.modified ? "changed " + fmtD(o.modified) : "", odState(i)].filter(Boolean).map(esc).join(" · ") + "</p>" +
         '<nav class="crumbs" aria-label="Path in OneDrive">' + crumbs.map(function (c, k) { return '<span' + (k === crumbs.length - 1 ? ' aria-current="page"' : "") + ">" + esc(c) + "</span>"; }).join('<span aria-hidden="true">›</span>') + "</nav>" +
         (o.gone ? '<p class="warn">This file is no longer in OneDrive (deleted or moved out of the folder). It is kept here, archived.</p>' : "") +
-        (i.summary && o.indexStatus === "indexed" ? '<p style="margin-top:12px">' + esc(i.summary) + "</p>" : "") +
+        (i.summary && o.indexStatus === "indexed" ? '<p style="margin-top:12px">' + esc(i.summary) + "</p>" : "") + ocrHtml(i) +
         (S.passages && S.passages.id === i.id && S.passages.list.length ? '<div class="sec"><p class="lab">Matching passages</p>' + S.passages.list.map(function (r) { return '<p class="s" style="font-size:14px;margin-top:6px">' + mark(r.snippet) + (r.page ? ' <span class="sub">· page ' + r.page + "</span>" : "") + "</p>"; }).join("") + "</div>" : "") +
         '<div class="tags">' + areaTag(i) + '<span class="tag">topic: ' + esc(i.topic) + "</span>" + (i.tags || []).map(function (t) { return '<span class="tag">' + esc(t) + "</span>"; }).join("") + "</div>" +
         '<div class="sec"><p class="lab">Linked</p>' + (lk.length ? lk.map(function (x) { var t = byId[x[0]]; return '<div class="lkrow"><button class="lk" data-id="' + esc(t.id) + '">' + iconOf(t) + "<span>" + esc(t.title) + "</span><small>" + esc(K.EDGE_LABEL[x[1]] || x[1]) + "</small></button></div>"; }).join("") : '<p class="sub">Not linked to anything yet.</p>') +
@@ -402,7 +419,8 @@
           '<div class="f"><label for="odZ' + k + '">Zone</label><select class="in" id="odZ' + k + '" data-zonesel="1">' + zoneOptions(s.zone) + "</select></div>" +
           '<label class="ck"><input type="checkbox" id="odS' + k + '"' + (s.includeSubfolders ? " checked" : "") + "> Include subfolders</label>" +
           '<label class="ck"><input type="checkbox" id="odI' + k + '"' + (s.indexPrivately ? " checked" : "") + "> For Private: make the text searchable for me only</label>" +
-          '<label class="ck"><input type="checkbox" id="odO' + k + '"' + (s.ocr ? " checked" : "") + "> Read scans and images (OCR, slower)</label>" +
+          '<label class="ck"><input type="checkbox" id="odO' + k + '"' + (s.ocr ? " checked" : "") + "> Read scanned letters and pictures (text recognition in German, English and Arabic, inside the planner; the originals are never changed)</label>" +
+          (s.ocr && s.ocrStats ? '<p class="sub" style="margin:2px 0 8px 26px">' + [s.ocrStats.read + " read by text recognition", s.ocrStats.poor ? s.ocrStats.poor + " poorly read" : "", s.ocrStats.pending ? s.ocrStats.pending + " waiting to be read" : "", s.ocrStats.failed ? s.ocrStats.failed + " could not be read" : ""].filter(Boolean).map(esc).join(" · ") + "</p>" : "") +
           '<div class="f"><label for="odM' + k + '">Largest file to read (MB)</label><input class="in" id="odM' + k + '" type="number" min="1" max="500" value="' + s.maxIndexMb + '"></div>' +
           '<div class="f"><label for="odT' + k + '">Only these file types (optional, e.g. pdf, docx)</label><input class="in" id="odT' + k + '" value="' + esc((s.fileTypes || []).join(", ")) + '"></div>' +
           '<div class="f"><label for="odX' + k + '">Leave out names like (optional, * as wildcard)</label><input class="in" id="odX' + k + '" value="' + esc((s.excludes || []).join(", ")) + '"></div>' +
@@ -478,7 +496,8 @@
       return '<div class="bar"><button class="chip" data-zonef="" aria-pressed="' + !f.zone + '">All zones</button>' + K.ZONES.map(function (z) { return '<button class="chip" data-zonef="' + z[0] + '" aria-pressed="' + (f.zone === z[0]) + '" style="--c:var(--' + z[0] + ')"><i></i>' + z[1] + "</button>"; }).join("") +
         sel("area", "Any area", K.AREAS.filter(function (a) { return items.some(function (i) { return K.areaOf(i) === a[0]; }); })) + sel("type", "Any type", Object.keys(types).map(function (t) { return [t, types[t]]; })) + sel("topic", "Any topic", Object.keys(topics).sort().map(function (t) { return [t, t]; })) + sel("source", "Any source", [["upload", "Uploaded"], ["claude", "Saved by Claude"], ["me", "Added by you"], ["journal", "From your notes"]]) +
         '<label class="dr">Added from <input type="date" class="sel" data-f="from" value="' + esc(f.from) + '" aria-label="Added from"></label><label class="dr">to <input type="date" class="sel" data-f="to" value="' + esc(f.to) + '" aria-label="Added up to"></label>' +
-        (f.zone || f.area || f.type || f.topic || f.source || f.from || f.to ? '<button class="chip" data-act="fclear">Clear filters</button>' : "") + '<button class="chip" data-act="topics">Topics…</button></div>';
+        (items.some(K.poorlyRead) ? '<button class="chip" data-act="fpoor" aria-pressed="' + !!f.poor + '">Poorly read (' + items.filter(K.poorlyRead).length + ")</button>" : "") +
+        (f.zone || f.area || f.type || f.topic || f.source || f.from || f.to || f.poor ? '<button class="chip" data-act="fclear">Clear filters</button>' : "") + '<button class="chip" data-act="topics">Topics…</button></div>';
     }
     function sheetHtml() {
       if (S.sheet === "sort") {
@@ -585,7 +604,9 @@
       else if (d.act === "notes") call("onOpenNotes");
       else if (d.act === "spider") { S.sheet = "spider"; render(); var sx = root.querySelector(".sheet .x"); if (sx) sx.focus(); }
       else if (d.act === "spcopy") { var ta = $("#knSpP"), done2 = function (ok2) { var c2 = $("#knSpC"); if (c2) c2.textContent = ok2 ? "Copied." : "Select the text and copy it."; }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(function () { done2(true); }, function () { ta.select(); done2(false); }); else { ta.select(); done2(false); } }
-      else if (d.act === "fclear") { S.f = { zone: "", area: "", type: "", topic: "", source: "", from: "", to: "" }; render(); }
+      else if (d.act === "fclear") { S.f = { zone: "", area: "", type: "", topic: "", source: "", from: "", to: "", poor: false }; render(); }
+      else if (d.act === "fpoor") { S.f.poor = !S.f.poor; if (S.f.poor && S.view !== "list") S.view = "list"; render(); }
+      else if (d.act === "sgtask") { var si = byId[S.sel], st = si && si.meta && si.meta.suggest && si.meta.suggest.task; if (st) call("onSuggestTask", { title: st.title, date: st.due || null, pillar: si.meta.suggest.pillar || null, itemId: si.id }); }
       else if (d.act === "topics") { S.sheet = "topics"; render(); var tf = root.querySelector(".sheet .x"); if (tf) tf.focus(); }
       else if (d.topicsave != null) { var nv = $("#knTn" + d.topicsave).value.trim(); if (!nv || nv === d.old) return; t.disabled = true; call("onTopic", d.old, nv); }
       else if (d.act === "bulkclear") { S.picked = {}; render(); }

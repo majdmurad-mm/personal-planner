@@ -8,12 +8,15 @@ name: Garmin sync
 # This repository is public, so this log is public: the script prints one line ("sync ok, N days" or
 # "sync failed: <reason>") and nothing else. No health values, dates per day, account details or tokens.
 
+# V2.9.8: the schedule is switched off (it failed with no_key every run; the owner will not add the keys). Claude reads
+# Garmin Connect in the browser and writes through the connector instead. To switch it back on, remove the "# " in
+# front of the five schedule lines below and add the two secrets. Manual runs (workflow_dispatch) still work.
 on:
-  schedule:
-    - cron: "0 8 * * *"     # 09:00 Berlin in winter (CET)
-    - cron: "0 7 * * *"     # 09:00 Berlin in summer (CEST)
-    - cron: "0 16 * * *"    # 17:00 Berlin in winter
-    - cron: "0 15 * * *"    # 17:00 Berlin in summer
+  # schedule:
+  #   - cron: "0 8 * * *"     # 09:00 Berlin in winter (CET)
+  #   - cron: "0 7 * * *"     # 09:00 Berlin in summer (CEST)
+  #   - cron: "0 16 * * *"    # 17:00 Berlin in winter
+  #   - cron: "0 15 * * *"    # 17:00 Berlin in summer
   workflow_dispatch:
     inputs:
       force_fail:

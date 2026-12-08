@@ -173,17 +173,17 @@
   }
   /* V2.9.2: a forced test failure (health-ingest sets meta.test; older rows end their reason with "(This was a test.)") */
   function isTestFailure(g) { return !!(g && ((g.meta && g.meta.test === true) || /\(This was a test\.\)\s*$/.test(String(g.reason || "")))); }
-  /* V2.8: when the nightly Garmin sync failed (and has not worked since), a notice on top of every Health page */
+  /* V2.9.8: Garmin and Hevy are read by Claude now (the automatic syncs are off), so no failure banner: a quiet line per
+     source with when it was last saved, whoever wrote it ("Garmin · last updated 8 Dec, 17:40 · Hevy · last workout 7 Dec") */
   function paintSync() {
-    var o = S.opts || {}; if (!o.syncStatus || !S.hp || (S.M && S.M.sample)) return;
-    Promise.resolve(o.syncStatus()).then(function (st) {
-      var g = st && st.garmin, old = S.hp.querySelector(".hx-sync"); if (old) old.remove();
-      if (!g || !g.reason || !g.last_failed_at || (g.last_ok_at && g.last_ok_at >= g.last_failed_at)) return;
-      if (isTestFailure(g)) return;   // V2.9.2: a test result shows only in Settings › Health, never as a page banner
-      var d = document.createElement("div"); d.className = "hx-sync"; d.setAttribute("role", "status");
-      d.style.cssText = "margin:12px 16px 0;padding:10px 14px;border-radius:10px;border:1px solid var(--warn,#c98a00);background:color-mix(in srgb,var(--warn,#c98a00) 12%,transparent);font-size:14px;line-height:1.45";
-      d.textContent = "\u26a0 " + g.reason; S.hp.insertBefore(d, S.hp.firstChild);
-    }, function () { /* no status: no notice */ });
+    var o = S.opts || {}; if (!o.sourceFresh || !S.hp || (S.M && S.M.sample)) return;
+    Promise.resolve(o.sourceFresh()).then(function (f) {
+      var B = window.PPHomeBrief, old = S.hp.querySelector(".hx-sync"); if (old) old.remove(); if (!f || !B) return;
+      var d = document.createElement("div"); d.className = "hx-sync"; d.setAttribute("role", "note");
+      d.style.cssText = "margin:10px 16px 0;font-size:12.5px;line-height:1.4;color:var(--mute,var(--ink-3,#888));opacity:.85";
+      d.textContent = B.sourceNotes({ garmin: f.garmin, hevy: f.hevy }).map(function (n) { return n.text; }).join("  ·  ");
+      S.hp.insertBefore(d, S.hp.firstChild);
+    }, function () { /* nothing known: no line */ });
   }
   /* small figures: an exercise's muscles, and sets per muscle */
   function paintFigures() {
