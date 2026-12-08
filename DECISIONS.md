@@ -4170,3 +4170,7 @@ floor light) instead of a thumbnail.
 - Catch-up result after its hour (19:10 Berlin): 70 files read by text recognition (43 PNG, 17 JPG, 10 PDF), 37 of them
   marked poorly read, 7 with no text found; 18 failed (14 pictures over the 25 MB limit, 2 over the 10-minute limit,
   2 on the NUL character, re-queued); 99 still queued (68 JPG, 30 PDF, 1 PNG), read in the background from here on.
+- A dropped connection to iCloud (the 19:10 sync failed with "Unexpected close" ten minutes after a good one) counts as
+  a failure only once no read has worked for an hour (`PPHomeBrief.MAIL_GRACE_MIN = 60`); a refused password still
+  warns at once. *Why:* the brief asks for a warning only on a real, current failure; a single dropped connection that
+  the next run clears is neither.

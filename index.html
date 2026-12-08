@@ -25,7 +25,7 @@
 <script src="shared/areas.js?v=4"></script>
 <script src="supabase/functions/_shared/colour.js?v=1"></script>
 <script src="supabase/functions/_shared/scores.js?v=5"></script>
-<script src="supabase/functions/_shared/home.js?v=24"></script><!-- V2.9.8: loaded up front (Settings, Health, Day and mail status use it); keep ?v= equal to HOME_VER -->
+<script src="supabase/functions/_shared/home.js?v=25"></script><!-- V2.9.8: loaded up front (Settings, Health, Day and mail status use it); keep ?v= equal to HOME_VER -->
 <script src="shared/scorebar.js?v=2"></script>
 <script src="shared/nav.js?v=2" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -22029,7 +22029,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "24", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "25", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -23129,7 +23129,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "21", workLoading = null, workHandle = null;
+  var WORK_VER = "22", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap && window.PPTree && window.PPColour) return Promise.resolve();
     if(workLoading) return workLoading;

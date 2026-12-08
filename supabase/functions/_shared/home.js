@@ -331,9 +331,16 @@
   B.sourceNotes = function (o) { o = o || {}; return ["garmin", "hevy"].filter(function (k) { return k in o; }).map(function (k) { return { source: k, text: B.sourceNote(k, o[k]) }; }); };
   /* V2.9.8: a mail account (comm_accounts row) is failing only while its last failure is newer than its last successful
      read (search, fetch, attachment or sync: last_ok_at). Rows from before V2.9.8 (no such columns) fall back to status. */
-  B.mailFailing = function (m) {
+  B.MAIL_GRACE_MIN = 60;
+  B.mailFailing = function (m, now) {
     if (!m) return false;
-    if ("last_ok_at" in m || "last_failed_at" in m) return !!(m.last_failed_at && (!m.last_ok_at || m.last_failed_at > m.last_ok_at));
+    if ("last_ok_at" in m || "last_failed_at" in m) {
+      if (!(m.last_failed_at && (!m.last_ok_at || m.last_failed_at > m.last_ok_at))) return false;
+      // a dropped connection (not a refused password) is a failure only once no read has worked for an hour
+      var pw = m.status === "reconnect" || /password|auth|login|credential|accept/i.test(String(m.last_error || ""));
+      if (pw || !m.last_ok_at) return true;
+      return (now == null ? Date.now() : +now) - Date.parse(m.last_ok_at) > B.MAIL_GRACE_MIN * 60000;
+    }
     return m.status === "error" || m.status === "reconnect";
   };
   /* V2.9.8: tasks waiting on someone for longer than N days (planner_settings.waiting_days, default 7), longest first, as
