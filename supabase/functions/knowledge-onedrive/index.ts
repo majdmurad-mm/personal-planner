@@ -267,10 +267,13 @@ export async function queueForOcr(uid: string, sourceId: string): Promise<number
   // deno-lint-ignore no-explicit-any
   const cand = ((it.data || []) as any[]).filter((r) => /\.(pdf|png|jpe?g)$/i.test(String(r.title || "")));
   const withText = new Set<string>();
-  for (let i = 0; i < cand.length; i += 150) {
-    const part = cand.slice(i, i + 150).map((r) => r.id);
-    const ch = await db.from("knowledge_chunks").select("item_id").in("item_id", part).limit(20000);
-    for (const c of ch.data || []) withText.add(c.item_id);
+  // One "any text?" check per file: a bulk read of chunks is capped at 1000 rows by the API, which made files with
+  // text look empty (V2.9.8 fix).
+  for (let i = 0; i < cand.length; i += 20) {
+    await Promise.all(cand.slice(i, i + 20).map(async (r) => {
+      const ch = await db.from("knowledge_chunks").select("id").eq("item_id", r.id).limit(1);
+      if ((ch.data || []).length) withText.add(r.id);
+    }));
   }
   let n = 0;
   for (const r of cand) {
