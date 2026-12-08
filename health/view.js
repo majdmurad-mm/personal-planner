@@ -16,8 +16,9 @@
   function header(M) {
     var c = M.current, U = window.PPUI;
     var status = c ? (U ? U.status("watch") : "") + " " + ({ sick: "Sick", injured: "Injured", "break": "On a break" }[c.status]) + " since " + dstr(c.from) : "Normal";
-    var g = M.synced ? "Garmin synced " + (H.dayDiff(M.now, M.synced) === 0 ? H.pad2(M.synced.getHours()) + ":" + H.pad2(M.synced.getMinutes()) : dstr(M.synced)) : M.hasToday ? "Garmin data in for today" : "No Garmin data for today yet";
-    var w = M.last ? "Last workout " + (M.last.ago === 0 ? "today" : M.last.ago === 1 ? "yesterday" : wd(M.last.d)) : "No workouts logged yet";
+    /* V2.9.8: one quiet line per source, whoever saved it (Claude or a sync): "Garmin · last updated 17:29", "Hevy · last workout yesterday" */
+    var g = M.synced ? "Garmin · last updated " + (H.dayDiff(M.now, M.synced) === 0 ? H.pad2(M.synced.getHours()) + ":" + H.pad2(M.synced.getMinutes()) : dstr(M.synced)) : M.hasToday ? "Garmin · today is in" : "Garmin · nothing for today yet";
+    var w = M.last ? "Hevy · last workout " + (M.last.ago === 0 ? "today" : M.last.ago === 1 ? "yesterday" : wd(M.last.d)) : "Hevy · no workouts yet";
     return '<header class="hx-head"><h1 class="pp-title">Health <span class="hx-date">· ' + M.now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + '</span></h1><p class="hx-meta"><span class="status">' + status + "</span><span>" + g + "</span><span>" + w + "</span></p></header>";
   }
   H.headerHTML = header;
