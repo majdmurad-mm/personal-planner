@@ -209,6 +209,7 @@
     }
 
     /* ---------- block 2: What needs me ---------- */
+    function vNormT(t) { return String(t || "").toLowerCase().replace(/\s+/g, " ").trim(); }
     function needList() {
       var n = S.needs, md = mode(), m = S.mine, out = [], seen = {};
       if (!n) return null;
@@ -234,8 +235,11 @@
       var title = md === "past" ? "What was due" : md === "future" ? "What is planned" : "What needs me";
       var head = '<section class="needs" aria-labelledby="hbNeeds"><h2 id="hbNeeds" class="eyebrow">' + title + "</h2>";
       if (!n) return head + (S.err.needs ? '<p class="none">' + (md === "today" ? "Today" : "This day") + " could not be read.</p>" : wait()) + "</section>";
-      var list = needList(), MAX = 5, shown = S.more ? list : list.slice(0, MAX);
-      var main = md === "today" && n.main ? '<p class="mainline"><span aria-hidden="true">★</span> Main thing: <button type="button" data-item="' + esc(n.main.id || "") + '">' + esc(n.main.title) + "</button></p>" : "";
+      // V2.9.9: the main thing shows once, as the starred line with its own done / tomorrow controls, and never again in the list
+      var mainId = md === "today" && n.main ? n.main.id || null : null, mainT = mainId ? vNormT(n.main.title) : null;
+      var list = needList().filter(function (x) { return !mainId || (x.id !== mainId && !(x.id == null && vNormT(x.title) === mainT)); }), MAX = 5, shown = S.more ? list : list.slice(0, MAX);
+      var main = md === "today" && n.main ? '<div class="mainline"><span aria-hidden="true">★</span><span class="ml-k">Main thing:</span> ' + (mainId && o.onToggle ? tick({ id: mainId, title: n.main.title, kind: "task", done: !!n.main.done }) : "") + '<button type="button" class="ml-t" data-item="' + esc(mainId || "") + '">' + esc(n.main.title) + "</button>" +
+        (mainId && o.onTomorrow && !n.main.done ? '<button type="button" class="ml-tm" data-tomorrow="' + esc(mainId) + '" aria-label="Move ' + esc(n.main.title) + ' to tomorrow">Tomorrow</button>' : "") + "</div>" : "";
       var row = function (x) {
         var lead = x.tick && x.id ? tick({ id: x.id, title: x.title, kind: "task", repeats: x.repeats }) : '<i class="dot" aria-hidden="true"></i>';
         var btn = x.wait ? '<span class="it" title="' + esc(x.title) + '">' + esc(x.title) + "</span>" + (x.go ? '<button type="button" class="golink" data-go="' + esc(x.go) + '">' + esc(x.label || "Open") + "</button>" : "") :
@@ -454,6 +458,7 @@
       if (t.dataset.mood) { t.disabled = true; call("onMood", t.dataset.mood, S.date).then(function (ok) { if (ok) { S.seq++; load({ how: true }); } else t.disabled = false; }); return; }
       if (t.dataset.open) return call("onOpenGathered", t.dataset.open, t.dataset.arg || null, S.date);
       if (t.dataset.tick) { t.disabled = true; call("onToggle", t.dataset.tick, !!t.dataset.rep, S.date).then(function () { t.disabled = false; }, function () { t.disabled = false; }); return; }
+      if (t.dataset.tomorrow) { t.disabled = true; call("onTomorrow", t.dataset.tomorrow).then(function () { t.disabled = false; S.seq++; load({ needs: true }); }, function () { t.disabled = false; }); return; }
       if (t.dataset.act === "more") { S.more = !S.more; part(".p-needs", needsHTML()); var mb = hm.querySelector('[data-act="more"]'); if (mb) mb.focus(); return; }
       if (t.dataset.act === "character") { S.view = "character"; draw(); return; }
       if (t.dataset.act === "home") { S.view = "home"; S.charHandle = null; draw(); return; }
@@ -484,6 +489,12 @@
     document.addEventListener("visibilitychange", function () {   // V2.9.8: the tab shows again after a while: fresh health and extras
       if (document.visibilityState !== "visible" || !host.isConnected || S.view !== "home" || (S.howAt && Date.now() - S.howAt < 60000)) return;
       load({ needs: true, how: true, extras: true });
+    });
+    // V2.9.9: today's rings follow the one shared score (PPScores announces each fresh reckoning: a write, the 5-minute tick)
+    window.addEventListener("pp-scores", function (e) {
+      var dt = e && e.detail; if (!host.isConnected || !dt || !dt.scores || dt.date !== S.today || S.date !== S.today || !S.mine) return;
+      S.mine = Object.assign({}, S.mine, { scores: dt.scores });
+      if (S.view === "home") part(".p-rings", ringsHTML());
     });
     var rsz = null; window.addEventListener("resize", function () { if (!host.isConnected) return; clearTimeout(rsz); rsz = setTimeout(fitLanes, 150); });
     draw();

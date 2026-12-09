@@ -235,3 +235,12 @@ html[data-theme="dark"] .term.nv.ppui{ color-scheme:dark; }
   html:not([data-mobile-menu-open]) .nv-acts{ flex-direction:column; }
   html:not([data-mobile-menu-open]) .nv-ink{ display:none; }
 }
+/* V2.9.9 (DECISIONS "Sidebar items never move"): the sidebar never unfolds; a page's parts are tabs at its top */
+.nv .nv-subs, .nv .nv-subs.open, .nv .nv-data.closed.holds-active > .nv-subs.open{ display:none !important; }
+.pp-subtabs{ display:flex; flex-wrap:wrap; gap:6px; padding:10px 18px 0; margin:0; }
+.pp-subtabs[hidden]{ display:none; }
+.pp-subtab{ font:inherit; font-size:13px; line-height:1; padding:7px 12px; min-height:32px; border-radius:999px; border:1px solid var(--nv-line, var(--border, rgba(127,127,127,.3))); background:transparent; color:var(--text-muted, var(--text)); cursor:pointer; }
+.pp-subtab:hover{ color:var(--text); border-color:var(--text-muted, currentColor); }
+.pp-subtab:focus-visible{ outline:2px solid var(--accent, currentColor); outline-offset:2px; }
+.pp-subtab.on{ background:var(--text); color:var(--bg, #fff); border-color:var(--text); font-weight:600; }
+@media (max-width: 760px){ .pp-subtabs{ flex-wrap:nowrap; overflow-x:auto; padding:8px 12px 0; scrollbar-width:none; } .pp-subtab{ flex:none; } }

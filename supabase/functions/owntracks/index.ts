@@ -9,6 +9,9 @@
 //   fix moves last_seen_at instead of adding a copy). Other message types are acknowledged.
 // - Retention: when retention_months is set, raw points older than that are deleted at most once a day, after their
 //   stays are kept in location_visits (source 'live'; V2.9.6, was 'owntracks-kept'). Nothing is deleted while it is empty.
+// - V2.9.9: every post is counted per Berlin day in owntracks_log (counts only: message types, triggers, how many were
+//   saved, rejected, or stale, meaning a fix more than 2 h old on arrival, so the phone re-sent an old position instead
+//   of taking a new one). get_sync_status and the Health check read it to say why no new points arrived.
 // - Logs never contain coordinates, usernames or passwords: only counts and status words.
 // The response is a JSON array ([]), which is what OwnTracks expects.
 import { createClient } from "@supabase/supabase-js";
@@ -71,6 +74,19 @@ async function prune(s: any) {
   await db.from("location_settings").update({ last_pruned_at: new Date().toISOString() }).eq("user_id", s.user_id);
 }
 
+/* V2.9.9: the day's counts in owntracks_log (types, triggers, new / resent / stale, rejected), added to the stored row */
+// deno-lint-ignore no-explicit-any
+async function logDay(uid: string, day: string, at: string, n: number, lg: any, added: number, resent: number) {
+  const cur = await db.from("owntracks_log").select("counts,first_at").eq("user_id", uid).eq("day", day).maybeSingle();
+  if (cur.error) return;
+  // deno-lint-ignore no-explicit-any
+  const c: any = (cur.data && cur.data.counts) || {};
+  const add = (o: Record<string, number> = {}, p: Record<string, number>) => { const x = { ...o }; for (const k of Object.keys(p)) x[k] = (x[k] || 0) + p[k]; return x; };
+  const counts = { posts: (c.posts || 0) + 1, messages: (c.messages || 0) + n, new: (c.new || 0) + added, resent: (c.resent || 0) + resent, stale: (c.stale || 0) + lg.stale,
+    by_type: add(c.by_type, lg.by_type), by_trigger: add(c.by_trigger, lg.by_trigger), rejected: add(c.rejected, lg.rejected) };
+  await db.from("owntracks_log").upsert({ user_id: uid, day, counts, first_at: (cur.data && cur.data.first_at) || at, last_at: at, updated_at: at }, { onConflict: "user_id,day" });
+}
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   if (req.method === "GET" && url.pathname.endsWith("/health")) return reply(200, { ok: true, build: BUILD });
@@ -97,11 +113,18 @@ Deno.serve(async (req: Request) => {
   // deno-lint-ignore no-explicit-any
   const msgs: any[] = (Array.isArray(body) ? body : [body]).filter((m) => m && typeof m === "object").slice(0, 50);
   if (s.paused) { console.log("paused: ignored " + msgs.length); return reply(200); }
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
 
+  // V2.9.9: count what arrives (types, triggers, why a location was not kept), never a coordinate
+  const lg = { by_type: {} as Record<string, number>, by_trigger: {} as Record<string, number>, rejected: {} as Record<string, number>, stale: 0 };
+  const bump = (o: Record<string, number>, k: string) => { o[k] = (o[k] || 0) + 1; };
+  for (const m of msgs) bump(lg.by_type, String(m._type || "none").slice(0, 20));
   const rows = msgs.filter((m) => m._type === "location").map((m) => {
     const lat = +m.lat, lng = +m.lon, tst = +m.tst;
-    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !isFinite(tst) || tst <= 0) return null;
-    const t = tst * 1000; if (t > now + 10 * 60000 || t < now - 365 * 86400000) return null;   // no future points, nothing older than a year
+    bump(lg.by_trigger, String(m.t || "none").slice(0, 4));
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !isFinite(tst) || tst <= 0) { bump(lg.rejected, "bad_coords"); return null; }
+    const t = tst * 1000; if (t > now + 10 * 60000) { bump(lg.rejected, "future"); return null; } if (t < now - 365 * 86400000) { bump(lg.rejected, "too_old"); return null; }   // no future points, nothing older than a year
+    if (now - t > 2 * 3600000) lg.stale++;   // a fix taken more than 2 hours before it arrived: the phone is sending an old position
     return { user_id: s.user_id, lat, lng, recorded_at: new Date(t).toISOString(), source: "owntracks", accuracy: isFinite(+m.acc) ? +m.acc : null };
   }).filter(Boolean);
   // V2.9.6: one row per fix. OwnTracks resends the last fix (same tst) while the phone does not move: a resend only
@@ -123,9 +146,9 @@ Deno.serve(async (req: Request) => {
     added++;
   }
   // posts received today (Berlin), for get_sync_status.owntracks
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
   await db.from("location_settings").update({ last_ping_at: nowIso, post_day: today, post_count: s.post_day === today ? (s.post_count || 0) + 1 : 1 }).eq("user_id", s.user_id);
-  console.log("ok: " + added + " new, " + resent + " resent, of " + msgs.length);
+  try { await logDay(s.user_id, today, nowIso, msgs.length, lg, added, resent); } catch { console.log("log: failed"); }
+  console.log("ok: " + added + " new, " + resent + " resent, " + lg.stale + " stale, of " + msgs.length + " (" + Object.entries(lg.by_type).map(([k, v]) => k + " " + v).join(", ") + ")");
   try { await prune(s); } catch { console.log("prune: error"); }
   return reply(200);
 });

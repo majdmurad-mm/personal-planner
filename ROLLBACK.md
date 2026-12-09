@@ -1,3 +1,18 @@
+# Rolling back V2.9.9: linked day cards, honest location, steadier pages, voice that understands (written 9 Dec 2026, not run)
+
+`live-before-v2.9.9` (= `v2.9.8-live`) is the live state before this round; `v2.9.9-live` is what went live.
+
+1. Website and functions: `git revert <the V2.9.9 commit>` and push, or move master back to `live-before-v2.9.9` and push.
+   Pages and every edge function redeploy; the connector goes back to 2.20.0, the sidebar unfolds again, places last
+   until the next fix again, and the wheel zooms again.
+2. Database: `supabase/migrations/rollback/20261229070100_v299_owntracks_log_paypal.down.sql` puts the bank's own words
+   back into `counterparty` wherever a PayPal receipt filled the shop, drops `fin_transactions.bank_text` and drops
+   `owntracks_log` (counts only). Card links live inside `day_summaries.cards` (jsonb); the old code ignores them.
+3. Copied first into `backup_20261229` (`20261229070000_v299_backup.sql`): day_summaries, pillar_scores,
+   planner_settings, actions, projects, goals, gps_pings, location_visits, location_settings, location_names, sync_status,
+   fin_transactions, fin_rules, fin_imports, cron jobs and a schema snapshot. The full
+   data export is `backups/production-backup-2026-12-09-v299.json` (not in git).
+
 # Rolling back V2.9.8: honest warnings, Admin waiting, scanned letters (written 8 Dec 2026, not run)
 
 `live-before-v2.9.8` (= `v2.9.7-live`) is the live state before this round; `v2.9.8-live` is what went live.

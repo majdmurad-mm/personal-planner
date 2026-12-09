@@ -262,3 +262,12 @@ li.xp-small::before{width:6px;height:6px}li.xp-big::before{width:11px;height:11p
  .scroll{max-height:260px}
 }
 @media (forced-colors:active){.chip.emo.read{border-style:dashed}.card,.tl{border-top-color:CanvasText}.cv{border-left-color:CanvasText}}
+/* V2.9.9: a card's links (task, event, goal, project, person) as chips in the item's pillar colour; archived ones greyed */
+.chip.lk{cursor:pointer;color:inherit;font:inherit;font-size:13px;border-left:3px solid var(--lkc,var(--line))}.chip.lk small{color:var(--muted);font-size:11px}
+.chip.lk:hover,.chip.lk:focus-visible{border-color:var(--lkc,var(--text));outline:none}.chip.lk:focus-visible{box-shadow:0 0 0 2px var(--lkc,var(--text))}
+.chip.lk.done{text-decoration:line-through;text-decoration-thickness:1px}.chip.lk.gone{opacity:.55;filter:grayscale(1);border-left-style:dashed}
+.lk-health{--lkc:var(--pc-health)}.lk-money{--lkc:var(--pc-money)}.lk-work{--lkc:var(--pc-work)}.lk-people{--lkc:var(--pc-people)}.lk-admin{--lkc:var(--pc-admin)}.lk-spirit{--lkc:var(--pc-spirit)}.lk-time{--lkc:var(--pc-time)}
+/* V2.9.9: stretches with no location data (no phone point, no Google Timeline) */
+.tl-gap{position:absolute;top:4px;height:22px;border-radius:var(--r);border:1px dashed var(--line);background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--muted) 12%,transparent) 6px 7px);display:flex;align-items:center;padding:0 6px;overflow:hidden;min-width:4px}
+.tl-gap .tx{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.dm-gap{display:flex;gap:8px;align-items:baseline;color:var(--muted);font-size:13px;padding:4px 0 4px 8px;border-left:2px dashed var(--line);list-style:none}.dm-gap small{font-size:12px}

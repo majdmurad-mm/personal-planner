@@ -704,8 +704,12 @@
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
     cv.addEventListener("pointerleave", function () { if (!S.drag) { if (tip.classList.contains("act")) tipTimer = setTimeout(hideTip, 350); else hideTip(); if (S.hover) { S.hover = null; req(); } } });
     cv.addEventListener("wheel", function (e) {
+      // V2.9.9 (DECISIONS "The wheel scrolls"): an up/down wheel scrolls the page; a sideways swipe pans; Ctrl/⌘ + wheel
+      // or a touchpad pinch zooms (the + and - keys and the buttons too)
+      var side = Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey;
+      if (!side && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault(); var p = pt(e);
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey) { pan(e.deltaX / S.W); return; }
+      if (side) { pan(e.deltaX / S.W); return; }
       zoomAt(Math.pow(1.0018, -e.deltaY * (e.deltaMode === 1 ? 30 : 1)), p[0]);
     }, { passive: false });
     cv.addEventListener("keydown", function (e) {

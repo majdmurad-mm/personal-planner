@@ -45,6 +45,7 @@ import "../_shared/music.js"; // V2.8: sets globalThis.PPMusic: top lists, a day
 import "../_shared/healthscore.js"; // V2.9.1: sets globalThis.PPHealthScore: the Health score, its four parts and muscle recovery (the Health page and Home use the same code)
 import "../_shared/colour.js"; // V2.9.2: sets globalThis.PPColour: colour names and hex, shades, tints (the pages use the same code)
 import "../_shared/home.js"; // V2.9.1: sets globalThis.PPHomeBrief: Home's three answers (how am I, what needs me, the week by pillar); the Home page uses the same code
+import "../_shared/match.js"; // V2.9.9: sets globalThis.PPMatch: find the task a phrase means, read where "add" files a task (voice and the tests use the same code)
 import "../_shared/scores.js"; // V2.9.3: sets globalThis.PPScores: the seven pillar scores, their parts and weights (Home, the pillar pages and the Character view use the same code)
 import { healthDayFields } from "../_shared/healthday.ts"; // V2.8: one Garmin day -> health_daily, shared with the nightly sync (health-ingest)
 import { openPdf, scanPages, imageFileMime, isPdf, b64, MAX_IMAGE_BYTES } from "../_shared/scanpages.ts"; // scanned pages as pictures
@@ -501,6 +502,7 @@ function pillarWrap(name: string, inner: (args: any, ctx: any) => any, needArea 
     return ok(out);
   };
 }
+const READ_ONLY_NAME = /^(get_|list_|search_|explain_|connector_info|mail_search|mail_get|mail_folders|map_knowledge|memory_read|memory_overview)/;
 // deno-lint-ignore no-explicit-any
 function tool(name: string, def: any, audience?: Audience) {
   const who = audience || (AGENT_READABLE.has(name) ? "both" : "owner");
@@ -517,6 +519,8 @@ function tool(name: string, def: any, audience?: Audience) {
       for (const k of ["area"]) if (k in args) args[k] = normArea(args[k]);
       for (const k of ["areas", "secondaryAreas", "secondary_areas"]) if (Array.isArray(args[k])) args[k] = Array.from(new Set(args[k].map(normArea)));
     }
+    // V2.9.9: a write drops the score cache, so the next score, get_character or voice answer is worked out afresh
+    if (!READ_ONLY_NAME.test(name)) { const r = inner(args, ctx); return Promise.resolve(r).finally(() => { try { (globalThis as any).PPScores?.invalidate(); } catch { /* fine */ } }); }
     return inner(args, ctx);
   } };
   ALL_DEFS[name] = def;
@@ -1248,7 +1252,7 @@ async function dayPlaces(date: string, lookups = 6) {
   return { day: PPPlaces.day(date, raw) };
 }
 tool("get_day_places", {
-  description: "Where the owner was on one day, in plain words: the stays (from–to, place name: a saved place such as Home or Work within 150 m, else the street or area, the city when outside Berlin, else 'Unknown place'; distance from Home) and the trips between them (from–to, mode such as walk, subway, train, bike, car, flight, minutes, km). From the imported Google Timeline, or from the phone's live points (OwnTracks) grouped into stays of 10+ minutes. Read-only. Use it for day reports and 'where was I on Saturday'.",
+  description: "Where the owner was on one day, in plain words (V2.9.9: Google Timeline first; the phone's points only fill hours the Timeline does not cover; hours with neither are listed under no_location_data, never filled with the last known place): the stays (from–to, place name: a saved place such as Home or Work within 150 m, else the street or area, the city when outside Berlin, else 'Unknown place'; distance from Home) and the trips between them (from–to, mode such as walk, subway, train, bike, car, flight, minutes, km). From the imported Google Timeline, or from the phone's live points (OwnTracks) grouped into stays of 10+ minutes. Read-only. Use it for day reports and 'where was I on Saturday'.",
   inputSchema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").optional().describe("defaults to today (Berlin)") }),
   handler: async (a: { date?: string }) => {
     const d = a.date || berlinToday(), r = await dayPlaces(d);
@@ -1258,7 +1262,11 @@ tool("get_day_places", {
     const stays = x.stays.map((s: any) => ({ from: s.from, to: s.to, minutes: s.minutes, place: s.name, named_by: s.kind === "place" ? "saved place" : s.kind === "area" ? "map area" : "unknown", km_from_home: s.km_from_home, source: s.source, liked_place: s.liked || undefined }));
     // deno-lint-ignore no-explicit-any
     const trips = x.trips.map((t: any) => ({ from: t.from, to: t.to, minutes: t.minutes, mode: t.modeLabel, km: t.distance_m == null ? null : Math.round(t.distance_m / 100) / 10 }));
-    return ok({ date: d, source: x.source === "import" ? "Google Timeline import" : x.source === "live" ? "phone (live points)" : x.source === "import+live" ? "Google Timeline import, then phone (live points)" : null, stays, trips, note: stays.length || trips.length ? undefined : "No location data for this day." });
+    // V2.9.9: the stretches nothing covers are listed as no location data (a stay never stretches over them)
+    // deno-lint-ignore no-explicit-any
+    const gaps = (x.gaps || []).map((g: any) => ({ from: g.from, to: g.to, minutes: g.minutes }));
+    return ok({ date: d, source: x.source === "import" ? "Google Timeline import" : x.source === "live" ? "phone (live points)" : x.source === "import+live" ? "Google Timeline import, then phone (live points)" : null, stays, trips, no_location_data: gaps.length ? gaps : undefined,
+      note: stays.length || trips.length ? (gaps.length ? "No location data for " + gaps.map((g: any) => g.from + "–" + g.to).join(", ") + ": nothing is guessed for those hours." : undefined) : "No location data for this day." });
   },
 });
 
@@ -1497,9 +1505,17 @@ tool("push_finance", {
     if (!imp) fresh.forEach((t: Record<string, unknown>) => delete t.import_id);
     if (fresh.length) { const ins = await db.from("fin_transactions").insert(fresh); if (ins.error) return fail(ins.error.message + FIN2_HINT); }
     // deno-lint-ignore no-explicit-any
-    const toCheck = fresh.filter((t: any) => !t.category).length;
+    let toCheck = fresh.filter((t: any) => !t.category).length;
+    // V2.9.9: the new PayPal lines that show no shop are named from the receipt emails (best effort; the push is saved anyway)
+    let paypal: any = null;
+    if (fresh.some((t: any) => PPFin.paypalBlind(t))) {
+      try {
+        const ids = ((await owned("fin_transactions").select("id").eq("import_id", imp || "00000000-0000-0000-0000-000000000000")).data || []).map((x: any) => x.id);
+        paypal = ids.length ? await paypalMatch(ids) : null; if (paypal) toCheck = Math.max(0, toCheck - paypal.matched);
+      } catch (e) { paypal = { error: String((e as Error).message || e).slice(0, 120) }; }
+    }
     await finImportDone(imp, { rows_added: fresh.length, rows_skipped: list.length - fresh.length, rows_to_check: toCheck, accounts_covered: [row.bank + "/" + row.key], missing: cov.missing });
-    return ok({ ok: true, account: row.name, added: fresh.length, alreadyThere: list.length - fresh.length, toCheck, covered: { from: cov.from, to: cov.to, months: cov.months }, missingMonths: cov.missing.length ? cov.missing : undefined, note: cov.missing.length ? "No transactions for " + cov.missing.join(", ") + ". If there were some, read those months too." : undefined });
+    return ok({ ok: true, account: row.name, added: fresh.length, alreadyThere: list.length - fresh.length, toCheck, paypal: paypal || undefined, covered: { from: cov.from, to: cov.to, months: cov.months }, missingMonths: cov.missing.length ? cov.missing : undefined, note: cov.missing.length ? "No transactions for " + cov.missing.join(", ") + ". If there were some, read those months too." : undefined });
   },
 });
 tool("get_finance_accounts", {
@@ -1638,21 +1654,71 @@ tool("get_money_stat", {
     return ok({ ...PPFin.stat(PPFin.model(raw, berlinToday())), ...(await scoreBits("money")) });   // V2.9.3: the Money score (from net worth; never spoken as an amount)
   },
 });
+/* V2.9.9 (DECISIONS "PayPal payments get their shop"): a bank line that only says PayPal ("PayPal (merchant not shown)")
+   is matched to a PayPal receipt email in iCloud Mail (read-only): the same amount to the cent, within 4 days either
+   side (PPFin.paypalPick). Exactly one receipt: the shop becomes the counterparty ("PayPal · <shop>"), the category rules
+   run on it, and the bank's own words stay (bank_text keeps the old counterparty; purpose is not touched). No receipt or
+   several: the line stays in To check. Never a guess. Runs over the open To check lines (finance_to_check with
+   match_paypal) and on every bank push (the new lines only). Mail is read through comm-mail; nothing is written there. */
+// deno-lint-ignore no-explicit-any
+async function mailJson(route: string, body: Record<string, unknown>): Promise<any> {
+  const r = await fetch(SUPABASE_URL + "/functions/v1/comm-mail" + route, { method: "POST", headers: { "Content-Type": "application/json", "x-internal-key": SERVICE_KEY }, body: JSON.stringify(body) });
+  return await r.json().catch(() => ({ error: "the mail service answered " + r.status }));
+}
+// deno-lint-ignore no-explicit-any
+async function paypalMatch(ids?: string[]): Promise<{ checked: number; matched: number; no_receipt: number; several: number; mail_error?: string; shops?: string[] }> {
+  let q = owned("fin_transactions").is("archived_at", null).or('category.is.null,category.eq."' + PPFin.PAYPAL_PLACEHOLDER + '"').order("date", { ascending: false }).limit(500);
+  if (ids && ids.length) q = q.in("id", ids);
+  const got = await q; if (got.error) return { checked: 0, matched: 0, no_receipt: 0, several: 0, mail_error: got.error.message };
+  // deno-lint-ignore no-explicit-any
+  const rows = (got.data || []).filter((t: any) => PPFin.paypalBlind(t) && Number(t.amount) < 0);
+  const out = { checked: rows.length, matched: 0, no_receipt: 0, several: 0, shops: [] as string[] } as any;
+  if (!rows.length) return out;
+  // the receipts around each line (one search per line's window; each email read once)
+  // deno-lint-ignore no-explicit-any
+  const receipts: any[] = [], seen: Record<string, 1> = {};
+  for (const t of rows) {
+    const s = await mailJson("/search", { from: "paypal", since: ccAdd(t.date, -4), before: ccAdd(t.date, 5), limit: 25 });
+    if (s.error) { out.mail_error = String(s.error).slice(0, 160); break; }
+    for (const h of (s.hits || [])) {
+      const k = h.folder + "|" + h.uid; if (seen[k]) continue; seen[k] = 1;
+      const m = await mailJson("/message", { uid: h.uid, folder: h.folder }); if (m.error) continue;
+      const rc = PPFin.paypalReceipt(m.subject || h.subject, m.text || "");
+      if (rc) receipts.push({ ...rc, date: String(m.date || h.date || "").slice(0, 10) });
+    }
+  }
+  await db.from("activity_log").insert({ user_id: OWNER, actor: actorStore.getStore() === dbVoice ? "voice" : "claude", table_name: "mail", row_id: crypto.randomUUID(), op: "read", after: { text: "Read PayPal receipts to name " + rows.length + " PayPal bank line(s)" } });
+  const rules = ((await owned("fin_rules").is("archived_at", null)).data || []), cats = ((await owned("fin_categories").is("archived_at", null)).data || []), idx = PPFin.catIndex(cats);
+  for (const t of rows) {
+    const amt = Math.round(Math.abs(Number(t.amount)) * 100);
+    // deno-lint-ignore no-explicit-any
+    const near = receipts.filter((r: any) => Math.round(r.amount * 100) === amt && Math.abs(new Date(r.date + "T12:00:00Z").getTime() - new Date(String(t.date).slice(0, 10) + "T12:00:00Z").getTime()) <= 4 * 864e5);
+    const pick = PPFin.paypalPick(t, receipts, 4);
+    if (!pick) { if (near.length > 1) out.several++; else out.no_receipt++; continue; }
+    const cp = ("PayPal · " + pick.shop).slice(0, 160), category = PPFin.categorize({ counterparty: pick.shop, purpose: t.purpose }, rules) || null;
+    const kind = category ? PPFin.kindOf({ ...t, counterparty: cp, category }, idx) : t.kind;
+    const u = await db.from("fin_transactions").update({ counterparty: cp, bank_text: t.bank_text || t.counterparty || null, category, kind, updated_at: new Date().toISOString() }).eq("id", t.id).eq("user_id", OWNER);
+    if (u.error) { out.mail_error = u.error.message + (/bank_text/.test(u.error.message) ? " (run the V2.9.9 migration)" : ""); break; }
+    out.matched++; out.shops.push(pick.shop);
+  }
+  return out;
+}
 tool("finance_to_check", {
   description: "Transactions the rules could not place ('To check'), newest first, with their id, account, date, amount, counterparty and purpose, plus the category names to choose from. File one with categorise.",
-  inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional().describe("default 30") }),
-  handler: async (a: { limit?: number }) => {
+  inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional().describe("default 30"), match_paypal: z.boolean().optional().describe("V2.9.9: first name the PayPal lines that show no shop from the PayPal receipt emails in iCloud Mail (read-only; same amount within 4 days, exactly one receipt); the answer says how many were matched") }),
+  handler: async (a: { limit?: number; match_paypal?: boolean }) => {
+    const pm = a.match_paypal ? await paypalMatch() : null;
     const [tx, acc, cats] = await Promise.all([
-      owned("fin_transactions").is("archived_at", null).is("category", null).order("date", { ascending: false }).limit(a.limit || 30),
+      owned("fin_transactions").is("archived_at", null).or('category.is.null,category.eq."' + PPFin.PAYPAL_PLACEHOLDER + '"').order("date", { ascending: false }).limit(a.limit || 30),
       owned("fin_accounts").select("id,name,bank"), owned("fin_categories").is("archived_at", null).order("position"),
     ]);
     if (tx.error) return fail(tx.error.message + FIN2_HINT);
     // deno-lint-ignore no-explicit-any
     const names: Record<string, string> = {}; for (const x of (acc.data || []) as any[]) names[x.id] = x.name;
     // deno-lint-ignore no-explicit-any
-    const list = (tx.data || []).filter((t: any) => !t.internal && t.kind !== "internal");
+    const list = (tx.data || []).filter((t: any) => !t.internal && t.kind !== "internal" && (!t.category || PPFin.paypalBlind(t)));
     // deno-lint-ignore no-explicit-any
-    return ok({ count: list.length, transactions: list.map((t: any) => ({ id: t.id, account: names[t.account_id] || null, date: t.date, amount: Number(t.amount), counterparty: t.counterparty, purpose: t.purpose })), categories: (cats.error ? [] : cats.data || []).map((c: any) => c.name) });
+    return ok({ count: list.length, paypal: pm || undefined, transactions: list.map((t: any) => ({ id: t.id, account: names[t.account_id] || null, date: t.date, amount: Number(t.amount), counterparty: t.counterparty, purpose: t.purpose, paypal_no_shop: PPFin.paypalBlind(t) || undefined })), categories: (cats.error ? [] : cats.data || []).map((c: any) => c.name) });
   },
 });
 tool("categorise", {
@@ -3695,6 +3761,7 @@ async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: s
     ...PPDay.cardTimes(c.time, c.time_end) }));
   if (bullets.length && bullets.length < 3) return { error: "give 3 to 8 short bullet points" };
   if (!bullets.length && !cards.length) return { error: "give cards (title, summary, kind) or 3 to 8 short bullet points" };
+  const linkRep = await cardLinks(cards, a.cards || []);
   const date = a.date || berlinToday(), topics = (a.topics || []).map((t) => String(t).trim().slice(0, 40)).filter(Boolean), source = a.source === "voice" || a.source === "chat" ? a.source : fallbackSource;
   const cur = await db.from("day_summaries").select("*").eq("user_id", OWNER).eq("date", date).is("archived_at", null).maybeSingle();
   if (cur.error) return { error: cur.error.message + (/day_summaries/.test(cur.error.message) ? " (the owner needs to run _Memory/migration_day_summaries.sql first)" : "") };
@@ -3706,7 +3773,7 @@ async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: s
     const u = await db.from("day_summaries").update({ summary: bullets.map((b) => b.slice(0, 300)), topics: topics.slice(0, 12), cards, ...summaryPillars(cards), archived_bullets: archB, archived_cards: archC, updated_at: at }).eq("id", old.id).eq("user_id", OWNER);
     if (u.error) return { error: u.error.message };
     const mo = await cardMoments(cards, date, old.id);
-    return { date, bullets: bullets.length, cards: cards.length, replaced: true, archived: { bullets: (old.summary || []).length, cards: (old.cards || []).length }, source: old.source, ...mo };
+    return { date, bullets: bullets.length, cards: cards.length, replaced: true, archived: { bullets: (old.summary || []).length, cards: (old.cards || []).length }, source: old.source, ...mo, ...linkRep };
   }
   if (cur.data) {
     // a bullet that is already there (the same or nearly the same words) is skipped, not doubled
@@ -3718,14 +3785,67 @@ async function saveDaySummary(a: { date?: string; summary?: string[]; topics?: s
     const u = await db.from("day_summaries").update({ summary: sum.slice(0, 24), topics: top, cards: merged, ...summaryPillars(merged), updated_at: new Date().toISOString() }).eq("id", old.id).eq("user_id", OWNER);
     if (u.error) return { error: u.error.message };
     const mo = await cardMoments(cards, date, old.id);
-    return { date, bullets: bullets.length - skipped, skipped_bullets: skipped || undefined, cards: cards.length, merged: true, source: old.source, ...mo };
+    return { date, bullets: bullets.length - skipped, skipped_bullets: skipped || undefined, cards: cards.length, merged: true, source: old.source, ...mo, ...linkRep };
   }
   const uniq: string[] = []; for (const b of bullets) if (!uniq.some((x) => PPDay.nearSame(x, b))) uniq.push(b);
   const row = { user_id: OWNER, date, summary: uniq.map((b) => b.slice(0, 300)), topics: topics.slice(0, 8), source, cards, ...summaryPillars(cards) };
   const r = await db.from("day_summaries").insert(row).select("id").single();
   if (r.error) return { error: r.error.message };
   const mo = await cardMoments(cards, date, r.data.id);
-  return { date, bullets: bullets.length, cards: cards.length, merged: false, source, ...mo };
+  return { date, bullets: bullets.length, cards: cards.length, merged: false, source, ...mo, ...linkRep };
+}
+/* V2.9.9 (DECISIONS "Linked day cards"): a card's links. links: { tasks, events, goals, projects, people }, each entry an
+   id or a name; the old project_id / project_ids / goal_ids count too. A name is matched with PPMatch (archived items
+   count: a link to something archived later still shows, greyed). Each card gets links: [{ type, id, title, pillar }]
+   (the title and pillar as they were when saved; the Day page reads the current state). A name that fits several
+   items, or none, is not linked; the answer lists it. */
+const LINK_T: Record<string, { table: string; select: string; type: string; title: string }> = {
+  tasks: { table: "actions", select: "id,title,pillar,category,archived_at,done,date", type: "task", title: "title" },
+  events: { table: "events", select: "id,title,pillar,category,archived_at,date", type: "event", title: "title" },
+  goals: { table: "goals", select: "id,title,pillar,category,archived_at", type: "goal", title: "title" },
+  projects: { table: "projects", select: "id,title,pillar,category,archived_at", type: "project", title: "title" },
+  people: { table: "people", select: "id,name,archived_at", type: "person", title: "name" },
+};
+const LINK_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// deno-lint-ignore no-explicit-any
+async function cardLinks(cards: any[], given: any[]): Promise<{ links?: { linked: number; not_found: any[]; unclear: any[] } }> {
+  // deno-lint-ignore no-explicit-any
+  const want: Record<string, string[]>[] = given.map((c: any) => {
+    const l = c.links || {}, w: Record<string, string[]> = {};
+    for (const k of Object.keys(LINK_T)) w[k] = (Array.isArray(l[k]) ? l[k] : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 8);
+    for (const id of (c.project_ids || (c.project_id ? [c.project_id] : []))) if (!w.projects.includes(id)) w.projects.push(id);
+    for (const id of (c.goal_ids || [])) if (!w.goals.includes(id)) w.goals.push(id);
+    return w;
+  });
+  const need = Object.keys(LINK_T).filter((k) => want.some((w) => w[k].length));
+  if (!need.length) return {};
+  // deno-lint-ignore no-explicit-any
+  const rows: Record<string, any[]> = {};
+  await Promise.all(need.map(async (k) => { const r = await db.from(LINK_T[k].table).select(LINK_T[k].select).eq("user_id", OWNER).limit(5000); rows[k] = r.data || []; }));
+  // deno-lint-ignore no-explicit-any
+  const pil = (k: string, r: any) => k === "people" ? "people" : (r.pillar === "planner" ? "admin" : r.pillar) || (r.category ? (globalThis as any).PPPillars.fromArea(r.category) : null) || null;
+  // deno-lint-ignore no-explicit-any
+  let linked = 0; const not_found: any[] = [], unclear: any[] = [];
+  cards.forEach((card, i) => {
+    // deno-lint-ignore no-explicit-any
+    const out: any[] = [], seen: Record<string, 1> = {};
+    for (const k of need) for (const ref of want[i] ? want[i][k] : []) {
+      const T = LINK_T[k], list = rows[k] || [];
+      // deno-lint-ignore no-explicit-any
+      let hit: any = LINK_UUID.test(ref) ? list.find((r) => r.id === ref) : null;
+      if (!hit && !LINK_UUID.test(ref)) {
+        // deno-lint-ignore no-explicit-any
+        const m = PPMatch.pick(ref, list, { title: (r: any) => r[T.title] || "", isClosed: (r: any) => !!r.archived_at, closed: true, bar: 0.55 });
+        if (m.many) { unclear.push({ card: card.title, type: T.type, name: ref, candidates: m.many.slice(0, 4).map((r: any) => ({ id: r.id, title: r[T.title], date: r.date || null, archived: !!r.archived_at })) }); continue; }
+        hit = m.one || null;
+      }
+      if (!hit) { not_found.push({ card: card.title, type: T.type, name: ref }); continue; }
+      if (seen[T.type + hit.id]) continue; seen[T.type + hit.id] = 1;
+      out.push({ type: T.type, id: hit.id, title: String(hit[T.title] || "").slice(0, 160), pillar: pil(k, hit) });
+    }
+    if (out.length) { card.links = out; linked += out.length; }
+  });
+  return { links: { linked, not_found, unclear } };
 }
 /* the summary row's own pillar link: the first card's pillar, the rest as second pillars (Data pass 1.1) */
 // deno-lint-ignore no-explicit-any
@@ -3760,6 +3880,8 @@ tool("save_day_summary", {
     cards: z.array(z.object({ title: z.string().min(1).max(120), summary: z.string().min(3).max(900).describe("two to four sentences"), kind: z.enum(["practical", "personal"]).describe("practical: work, projects, prompting, admin (feeds Work and the other pillars). personal: how the owner felt, what was on their mind (feeds Spirit)"),
       pillar: z.enum(["health", "money", "time", "work", "people", "spirit", "admin", "planner", "skills"]).optional().describe("admin (planner is the old name and still works)"), second_pillars: z.array(z.enum(["health", "money", "time", "work", "people", "spirit", "admin", "planner"])).max(3).optional(),
       project_id: z.string().optional(), project_ids: z.array(z.string()).max(6).optional(), goal_ids: z.array(z.string()).max(6).optional(), source: z.enum(["conversation", "voice", "note"]).optional(),
+      links: z.object({ tasks: z.array(z.string().min(1).max(200)).max(8).optional(), events: z.array(z.string().min(1).max(200)).max(8).optional(), goals: z.array(z.string().min(1).max(200)).max(8).optional(), projects: z.array(z.string().min(1).max(200)).max(8).optional(), people: z.array(z.string().min(1).max(200)).max(8).optional() }).optional()
+        .describe("V2.9.9: items this card is about, each by id or by name (a name is matched roughly; archived items count too). Each shows on the card as a chip in its pillar's colour that opens it. A name that fits several or none is not linked and is listed in the answer"),
       people: z.array(z.object({ person: z.string().min(1).max(120).describe("name, alias or id; an unclear name is kept as unmatched, never guessed"), tone: z.enum(MOMENT_TONE).optional(), line: z.string().max(300).optional().describe("one line about them; defaults to the card title"), contact: z.boolean().optional().describe("true when the owner was actually in touch") })).max(8).optional()
         .describe("people this card is about: each becomes a moment in their history on People (tone positive, neutral, strained or conflict)"),
       tone: z.number().int().min(-2).max(2).optional().describe("personal cards: how the owner seemed, -2 low … 2 very good (a guess)"), emotion: EMOTION_ANY.optional().describe("personal cards: the main emotion you read (a guess, shown dashed)"), emotion2: EMOTION_ANY.optional(),
@@ -3768,7 +3890,7 @@ tool("save_day_summary", {
       .describe("small topic cards for the day; merged into the day's summary (same title replaces), never overwriting it"),
   }),
   // deno-lint-ignore no-explicit-any
-  handler: async (a: any) => { const r = await saveDaySummary(a, "chat"); return r.error ? fail(r.error) : ok({ ok: true, ...r, note: "Saved to the Day page. The owner can archive it there." }); },
+  handler: async (a: any) => { const r = await saveDaySummary(a, "chat"); return r.error ? fail(r.error) : ok({ ok: true, ...r, note: "Saved to the Day page. The owner can archive it there." + (r.links && (r.links.not_found.length || r.links.unclear.length) ? " Some links were not made: see links.not_found and links.unclear (give an id, or a fuller name)." : "") }); },
 });
 /* V2.4: fix one saved entry. Bullets live as text in day_summaries.summary (id = PPDay.bulletId), cards in .cards
    (id = PPDay.cardId), moments in person_moments. Archived bullets and cards move to archived_bullets / archived_cards
@@ -6092,18 +6214,44 @@ function qaParse(text: string, today: string, areas: readonly string[]): any {
   out.understood = used;
   return out;
 }
+/* V2.9.9 (DECISIONS "add files the task where asked"): read where a spoken or typed line files its task before the date
+   and time are read: "in the X project" / "under X" / "for X" (a project; the phrase leaves the title), a pillar, "waiting
+   on X" and priority words (PPMatch.phrases), then the date, time and repeat (qaParse). An asked-for project that does not
+   exist leaves the task without a project and says so. */
+// deno-lint-ignore no-explicit-any
+async function addRead(text: string): Promise<{ ph: any; p: any }> {
+  const pr = await db.from("projects").select("id,title,pillar").eq("user_id", OWNER).is("archived_at", null).limit(1000);
+  const ph = PPMatch.phrases(text, pr.data || []);
+  const p = qaParse(ph.text, berlinToday(), CATEGORIES);
+  p.understood = (ph.understood || []).concat(p.understood || []);
+  return { ph, p };
+}
+// after the item is made: its pillar and "waiting on" (the item tools take them as edits)
+// deno-lint-ignore no-explicit-any
+async function addFinish(item: any, ph: any): Promise<string[]> {
+  const notes: string[] = []; if (!item || !item.id) return notes;
+  const table = item.kind === "event" ? "events" : "actions";
+  if (ph.pillar) { const u = await db.from(table).update({ pillar: ph.pillar }).eq("id", item.id).eq("user_id", OWNER); if (u.error) notes.push("the pillar was not saved: " + u.error.message); }
+  if (ph.waitingOn && table === "actions") { const w = await itemEdit(item.id, { waiting_on: ph.waitingOn }); if (w.error) notes.push("waiting was not saved: " + w.error); }
+  return notes;
+}
 tool("quick_add", {
   description: "Add an item from one line of text, the way the Command Center's quick add reads it: 'call the landlord Wed 10:00', 'gym every Mon Wed Fri 19:00', 'pay rent 1st monthly', 'dinner with Noor tomorrow 19:30-21:30', 'insurance form due 13 Nov p1 #finance'. Pass dry_run: true to see how it was understood without saving. You can override what was parsed with kind/area/priority.",
   inputSchema: z.object({ text: z.string().min(2).max(300), dry_run: z.boolean().optional(), kind: z.enum(ITEM_KINDS).optional(), area: z.enum(AREA_INPUT).optional().describe(AREA_GUIDE), priority: z.enum(PRIORITIES).optional() }),
   handler: async (a: { text: string; dry_run?: boolean; kind?: string; area?: string; priority?: string }) => {
-    const p = qaParse(a.text, berlinToday(), CATEGORIES);
+    const { ph, p } = await addRead(a.text);
     if (!p.title) return fail("nothing left for a title after reading the date and time; add a few words");
-    const draft = { kind: a.kind || p.kind, title: p.title, date: p.date, start: p.time, duration_min: p.dur, recurrence: p.recurrence, priority: a.priority || p.priority || undefined, area: a.area || p.area || undefined, source: "claude" };
-    if (a.dry_run) return ok({ dryRun: true, understood: p.understood, item: draft });
+    const kind = a.kind || p.kind;
+    const draft = { kind, title: p.title, date: p.date, start: p.time, duration_min: p.dur, recurrence: p.recurrence, priority: a.priority || ph.priority || p.priority || undefined, area: a.area || p.area || undefined, project_id: ph.project && kind !== "event" ? ph.project.id : undefined, source: "claude" };
+    const filed = { project: ph.project ? { id: ph.project.id, title: ph.project.title } : null, project_asked: ph.projectAsked || null, pillar: ph.pillar || null, waiting_on: ph.waitingOn || null };
+    const missing = ph.projectAsked && !ph.project ? "no project called \"" + ph.projectAsked + "\" was found, so the task has no project" : null;
+    if (a.dry_run) return ok({ dryRun: true, understood: p.understood, item: draft, filed, note: missing || undefined });
     // deno-lint-ignore no-explicit-any
     const clean: any = {}; for (const [k, v] of Object.entries(draft)) if (v !== null && v !== undefined) clean[k] = v;
     if (clean.kind === "event") delete clean.priority;
-    return itemResult(await itemCreate(clean));
+    const r = await itemCreate(clean); if (r.error) return fail(r.error);
+    const notes = await addFinish(r.item, ph); if (missing) notes.unshift(missing);
+    return ok({ ok: true, created: r.created, alreadyExisted: !r.created, item: r.item, filed, note: notes.length ? notes.join("; ") : undefined });
   },
 });
 
@@ -6439,10 +6587,34 @@ async function owntracksToday(l: any) {
   const pts = await db.from("gps_pings").select("id", { count: "exact", head: true }).eq("user_id", OWNER).eq("source", "owntracks").gte("recorded_at", lo);   // not owned(): its select("*") would drop the count
   let stays: number | null = null;
   try { const d = await dayPlaces(today, 0); stays = "day" in d && d.day ? d.day.stays.length : null; } catch { stays = null; }
-  return { last_point: l.last_ping_at || null, paused: !!l.paused, points_today: pts.count ?? null, posts_today: l.post_day === today ? (l.post_count || 0) : 0, stays_today: stays };
+  // V2.9.9: the last 7 days of owntracks_log (counts only) and, in plain words, why posts did or did not become points
+  // deno-lint-ignore no-explicit-any
+  let days: any[] = [];
+  try { const r = await db.from("owntracks_log").select("day,counts,first_at,last_at").eq("user_id", OWNER).gte("day", addDays(today, -6)).order("day", { ascending: false }); days = r.error ? [] : (r.data || []); } catch { days = []; }
+  return { last_point: l.last_ping_at || null, paused: !!l.paused, points_today: pts.count ?? null, posts_today: l.post_day === today ? (l.post_count || 0) : 0, stays_today: stays,
+    days: days.map((d) => ({ day: d.day, posts: d.counts?.posts || 0, messages: d.counts?.messages || 0, new_points: d.counts?.new || 0, resent: d.counts?.resent || 0, stale: d.counts?.stale || 0, by_type: d.counts?.by_type || {}, by_trigger: d.counts?.by_trigger || {}, rejected: d.counts?.rejected || {} })),
+    ...owntracksWhy(days, !!l.paused) };
+}
+/* V2.9.9: why OwnTracks posts did or did not become points, from the day counts (no coordinates). checks: the phone
+   settings worth looking at when the phone sends nothing new. */
+// deno-lint-ignore no-explicit-any
+function owntracksWhy(days: any[], paused: boolean) {
+  const SETTINGS = ["OwnTracks › Settings › Mode: HTTP, and the URL is the planner's owntracks address",
+    "Monitoring mode: Significant changes or Move (Quiet and Manual send no new positions on their own)",
+    "Phone settings › OwnTracks › Location: Always, with Precise Location on",
+    "Background App Refresh on for OwnTracks, Low Power Mode off",
+    "Do not swipe OwnTracks away in the app switcher (that stops it until it is opened again)"];
+  if (paused) return { why: "Location is paused in Settings › Location, so posts are accepted and ignored.", checks: undefined };
+  const d = days[0];
+  if (!d) return { why: "No posts from the phone in the last 7 days: OwnTracks is not sending.", checks: SETTINGS };
+  const c = d.counts || {}, loc = (c.by_type || {}).location || 0, other = Math.max(0, (c.messages || 0) - loc), rej = Object.values(c.rejected || {}).reduce((a: number, b) => a + (b as number), 0);
+  if ((c.new || 0) > 0) return { why: "On " + d.day + " " + c.new + " new " + (c.new === 1 ? "point" : "points") + " arrived" + ((c.stale || 0) ? "; " + c.stale + " posts carried an old position" : "") + ".", checks: undefined };
+  if (!loc) return { why: "On " + d.day + " the phone posted " + (c.messages || 0) + " messages, none a location (" + Object.entries(c.by_type || {}).map(([k, v]) => k + " " + v).join(", ") + ").", checks: SETTINGS };
+  if (rej && rej >= loc) return { why: "On " + d.day + " every location was refused (" + Object.entries(c.rejected || {}).map(([k, v]) => k.replace(/_/g, " ") + " " + v).join(", ") + ").", checks: SETTINGS };
+  return { why: "On " + d.day + " the phone posted " + loc + " locations, but all were the same old fix sent again (" + (c.stale || 0) + " more than 2 hours old): it is not taking new positions" + (other ? "; " + other + " other messages" : "") + ".", checks: SETTINGS };
 }
 tool("get_sync_status", {
-  description: "When each source last synced or was last updated. V2.9.8: Garmin and Hevy are read by Claude in the browser (their automatic syncs are off): garmin and hevy give only note_line ('Garmin · last updated 8 Dec, 17:40', 'Hevy · last workout 7 Dec'), the latest day and the past days still partial (last written before 17:00 that day); no failure or key notice for them. V2.8: spotify says when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data; V2.9.1 also: no sync key in the GitHub secret, the key looks wrong, the planner did not accept the key, no Garmin tokens) with what to do, how many failures in a row and on how many separate days (failure_days); the Garmin sync runs at 09:00 and 17:00 Berlin; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
+  description: "When each source last synced or was last updated. V2.9.9: owntracks.days gives the last 7 days of OwnTracks posts (counts only: messages by type and trigger, new points, resent, stale = a fix more than 2 h old, rejected), owntracks.why says in plain words why posts did or did not become points, and owntracks.checks lists the phone settings to look at when it sends nothing new. timeline.last_ok is the last Google Timeline upload. V2.9.8: Garmin and Hevy are read by Claude in the browser (their automatic syncs are off): garmin and hevy give only note_line ('Garmin · last updated 8 Dec, 17:40', 'Hevy · last workout 7 Dec'), the latest day and the past days still partial (last written before 17:00 that day); no failure or key notice for them. V2.8: spotify says when the scheduled sync last worked, the last failure and its plain reason (login expired, Garmin changed something, unreachable, the planner refused the data; V2.9.1 also: no sync key in the GitHub secret, the key looks wrong, the planner did not accept the key, no Garmin tokens) with what to do, how many failures in a row and on how many separate days (failure_days); the Garmin sync runs at 09:00 and 17:00 Berlin; timeline is the last Google Timeline upload. Also Garmin health days (with the days still partial), Hevy (workouts), OwnTracks (the phone's last point, time only), bank data, and the OneDrive Knowledge sources (syncing, errors, reconnect needed).",
   inputSchema: z.object({}),
   handler: async () => {
     // deno-lint-ignore no-explicit-any
@@ -8220,7 +8392,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.20.0";
+const CONNECTOR_VERSION = "2.21.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -8377,7 +8549,7 @@ function vtool(name: string, description: string, schema: any, fn: (a: any) => P
   mcpVoice.tool(name, {
     description, inputSchema: schema,
     // deno-lint-ignore no-explicit-any
-    handler: async (a: any) => { let text: string; try { text = await actorStore.run(dbVoice, () => fn(a || {})); } catch (e) { text = "Sorry, that didn't work: " + String((e as Error).message || e).slice(0, 120); } return { content: [{ type: "text" as const, text }] }; },
+    handler: async (a: any) => { let text: string; try { text = await actorStore.run(dbVoice, () => fn(a || {})); if (!/^(today|week|find|agenda|character|day)$/.test(name)) { try { (globalThis as any).PPScores?.invalidate(); } catch { /* fine */ } } } catch (e) { text = "Sorry, that didn't work: " + String((e as Error).message || e).slice(0, 120); } return { content: [{ type: "text" as const, text }] }; },
   });
 }
 const vNorm = (s: string) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ß ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -8417,24 +8589,49 @@ function vResolveDay(day: string): string | null {
   const p = qaParse("x " + day, t, CATEGORIES); return p && p.date ? p.date : null;
 }
 // open things the voice tools can act on by name
+// V2.9.9: each row carries its project's title and its people's names (_project, _people), so "the sublet task for the
+// flat project" finds it; closed = true adds done and archived tasks (only picked when they are the only match)
 // deno-lint-ignore no-explicit-any
-async function vOpen(includeEvents: boolean): Promise<any[]> {
+const PPMatch: any = (globalThis as any).PPMatch;
+// deno-lint-ignore no-explicit-any
+async function vOpen(includeEvents: boolean, closed = false): Promise<any[]> {
   const t = berlinToday();
-  const [a, e] = await Promise.all([
+  const [a, e, pr, pe, shut] = await Promise.all([
     db.from("actions").select("*").eq("user_id", OWNER).is("archived_at", null).eq("done", false).limit(1500),
     includeEvents ? db.from("events").select("*").eq("user_id", OWNER).is("archived_at", null).limit(1500) : Promise.resolve({ data: [] }),
+    db.from("projects").select("id,title,archived_at").eq("user_id", OWNER).limit(1000),
+    db.from("people").select("id,name").eq("user_id", OWNER).is("archived_at", null).limit(2000),
+    closed ? db.from("actions").select("*").eq("user_id", OWNER).or("done.eq.true,archived_at.not.is.null").order("date", { ascending: false, nullsFirst: false }).limit(400) : Promise.resolve({ data: [] }),
   ]);
   // deno-lint-ignore no-explicit-any
-  const ev = (e.data || []).filter((r: any) => r.recurrence || !r.date || r.date >= ccAdd(t, -1)).map((r: any) => ({ ...r, _table: "events" }));
+  const pmap: Record<string, string> = {}; (pr.data || []).forEach((p: any) => { pmap[p.id] = p.title; });
   // deno-lint-ignore no-explicit-any
-  return (a.data || []).map((r: any) => ({ ...r, _table: "actions" })).concat(ev);
+  const nmap: Record<string, string> = {}; (pe.data || []).forEach((p: any) => { nmap[p.id] = p.name; });
+  // deno-lint-ignore no-explicit-any
+  const dress = (r: any, table: string) => ({ ...r, _table: table, _project: r.parent_type === "project" && r.parent_id ? pmap[r.parent_id] || null : null, _people: (r.linked_people_ids || []).map((id: string) => nmap[id]).filter(Boolean) });
+  // deno-lint-ignore no-explicit-any
+  const ev = (e.data || []).filter((r: any) => r.recurrence || !r.date || r.date >= ccAdd(t, -1)).map((r: any) => dress(r, "events"));
+  // deno-lint-ignore no-explicit-any
+  return (a.data || []).map((r: any) => dress(r, "actions")).concat(ev, (shut.data || []).map((r: any) => dress(r, "actions")));
 }
+/* V2.9.9: the task (or event) a spoken phrase means: PPMatch.pick over the open rows (words in any order, plurals, a
+   missing word, a project or person named in the phrase). One clear match → { one }; several → { many } and nothing
+   changes; none → { none }. Done or archived tasks only when closed is asked AND it is the only match. */
+// deno-lint-ignore no-explicit-any
+function vFind(phrase: string, rows: any[], closed = false): { one?: any; many?: any[]; none?: boolean; closedOnly?: number } {
+  // deno-lint-ignore no-explicit-any
+  return PPMatch.pick(phrase, rows, { title: (r: any) => r.title || "", context: (r: any) => [r._project].concat(r._people || []).filter(Boolean), boost: vBoost, closed });
+}
+// deno-lint-ignore no-explicit-any
+const vLabel = (r: any) => r.title + (r._project ? " (" + r._project + ")" : "");
+// deno-lint-ignore no-explicit-any
+const vNone = (phrase: string, m: any, what = "an open task") => "I couldn't find " + what + " matching " + phrase + (m && m.closedOnly ? "; only a finished or archived one fits, so nothing changed (say so if you mean that one)" : "") + ".";
 // deno-lint-ignore no-explicit-any
 const vWhen = (r: any) => { const t = berlinToday(), d = r.recurrence ? (ccDates(r, t, ccAdd(t, 60))[0] || null) : r.date; return [vDay(d), hhmm(r.time_of_day) ? "at " + hhmm(r.time_of_day) : ""].filter(Boolean).join(" "); };
 // deno-lint-ignore no-explicit-any
 const vBoost = (r: any) => { const t = berlinToday(); return (r.recurrence ? ccDates(r, t, t).length > 0 : r.date && r.date <= t) ? 0.04 : 0; };
 // deno-lint-ignore no-explicit-any
-const vWhich = (xs: any[]) => "Did you mean " + xs.map((r) => (r.title || r.name) + (vWhen(r) ? ", " + vWhen(r) : "")).join(", or ") + "? Nothing changed.";
+const vWhich = (xs: any[]) => "I found " + xs.length + " that fit: " + xs.map((r) => (r.title || r.name) + (vWhen(r) ? ", " + vWhen(r) : "") + (r._project ? ", in " + r._project : "")).join("; ") + ". Which one? Nothing changed.";
 
 vtool("today", "Today in Home's order: how you are (sleep, mood, Body Battery, Spirit), what needs you (the main thing, what's next with times, tasks, overdue, what waits on you), and how the week is going by pillar.", z.object({}), async () => {
   const t = berlinToday(), now = vNowMin(), o = vOut(await ALL_DEFS.get_today_overview.handler({}));
@@ -8469,41 +8666,45 @@ vtool("agenda", "A short spoken agenda for one day: today, tomorrow, a weekday o
   if (o.tasks && o.tasks.length) out.push(o.tasks.length + (o.tasks.length === 1 ? " task" : " tasks") + ": " + vAnd(o.tasks.slice(0, 3)) + (o.tasks.length > 3 ? " and more" : "") + ".");
   return out.join(" ");
 });
-vtool("add", "Add something from one plain sentence, like 'call the landlord Wednesday 10:00'.", z.object({ text: z.string().min(2).max(300) }), async (a) => {
-  const p = qaParse(a.text, berlinToday(), CATEGORIES); if (!p.title) return "I didn't catch what to add.";
+vtool("add", "Add something from one plain sentence, like 'call the landlord Wednesday 10:00'. It files the task where the sentence says: 'in the Garden project', 'under Garden', 'for Garden' (a project; the phrase stays out of the title), a pillar ('in admin', 'for health'), 'waiting on the bank', 'urgent' / 'high priority', plus day and time.", z.object({ text: z.string().min(2).max(300) }), async (a) => {
+  const { ph, p } = await addRead(a.text); if (!p.title) return "I didn't catch what to add.";
   // deno-lint-ignore no-explicit-any
-  const draft: any = { kind: p.kind, title: p.title, date: p.date, start: p.time, duration_min: p.dur, recurrence: p.recurrence, priority: p.priority || undefined, area: p.area || undefined, source: "voice" };
+  const draft: any = { kind: p.kind, title: p.title, date: p.date, start: p.time, duration_min: p.dur, recurrence: p.recurrence, priority: ph.priority || p.priority || undefined, area: p.area || undefined, project_id: ph.project && p.kind !== "event" ? ph.project.id : undefined, source: "voice" };
   for (const k of Object.keys(draft)) if (draft[k] === null || draft[k] === undefined) delete draft[k];
   if (draft.kind === "event") delete draft.priority;
   const r = await itemCreate(draft); if (r.error) return "I couldn't add that: " + r.error;
-  return "Added: " + p.title + (p.recurrence ? ", repeating" : p.date ? ", " + vDay(p.date) : "") + (p.time ? " at " + p.time : "") + ".";
+  const notes = await addFinish(r.item, ph);
+  return "Added: " + p.title + (draft.project_id ? ", in " + ph.project.title : "") + (ph.pillar ? ", under " + ph.pillar : "") + (p.recurrence ? ", repeating" : p.date ? ", " + vDay(p.date) : "") + (p.time ? " at " + p.time : "") + (ph.waitingOn ? ", waiting on " + ph.waitingOn : "") + (draft.priority && draft.priority !== "P2" ? ", " + draft.priority : "") + "." +
+    (ph.projectAsked && !ph.project ? " I found no project called " + ph.projectAsked + ", so it has no project." : "") + (notes.length ? " Note: " + notes.join("; ") + "." : "");
 });
-vtool("done", "Mark a task done by saying its name.", z.object({ title: z.string().min(2).max(200) }), async (a) => {
+vtool("done", "Mark a task done by saying its name, roughly is fine (words in any order, a project or person in the phrase). Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), closed: z.boolean().optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
   // deno-lint-ignore no-explicit-any
-  const rows = (await vOpen(false)).filter((r: any) => ccKind(r, "actions") !== "block");
-  const m = vPick(a.title, rows, (r) => r.title, vBoost);
-  if (m.none) return "I couldn't find an open task called " + a.title + ".";
-  if (m.many) return vWhich(m.many);
-  const r = m.one, res = vOut(await itemComplete(r.id, true, r.recurrence ? berlinToday() : undefined));
-  return res.error ? "I couldn't mark " + r.title + " done: " + res.error : "Done: " + r.title + ".";
-});
-/* V2.9.8: mark a task as waiting on someone (or not any more), by voice */
-vtool("waiting", "Mark a task as waiting on someone, by its name: who it waits on and since when (today when not said). Say off to stop waiting.", z.object({ title: z.string().min(2).max(200), on: z.string().max(120).optional().describe("who: a person or company"), since: z.string().max(40).optional().describe("since when: a date or 'last Monday'; today when left out"), off: z.boolean().optional().describe("true: not waiting any more") }), async (a) => {
-  // deno-lint-ignore no-explicit-any
-  const rows = (await vOpen(false)).filter((r: any) => r._table !== "events" && ccKind(r, "actions") !== "block");
-  const m = vPick(a.title, rows, (r) => r.title, vBoost);
-  if (m.none) return "I couldn't find an open task called " + a.title + ".";
+  const rows = (await vOpen(false, !!a.closed)).filter((r: any) => ccKind(r, "actions") !== "block");
+  const m = vFind(a.title, rows, !!a.closed);
+  if (m.none) return vNone(a.title, m);
   if (m.many) return vWhich(m.many);
   const r = m.one;
-  if (a.off) { const res = vOut(itemResult(await itemEdit(r.id, { status: "open" }))); return res.error ? "I couldn't change it: " + res.error : r.title + " is no longer waiting."; }
+  if (r.done && !r.archived_at) return vLabel(r) + " is already done. Nothing changed.";
+  const res = vOut(await itemComplete(r.id, true, r.recurrence ? berlinToday() : undefined));
+  return res.error ? "I couldn't mark " + r.title + " done: " + res.error : "Done: " + vLabel(r) + ".";
+});
+/* V2.9.8: mark a task as waiting on someone (or not any more), by voice */
+vtool("waiting", "Mark a task as waiting on someone, by its name (roughly is fine: words in any order, a project or person in the phrase): who it waits on and since when (today when not said). Say off to stop waiting. Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), on: z.string().max(120).optional().describe("who: a person or company"), since: z.string().max(40).optional().describe("since when: a date or 'last Monday'; today when left out"), off: z.boolean().optional().describe("true: not waiting any more"), closed: z.boolean().optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
+  // deno-lint-ignore no-explicit-any
+  const rows = (await vOpen(false, !!a.closed)).filter((r: any) => r._table !== "events" && ccKind(r, "actions") !== "block");
+  const m = vFind(a.title, rows, !!a.closed);
+  if (m.none) return vNone(a.title, m);
+  if (m.many) return vWhich(m.many);
+  const r = m.one;
+  if (a.off) { const res = vOut(itemResult(await itemEdit(r.id, { status: "open" }))); return res.error ? "I couldn't change it: " + res.error : vLabel(r) + " is no longer waiting."; }
   let since: string | undefined;
   if (a.since) { const p = qaParse("x " + a.since, berlinToday(), CATEGORIES); since = p.date || vResolveDay(a.since) || undefined; if (since && since > berlinToday()) since = undefined; }
   const res = vOut(itemResult(await itemEdit(r.id, { status: "waiting", waiting_on: a.on || undefined, waiting_since: since })));
-  return res.error ? "I couldn't mark it: " + res.error : r.title + " is waiting" + (a.on ? " on " + a.on : "") + (since && since !== berlinToday() ? " since " + vDay(since) : " from today") + ".";
+  return res.error ? "I couldn't mark it: " + res.error : vLabel(r) + " is waiting" + (a.on ? " on " + a.on : "") + (since && since !== berlinToday() ? " since " + vDay(since) : " from today") + ".";
 });
-vtool("move", "Move a task or event by name to another time: tomorrow, Friday 9:00, or someday.", z.object({ title: z.string().min(2).max(200), when: z.string().min(2).max(60) }), async (a) => {
-  const m = vPick(a.title, await vOpen(true), (r) => r.title, vBoost);
-  if (m.none) return "I couldn't find anything called " + a.title + ".";
+vtool("move", "Move a task or event by name (roughly is fine) to another time: tomorrow, Friday 9:00, or someday. Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), when: z.string().min(2).max(60), closed: z.boolean().optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
+  const m = vFind(a.title, await vOpen(true, !!a.closed), !!a.closed);
+  if (m.none) return vNone(a.title, m, "an open task or event");
   if (m.many) return vWhich(m.many);
   const r = m.one, t = berlinToday();
   if (/some ?day|later|no date|backlog|irgendwann/i.test(a.when)) {
@@ -8515,17 +8716,17 @@ vtool("move", "Move a task or event by name to another time: tomorrow, Friday 9:
   if (!d) return "When should " + r.title + " move to? Say a day or a time.";
   const occ = r.recurrence ? (ccDates(r, t, ccAdd(t, 90))[0] || undefined) : undefined;
   const res = vOut(await itemMove(r.id, d, p.time || undefined, occ));
-  return res.error ? "I couldn't move it: " + res.error : "Moved " + r.title + (occ ? " (just this once)" : "") + " to " + vDay(d) + (p.time ? " at " + p.time : "") + ".";
+  return res.error ? "I couldn't move it: " + res.error : "Moved " + vLabel(r) + (occ ? " (just this once)" : "") + " to " + vDay(d) + (p.time ? " at " + p.time : "") + ".";
 });
-vtool("main_thing", "Set today's main thing, by naming a task or saying a new one.", z.object({ text: z.string().min(2).max(200) }), async (a) => {
+vtool("main_thing", "Set today's main thing, by naming a task (roughly is fine) or saying a new one. Several close matches: nothing changes and they are listed; no match: a new task is made.", z.object({ text: z.string().min(2).max(200) }), async (a) => {
   // deno-lint-ignore no-explicit-any
   const rows = (await vOpen(false)).filter((r: any) => ccKind(r, "actions") !== "block");
-  const m = vPick(a.text, rows, (r) => r.title, vBoost);
+  const m = vFind(a.text, rows);
   if (m.many) return vWhich(m.many);
   let id = m.one ? m.one.id : null, title = m.one ? m.one.title : a.text.trim(), made = false;
   if (!id) { const c = await itemCreate({ kind: "task", title, date: berlinToday(), priority: "P1", source: "voice" }); if (c.error || !c.item) return "I couldn't add it: " + (c.error || "unknown"); id = c.item.id; made = true; }
   const res = vOut(await ALL_DEFS.set_main_thing.handler({ id, date: berlinToday() }));
-  return res.error ? "I couldn't set it: " + res.error : (made ? "Added and set as today's main thing: " : "Today's main thing: ") + title + ".";
+  return res.error ? "I couldn't set it: " + res.error : (made ? "Added and set as today's main thing: " + title : "Today's main thing: " + vLabel(m.one)) + ".";
 });
 vtool("next_workout", "When the next workout is and which routine is due.", z.object({}), async () => {
   const n = await hvNextSession(), t = berlinToday();
@@ -8591,7 +8792,9 @@ async function vRefileCard(date: string, r: any): Promise<string> {
 vtool("save_summary", "Save a short summary of this voice conversation to today's Day page: 3 to 8 short points and a few topics, and/or small cards. Give every card a pillar (health, money, work, people, spirit, admin, or time for Time and Place) and the time it happened when you know it ('14:30', or '18:45-19:20'); never make up a time. Call it yourself near the end of any conversation where something happened, and right away when the owner says \"save my day\" or asks to remember what was discussed. Points already on the day are skipped, so saving twice is safe. To move one saved card to another pillar or give it a time (\"put the dentist card under Health\"), send refile with the card's title words and the new pillar or time.", z.object({
   summary: z.array(z.string().min(3).max(300)).min(3).max(8).optional(), topics: z.array(z.string().max(40)).max(8).optional(), date: z.string().regex(CC_DAY, "use YYYY-MM-DD").optional(),
   cards: z.array(z.object({ title: z.string().min(1).max(120), summary: z.string().min(3).max(900), kind: z.enum(["practical", "personal"]), pillar: V_PILLAR.optional(),
-    time: z.string().regex(CARD_TIME, "use HH:MM or HH:MM-HH:MM").optional(), time_end: z.string().regex(CARD_CLOCK, "use HH:MM").optional() })).max(8).optional(),
+    time: z.string().regex(CARD_TIME, "use HH:MM or HH:MM-HH:MM").optional(), time_end: z.string().regex(CARD_CLOCK, "use HH:MM").optional(),
+    links: z.object({ tasks: z.array(z.string().min(1).max(200)).max(8).optional(), events: z.array(z.string().min(1).max(200)).max(8).optional(), goals: z.array(z.string().min(1).max(200)).max(8).optional(), projects: z.array(z.string().min(1).max(200)).max(8).optional(), people: z.array(z.string().min(1).max(200)).max(8).optional() }).optional()
+        .describe("V2.9.9: items this card is about, each by id or by name (a name is matched roughly; archived items count too). Each shows on the card as a chip in its pillar's colour that opens it. A name that fits several or none is not linked and is listed in the answer") })).max(8).optional(),
   refile: z.object({ card: z.string().min(2).max(120).describe("the card's title, or words from it"), pillar: V_PILLAR.optional(), time: z.union([z.string().regex(CARD_TIME, "use HH:MM or HH:MM-HH:MM"), z.literal("none")]).optional(), time_end: z.string().regex(CARD_CLOCK, "use HH:MM").optional() }).optional(),
 }), async (a) => {
   const d = a.date || berlinToday();
@@ -8599,7 +8802,8 @@ vtool("save_summary", "Save a short summary of this voice conversation to today'
   if (!(a.summary || []).length && !(a.cards || []).length) return "Tell me what to save: a few points or cards.";
   const r = await saveDaySummary(a, "voice"); if (r.error) return "I couldn't save the summary: " + r.error;
   const said = [r.bullets ? r.bullets + (r.bullets === 1 ? " point" : " points") : null, r.cards ? r.cards + (r.cards === 1 ? " card" : " cards") : null].filter(Boolean);
-  return said.length ? "Saved " + said.join(" and ") + " to your day page." : "Those points were already on your day page.";
+  const lk = r.links ? " Linked " + r.links.linked + (r.links.linked === 1 ? " item" : " items") + (r.links.not_found.length ? "; not found: " + r.links.not_found.map((x: any) => x.name).join(", ") : "") + (r.links.unclear.length ? "; unclear: " + r.links.unclear.map((x: any) => x.name + " (" + x.candidates.map((c: any) => c.title).join(" or ") + ")").join(", ") : "") + "." : "";
+  return (said.length ? "Saved " + said.join(" and ") + " to your day page." : "Those points were already on your day page.") + lk;
 });
 vtool("money", "Money in a sentence or two: net worth, cash against the floor and debt.", z.object({}), async () => {
   const raw = await finRaw(1); if (!raw.accounts.length) return "There are no bank accounts in the planner yet.";

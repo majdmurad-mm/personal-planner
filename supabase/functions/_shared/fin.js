@@ -145,7 +145,45 @@
     ["miete|rent", "Rent"], ["steam", "Gaming (Steam)"], ["wellhub|urban sports|fitness", "Wellhub"], ["geldautomat|bargeld|cash withdrawal|atm", "Cash withdrawals"],
     ["entgelt|kontofuhrung|zinsen|sollzins", "Bank fees & interest"], ["gehalt|lohn|salary", "Salary"], ["restaurant|cafe|bar |bistro|imbiss", "Dining & going out"], ["sparplan|depot|wertpapier", "Investing"]
   ];
+  /* V2.9.9 (DECISIONS "PayPal payments get their shop"): a PayPal line that does not name the shop ("PayPal (merchant
+     not shown)", or a bank line with only PayPal's name) is To check, never a category: the placeholder "PayPal (various)"
+     counts as no category. A line that names its shop ("PayPal · Wolt") is filed by the rules on that shop. */
+  F.PAYPAL_PLACEHOLDER = "PayPal (various)";
+  F.paypalBlind = function (t) {
+    if (!t) return false;
+    var cp = String(t.counterparty || ""), hay = norm(cp) + " " + norm(t.purpose);
+    if (!/(^| )paypal( |$)/.test(hay)) return false;
+    if (/·/.test(cp) && !/merchant not shown/i.test(cp)) return false;
+    return !t.category || t.category === F.PAYPAL_PLACEHOLDER;
+  };
+  F.catOf = function (t, rules) { return F.paypalBlind(t) ? null : t.category || F.categorize(t, rules); };
+  /* a PayPal receipt email (English or German) → { amount (positive, euros), shop } or null. Only the receipt's own
+     sentence counts: "You sent a payment of €50.00 EUR to Shop", "You paid €12.15 EUR to Shop", "Receipt for your payment
+     to Shop" with "Total €50.00", "Sie haben eine Zahlung über 50,00 € EUR an Shop gesendet", "Ihre Zahlung an Shop". */
+  F.paypalReceipt = function (subject, body) {
+    var txt = (String(subject || "") + "\n" + String(body || "")).replace(/ /g, " ").replace(/[ \t]+/g, " ");
+    var money = function (s) { if (!s) return null; s = String(s).replace(/[€\s]|EUR/g, ""); if (/,\d{2}$/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else s = s.replace(/,/g, ""); var n = parseFloat(s); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; };
+    var pats = [
+      /(?:sent a payment of|paid|payment of)\s(€\s?[\d.,]+|[\d.,]+\s?€)(?:\s?EUR)?\s(?:EUR\s)?to\s([^\n.!]{2,80}?)(?:\s(?:for|on|using|with)\b|[.!\n]|$)/i,
+      /Zahlung (?:über|von|in Höhe von)\s(€\s?[\d.,]+|[\d.,]+\s?€)(?:\s?EUR)?\s(?:EUR\s)?an\s([^\n.!]{2,80}?)(?:\s(?:gesendet|geleistet|autorisiert)|[.!\n]|$)/i,
+      /(?:Sie haben|du hast)\s(€\s?[\d.,]+|[\d.,]+\s?€)(?:\s?EUR)?\s(?:EUR\s)?an\s([^\n.!]{2,80}?)\s(?:gesendet|gezahlt|bezahlt)/i
+    ];
+    for (var i = 0; i < pats.length; i++) { var m = pats[i].exec(txt); if (m) { var a = money(m[1]), s = String(m[2]).trim(); if (a && s && !/^paypal$/i.test(s)) return { amount: a, shop: s.slice(0, 80) }; } }
+    var to = /(?:Receipt for your payment to|payment to|Ihre Zahlung an|Zahlung an)\s([^\n.!]{2,80}?)(?:\s*[\n.!]|$)/i.exec(txt), tot = /(?:Total|Gesamt(?:betrag)?|Betrag|Amount)[:\s]+(€\s?[\d.,]+|[\d.,]+\s?€)/i.exec(txt);
+    if (to && tot) { var a2 = money(tot[1]), s2 = to[1].trim(); if (a2 && s2 && !/^paypal$/i.test(s2)) return { amount: a2, shop: s2.slice(0, 80) }; }
+    return null;
+  };
+  /* which receipt belongs to a bank line: the same amount (to the cent) within `slack` days (default 4) either side.
+     Exactly one receipt → it; none or several → null (never a guess). receipts: [{ date: "YYYY-MM-DD", amount, shop }] */
+  F.paypalPick = function (t, receipts, slack) {
+    slack = slack == null ? 4 : slack; var amt = Math.round(Math.abs(+t.amount) * 100), d0 = new Date(String(t.date).slice(0, 10) + "T12:00:00Z").getTime();
+    var hit = (receipts || []).filter(function (r) { return r && Math.round(r.amount * 100) === amt && Math.abs(new Date(String(r.date).slice(0, 10) + "T12:00:00Z").getTime() - d0) <= slack * 864e5; });
+    var shops = {}; hit.forEach(function (r) { shops[norm(r.shop)] = r; });
+    var keys = Object.keys(shops);
+    return keys.length === 1 && hit.length === 1 ? shops[keys[0]] : null;
+  };
   F.categorize = function (t, rules) {
+    if (F.paypalBlind({ counterparty: t.counterparty, purpose: t.purpose, category: null })) return null;
     var hay = " " + norm(t.counterparty) + " " + norm(t.purpose) + " ";
     for (var i = 0; i < (rules || []).length; i++) { var r = rules[i]; if (!r || r.archived_at || !r.match) continue; if (hay.indexOf(norm(r.match)) >= 0) return r.category; }
     for (var j = 0; j < F.DEFAULT_RULES.length; j++) { if (new RegExp("(^| )(" + F.DEFAULT_RULES[j][0] + ")").test(hay)) return F.DEFAULT_RULES[j][1]; }
@@ -171,7 +209,7 @@
       var M = months[m] = months[m] || { month: m, income: 0, spend: 0, categories: {}, shared: { in: 0, out: 0 }, internal: 0 };
       if (internal[t.id]) { M.internal = r2(M.internal + Math.abs(+t.amount) / 2); return; }
       if (shared) { if (+t.amount > 0) M.shared.in = r2(M.shared.in + +t.amount); else M.shared.out = r2(M.shared.out - +t.amount); return; }
-      var cat = t.category || F.categorize(t, rules);
+      var cat = F.catOf(t, rules);
       if (+t.amount > 0) M.income = r2(M.income + +t.amount); else { M.spend = r2(M.spend - +t.amount); var k = cat || "To check"; M.categories[k] = r2((M.categories[k] || 0) - +t.amount); }
       if (!cat) toCheck.push(t);
     });
@@ -209,7 +247,7 @@
     var idx = F.catIndex(cats), internal = F.internalIds(txs), months = {}, toCheck = [];
     (txs || []).forEach(function (t) {
       if (t.archived_at || num(t.amount) == null) return;
-      var cat = t.category || F.categorize(t, rules), tt = { internal: t.internal || internal[t.id], category: cat, amount: t.amount };
+      var cat = F.catOf(t, rules), tt = { internal: t.internal || internal[t.id], category: cat, amount: t.amount };
       var kind = t.kind && t.kind !== "spending" && t.kind !== "income" ? t.kind : F.kindOf(tt, idx), m = day(t.date).slice(0, 7);
       var M = months[m] = months[m] || { month: m, income: 0, spend: 0, fixed: 0, flexible: 0, categories: {}, internal: 0, invested: 0, loans: 0, count: 0 };
       M.count++;

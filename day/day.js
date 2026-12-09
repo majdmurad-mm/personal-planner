@@ -39,7 +39,7 @@
 
   P.mount = function (host, o) {
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
-    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light", hide: readHide(), tlz: 0, cache: {}, loadedAt: 0, sel: null, menu: null, archived: null, map: null, muAll: false, ptsOpen: false };
+    var S = { back: o.back || null, date: o.date || o.today, today: o.today, tab: o.tab || "day", span: 30, raw: null, rawKey: "", err: "", loading: false, theme: o.theme || "light", hide: readHide(), tlz: 0, cache: {}, loadedAt: 0, sel: null, menu: null, archived: null, map: null, muAll: false, ptsOpen: false, lk: {}, lkAsk: {}, lkWant: {} };
     root.innerHTML = (o.leafletCss ? '<link rel="stylesheet" href="' + o.leafletCss + '">' : "") + (o.uiCss ? '<link rel="stylesheet" href="' + o.uiCss + '">' : "") + '<link rel="stylesheet" href="' + (o.css || "day/day.css") + '"><div class="dp ppui"></div>';
     var dp = root.querySelector(".dp");
     function readHide() { try { return localStorage.getItem("pp_hide_amounts") !== "0"; } catch (e) { return true; } }   // the same switch as Money, Home and the ledger
@@ -119,10 +119,19 @@
       if (c.emotion) meta.push(chip(esc(c.emotion) + "<small>read from conversation</small>", "emo read"));
       if (c.emotion2) meta.push(chip(esc(c.emotion2) + "<small>read from conversation</small>", "emo read"));
       c.people.forEach(function (p) { meta.push(personChip(p, p.tone)); });
+      (c.links || []).forEach(function (l) { if (l.type === "person" && c.people.some(function (p) { return p.id === l.id; })) return; meta.push(linkChip(l)); });
       var when = c.time ? '<span class="when">' + esc(c.time + (c.timeEnd ? "–" + c.timeEnd : "")) + "</span>" : "";
       return '<article class="cv pc-' + esc(k) + (c.kind === "personal" ? " personal" : "") + '" id="cv-' + esc(String(c.id).replace(/[^\w-]/g, "")) + '" data-entry="card" data-eid="' + esc(c.id) + '">' + menuBtn("card", c.id, c.title) +
         '<p class="cvm">' + when + '<span class="pl">' + esc(pillarLabel(k)) + (c.pillarGuessed ? '<small title="Guessed from the words; Claude or a voice command can change it"> · guessed</small>' : "") + "</span>" + (c.kind === "personal" ? '<span class="kind">personal</span>' : "") + "</p>" +
         "<h3>" + esc(c.title) + "</h3>" + (c.text ? "<p>" + esc(c.text) + "</p>" : "") + (meta.length ? '<p class="chips">' + meta.join("") + "</p>" : "") + "</article>";
+    }
+    /* V2.9.9: a card's link as a chip in that item's pillar colour; it opens the item. The current state (archived: greyed,
+       still opens; a newer title) comes from o.linkState, asked once per link after the page is drawn. */
+    var LINK_LABEL = { person: "Person", project: "Project", task: "Task", event: "Event", goal: "Goal" };
+    function linkChip(l) {
+      var key = l.type + ":" + l.id, st = S.lk[key]; if (!st && !S.lkAsk[key]) S.lkWant[key] = l;
+      var gone = !!(st && st.archived), k = (st && st.pillar) || l.pillar || (l.type === "person" ? "people" : "admin"), title = (st && st.title) || l.title, lab = LINK_LABEL[l.type] || "Item";
+      return '<button type="button" class="chip lk lk-' + esc(k === "planner" ? "admin" : k) + (gone ? " gone" : "") + (st && st.done ? " done" : "") + '" data-link="' + esc(l.type + "|" + l.id) + '" aria-label="' + esc("Open " + lab.toLowerCase() + " " + title + (gone ? " (archived)" : "")) + '"><small>' + esc(lab) + "</small>" + esc(title) + (gone ? "<small>archived</small>" : "") + "</button>";
     }
     function dot(k) { return '<i class="pdot pc-' + esc(k === "planner" ? "admin" : k || "admin") + '" aria-hidden="true"></i>'; }
     function moodHtml(m) {
@@ -265,7 +274,13 @@
       afterDraw();
       if (keep) { var el = dp.querySelector('[data-go="' + keep + '"]') || (keep === "pts" ? dp.querySelector("[data-pts]") : null) || (keep === "dpDate" ? dp.querySelector("#dpDate") : null); if (el) el.focus({ preventScroll: true }); }
     }
+    function askLinks() {
+      var keys = Object.keys(S.lkWant); if (!keys.length || !o.linkState) return;
+      var list = keys.map(function (k) { S.lkAsk[k] = 1; return S.lkWant[k]; }); S.lkWant = {};
+      Promise.resolve(o.linkState(list)).then(function (m) { var any = false; Object.keys(m || {}).forEach(function (k) { S.lk[k] = m[k]; any = true; }); if (any) draw(); }, function () { /* chips stay as saved */ });
+    }
     function afterDraw() {
+      askLinks();
       // labels inside a bar only when they fit: nothing is ever cut off (the full name is on hover, focus or tap)
       [].forEach.call(dp.querySelectorAll(".tl-stay .tx, .tl-bl .tx"), function (t) { t.parentNode.classList.toggle("nolab", t.scrollWidth > t.parentNode.clientWidth - 6); });
       [].forEach.call(dp.querySelectorAll(".tl-trip"), function (t) { t.classList.toggle("narrow", t.clientWidth < 20); });
@@ -292,7 +307,8 @@
     function go(date, tab) { S.menu = null; S.sel = null; S.muAll = false; S.ptsOpen = false; if (date) S.date = date; if (tab) S.tab = tab; if (o.onChange) o.onChange(S.date, S.tab); return load(); }
     function step(n) { if (S.tab === "day") go(D.add(S.date, n)); }
     dp.addEventListener("click", function (e) {
-      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-date],[data-retry],[data-archive],[data-back],[data-pillar],[data-person],[data-notes],[data-hide],[data-tlzoom],[data-tlplace],[data-tlnote],[data-tlworkout],[data-tltask],[data-tlevent],[data-tlov],[data-tlcard],[data-menu],[data-entryact],[data-showarch],[data-hidearch],[data-restore],[data-pk],[data-like],[data-pts]"); if (!t || t.disabled) return; var d = t.dataset;
+      var t = e.target.closest && e.target.closest("[data-go],[data-tab],[data-span],[data-date],[data-retry],[data-archive],[data-back],[data-pillar],[data-person],[data-notes],[data-hide],[data-tlzoom],[data-tlplace],[data-tlnote],[data-tlworkout],[data-tltask],[data-tlevent],[data-tlov],[data-tlcard],[data-menu],[data-entryact],[data-showarch],[data-hidearch],[data-restore],[data-pk],[data-like],[data-pts],[data-link]"); if (!t || t.disabled) return; var d = t.dataset;
+      if (d.link) { var lp = d.link.split("|"); if (o.onOpenLink) o.onOpenLink(lp[0], lp[1]); else if (lp[0] === "person" && o.onOpenPerson) o.onOpenPerson(lp[1]); else if (lp[0] === "task" && o.onOpenTask) o.onOpenTask(lp[1]); else if (lp[0] === "event" && o.onOpenEvent) o.onOpenEvent(lp[1]); return; }
       if (d.hide != null) { S.hide = !S.hide; try { localStorage.setItem("pp_hide_amounts", S.hide ? "1" : "0"); } catch (x) { /* this browser only */ } draw(); var hb = dp.querySelector("[data-hide]"); if (hb) hb.focus({ preventScroll: true }); return; }
       if (d.pts != null) { S.ptsOpen = !S.ptsOpen; draw(); var pb = dp.querySelector("[data-pts]"); if (pb) pb.focus({ preventScroll: true }); return; }
       if (d.menu) { var mp = d.menu.split("|"); S.menu = S.menu && S.menu.id === mp[1] ? null : { kind: mp[0], id: mp[1] }; draw(); var mb = dp.querySelector('[data-menu="' + d.menu + '"]'); if (mb) { var first = mb.parentNode.querySelector("[data-entryact]"); (first || mb).focus({ preventScroll: true }); } return; }
@@ -387,7 +403,7 @@
     load();
     return {
       show: function (date, tab, back) { var hadBack = S.back; S.back = back || null; if (hadBack !== S.back && S.raw) draw(); if ((date && date !== S.date) || (tab && tab !== S.tab)) { if (date) S.date = date; if (tab) S.tab = tab; } return load(); },
-      update: function (d) { if (d.theme && d.theme !== S.theme) { S.theme = d.theme; if (S.raw && !S.loading) draw(); } if (d.today) S.today = d.today; var h = readHide(); if (h !== S.hide) { S.hide = h; if (S.raw && !d.refresh) draw(); } if (d.refresh && (d.force || Date.now() - S.loadedAt > 30000)) { S.rawKey = ""; S.cache = {}; } return load(); },
+      update: function (d) { if (d.theme && d.theme !== S.theme) { S.theme = d.theme; if (S.raw && !S.loading) draw(); } if (d.today) S.today = d.today; var h = readHide(); if (h !== S.hide) { S.hide = h; if (S.raw && !d.refresh) draw(); } if (d.refresh && (d.force || Date.now() - S.loadedAt > 30000)) { S.rawKey = ""; S.cache = {}; S.lk = {}; S.lkAsk = {}; } return load(); },
       state: function () { return { date: S.date, tab: S.tab, span: S.span }; },
       step: step,
       destroy: function () { document.removeEventListener("keydown", onKey); if (S.map) { try { S.map.h.destroy(); } catch (x) { /* gone */ } } }

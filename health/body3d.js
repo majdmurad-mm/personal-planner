@@ -245,7 +245,24 @@
     }
     /* V2.9.1: on a phone the find box and views on top and the Muscles / Skeleton / Organs chips below cover part of
        the stage, so the camera stands further back there and the whole body fits clear of them */
-    function fillFor() { var w = stage.clientWidth || 800, h = stage.clientHeight || 600; return w < 600 || (h < 480 && w < 760) ? FILL_SMALL : FILL; }   // V2.9.2: a short but wide desktop stage keeps the big body
+    /* V2.9.9 (DECISIONS "A bigger body"): the camera distance comes from the free part of the stage. On a wide stage the
+       find box, the views and the layer chips sit at the sides, so the body may use the whole height above the legend;
+       on a narrow one (a phone) it fits the band between the controls on top and the chips below, and is centred in it.
+       The body's width is checked too, so a short wide box or a tall narrow one never cuts it off. */
+    function frameFor(s) {
+      var w = stage.clientWidth || 800, h = stage.clientHeight || 600, sr = stage.getBoundingClientRect();
+      var topEl = $(".b3-top"), layEl = $(".b3-layers"), legEl = $(".b3-legend");
+      var leg = legEl ? legEl.offsetHeight || 30 : 30, top, bot;
+      if (w >= 640) { top = 10; bot = leg + 8; }
+      else {
+        top = topEl ? topEl.getBoundingClientRect().bottom - sr.top + 6 : 56;
+        bot = layEl ? sr.bottom - layEl.getBoundingClientRect().top + 6 : leg + 44;
+      }
+      top = Math.max(0, Math.min(top, h * 0.3)); bot = Math.max(0, Math.min(bot, h * 0.35));
+      var free = Math.max(h * 0.4, h - top - bot), t = Math.tan(cam.fov * Math.PI / 360);
+      var visH = Math.max(s.y / (free * 0.95 / h), Math.max(s.x, s.z) * 1.15 / (w / h));   // world height the stage shows
+      return { d: visH / (2 * t), dy: (top - bot) / 2 * visH / h };
+    }
     function size() { var w = stage.clientWidth, h = stage.clientHeight; if (!renderer || !w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
     function material(l) {
       var m = new T.MeshStandardMaterial({ color: BASE_COLOR[theme][l], roughness: ROUGH[l] || 0.8, metalness: 0, side: T.DoubleSide });
@@ -475,9 +492,9 @@
       V.loader = new L.GLTFLoader().setDRACOLoader(draco);
       size();
       return Promise.all(START.map(function (l) { return setLayer(l, true); })).then(function (loaded) {
-        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), knees = opts.frame === "knees", d = s.y / Math.tan(cam.fov * Math.PI / 360) * (knees ? 0.42 : fillFor());
-        if (knees) c.y += s.y * 0.15;   // V2.9.6 (Home): head to knees, the box sized once by the page
-        else if (fillFor() === FILL_SMALL) c.y -= s.y * LIFT_SMALL;   // small screens: aim a little lower so the body sits above the layer menu
+        var b = boxOf(loaded.map(function (x) { return x.group; })), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), knees = opts.frame === "knees", d;
+        if (knees) { d = s.y / Math.tan(cam.fov * Math.PI / 360) * 0.42; c.y += s.y * 0.15; }   // V2.9.6 (Home): head to knees, the box sized once by the page
+        else { var fr = frameFor(s); d = fr.d; c.y += fr.dy; }   // V2.9.9: the body fills the free part of its box
         home = { c: c, d: d, floor: b.min.y }; cam.position.copy(c.clone().add(homeDir().multiplyScalar(d))); controls.target.copy(c); controls.update();
         addFloor(c, b.min.y);
         wait.hidden = true; V.ready = true; draw();

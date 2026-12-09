@@ -300,7 +300,7 @@
   function zoomBtn(f) { var r = $("#sky").getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); }
   function zoomWire(svg) {
     svg.addEventListener("wheel", function (e) {
-      if (S.st.narrow && !e.ctrlKey && !Z.box[S.view] && !svg._tree) return;          // a phone: let the page scroll until you zoom in
+      if (!e.ctrlKey && !e.metaKey) return;   // V2.9.9 (DECISIONS "The wheel scrolls"): the wheel scrolls the page; Ctrl/⌘ + wheel or a pinch zooms
       e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016) * (e.ctrlKey ? 4 : 1)));
     }, { passive: false });
     svg.addEventListener("pointerdown", function (e) { if (e.button) return; if (!Z.n) Z.moved = false; Z.ptrs[e.pointerId] = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; Z.n = Object.keys(Z.ptrs).length; });

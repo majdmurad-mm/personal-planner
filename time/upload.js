@@ -32,6 +32,16 @@
   var dayStartIso = function (d) { return new Date(new Date(d + "T00:00:00Z").getTime() - 2 * 3600000).toISOString(); };   // a little before Berlin midnight
   var dayEndIso = function (d) { return new Date(new Date(d + "T23:59:59Z").getTime() + 2 * 3600000).toISOString(); };
 
+  /* V2.9.9: a failed upload is remembered (sync_status.timeline: last_failed_at, the reason in plain words), so Places and
+     Settings › Health check can say what went wrong instead of nothing */
+  U.runSafe = async function (files, ctx) {
+    try { return await U.run(files, ctx); }
+    catch (e) {
+      var msg = String((e && e.message) || e || "unknown").slice(0, 300);
+      if (!ctx.dryRun && ctx.sb && ctx.userId) { try { var cur = await ctx.sb.from("sync_status").select("fail_streak").eq("service", "timeline").maybeSingle(); await ctx.sb.from("sync_status").upsert({ user_id: ctx.userId, service: "timeline", last_attempt_at: new Date().toISOString(), last_failed_at: new Date().toISOString(), reason: "Upload failed: " + msg, reason_code: "other", fail_streak: ((cur.data && cur.data.fail_streak) || 0) + 1, updated_at: new Date().toISOString() }, { onConflict: "user_id,service" }); } catch (x) { /* best effort */ } }
+      throw e;
+    }
+  };
   U.run = async function (files, ctx) {
     var T = g.PPTimeline, Z = g.PPZip, sb = ctx.sb, say = ctx.onProgress || function () {};
     if (!files || !files.length) throw new Error("Choose the export file first.");
@@ -47,9 +57,11 @@
     say("Checking what the planner already has…");
     // days that already have imported data: stays (all of them, few thousand) + the newest imported point
     var oldVisits = await all(function (a, b) { return sb.from("location_visits").select("start_time,lat,lng,source").is("archived_at", null).order("start_time").range(a, b); });
-    var lastPing = await sb.from("gps_pings").select("recorded_at").eq("source", "import").order("recorded_at", { ascending: false }).limit(1);
+    // V2.9.9: days that already have imported POINTS count as imported too (a day with points but no stays was read
+    // as new, and a re-upload would have saved its points a second time). One read per 1000 points, times only.
+    var impPts = await all(function (a, b) { return sb.from("gps_pings").select("recorded_at").eq("source", "import").order("recorded_at").range(a, b); });
     var imported = {}; oldVisits.forEach(function (v) { if (v.source === "import") imported[T.day(v.start_time)] = 1; });
-    if (lastPing.data && lastPing.data[0]) imported[T.day(lastPing.data[0].recorded_at)] = 1;
+    impPts.forEach(function (p) { imported[T.day(p.recorded_at)] = 1; }); impPts = null;
     var have = { importedDays: Object.keys(imported).sort() };
     var win = T.mergeWindow(h, have);
     if (win.length) {
@@ -64,6 +76,7 @@
     }
     var plan = T.plan(h, have);
     var total = plan.points.length + plan.visits.length + plan.trips.length, done = 0;
+    if (ctx.dryRun) return { dryRun: true, summary: T.summary(plan, { places: 0, trips: 0 }), plan: { newDays: plan.newDays.length, points: plan.points.length, visits: plan.visits.length, trips: plan.trips.length, skippedDays: plan.skippedDays, duplicates: plan.duplicates, mergeDays: plan.mergeDays.length }, formats: h.formats || null, span: span };
     var step = function () { say("Saving " + Math.min(done, total) + " of " + total + "…"); };
     for (var i = 0; i < plan.points.length; i += 1000) {
       var r = await sb.from("gps_pings").insert(plan.points.slice(i, i + 1000)); if (r.error) throw new Error("Saving points failed: " + r.error.message);
@@ -125,9 +138,10 @@
       var cur = await sb.from("sync_status").select("detail").eq("service", "timeline").maybeSingle();
       var was = (cur.data && cur.data.detail) || {};
       var coversTo = [was.covers_to, span.last].filter(Boolean).sort().pop(), coversFrom = [was.covers_from, span.first].filter(Boolean).sort()[0];
-      await sb.from("sync_status").upsert({ user_id: uid, service: "timeline", last_ok_at: new Date().toISOString(), last_attempt_at: new Date().toISOString(), fail_streak: 0, reason: null, reason_code: null,
+      var su = await sb.from("sync_status").upsert({ user_id: uid, service: "timeline", last_ok_at: new Date().toISOString(), last_attempt_at: new Date().toISOString(), fail_streak: 0, reason: null, reason_code: null,
         last_days: plan.newDays.length, detail: { covers_from: coversFrom, covers_to: coversTo, new_days: plan.newDays.length, points: plan.points.length, stays: plan.visits.length, trips_found: trips, skipped_days: plan.skippedDays, summary: summary, export_from: span.first, export_to: span.last, live_replaced: replaced, cover_text: coverText },
         updated_at: new Date().toISOString() }, { onConflict: "user_id,service" });
+      if (su && su.error && g.console) console.warn("Timeline: the import is saved, but its date was not recorded: " + su.error.message);   // V2.9.9: never silent
     } catch (e) { /* the import itself is saved */ }
     return { summary: summary, plan: { newDays: plan.newDays.length, points: plan.points.length, visits: plan.visits.length, trips: plan.trips.length, skippedDays: plan.skippedDays, duplicates: plan.duplicates }, coversTo: span.last };
   };
@@ -137,7 +151,7 @@
     return U.dialog({ title: "Upload Timeline export", accept: ".json,.zip,.csv,.gpx,application/json,application/zip", lastText: ctx.lastText,
       intro: 'On the phone: Google Maps › your profile › <b>Your Timeline</b> › ⋮ › <b>Location and privacy settings</b> › <b>Export Timeline data</b>. Pick that file here (JSON, or zipped). Older Takeout exports and GPX tracks work too.',
       note: "The file is read in this browser and never stored. Only days and points the planner does not have yet are added.",
-      run: function (files, say) { return U.run(files, Object.assign({}, ctx, { onProgress: say })); }, onDone: ctx.onDone });
+      run: function (files, say) { return U.runSafe(files, Object.assign({}, ctx, { onProgress: say })); }, onDone: ctx.onDone });
   };
   // a small upload dialog with a file picker (phone and desktop) and a drop zone (desktop): opts = { title, intro,
   // note, accept, lastText, run(files, say) -> { summary }, onDone(result) }

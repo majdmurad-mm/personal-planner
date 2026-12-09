@@ -20,6 +20,7 @@
    onOpenProject(id), onOpenGoal(id), onCardWidth(kind, id, width). Colour is never the only cue: names, status words and dates go with it. */
 (function () {
   var T = window.PPTree = {};
+  T.MIN_K = 0.5;   // V2.9.9: zoomed out no further than half size, so the cards stay readable (Fit to screen too)
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var dm = function (s) { return s ? new Date(s + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : ""; };
   var ST = { active: "Active", waiting: "Waiting", paused: "Paused", done: "Done", empty: "No projects yet" };
@@ -34,8 +35,8 @@
     try { var saved = key && JSON.parse(localStorage.getItem(key) || "null"); if (saved) { S.open = saved.open || {}; if (canvas && saved.view) { S.k = saved.view.k || 1; S.tx = saved.view.tx || 0; S.ty = saved.view.ty || 0; S.fitted = true; } } } catch (e) { /* no storage */ }
     function store() { if (!key) return; try { localStorage.setItem(key, JSON.stringify({ open: S.open, view: canvas ? { k: S.k, tx: S.tx, ty: S.ty } : null })); } catch (e) { /* full or blocked */ } }
     el.innerHTML = '<div class="ptr ' + (canvas ? "canvas" : "flow") + '" data-theme="' + esc(S.theme) + '">' +
-      (canvas ? '<div class="ptr-tools" role="group" aria-label="Tree view"><button type="button" class="pp-btn br sm" data-tr="fit">Fit to screen</button><button type="button" class="pp-btn br sm" data-tr="pillars">Back to pillars</button><span class="ptr-hint">Drag to move · wheel or pinch to zoom</span></div>' : "") +
-      '<div class="ptr-view"' + (canvas ? ' tabindex="0" aria-label="Everything: pillars, goals, projects and tasks. Drag to move, wheel to zoom."' : "") + '><div class="ptr-world"></div></div></div>';
+      (canvas ? '<div class="ptr-tools" role="group" aria-label="Tree view"><button type="button" class="pp-btn br sm" data-tr="fit">Fit to screen</button><button type="button" class="pp-btn br sm" data-tr="pillars">Back to pillars</button><button type="button" class="pp-btn br sm" data-tr="zout" aria-label="Zoom out">−</button><button type="button" class="pp-btn br sm" data-tr="zin" aria-label="Zoom in">+</button><span class="ptr-hint">Drag to move · wheel scrolls the page · Ctrl/⌘ + wheel, pinch or + − to zoom</span></div>' : "") +
+      '<div class="ptr-view"' + (canvas ? ' tabindex="0" aria-label="Everything: pillars, goals, projects and tasks. Drag to move; Ctrl or Command with the wheel, a pinch, or plus and minus to zoom."' : "") + '><div class="ptr-world"></div></div></div>';
     var root = el.querySelector(".ptr"), view = el.querySelector(".ptr-view"), world = el.querySelector(".ptr-world");
 
     /* open by default: flow → goals open; canvas → nothing */
@@ -142,9 +143,9 @@
     function apply() { world.style.transformOrigin = "0 0"; world.style.transform = "translate(" + S.tx + "px," + S.ty + "px) scale(" + S.k + ")"; }
     function fit() {
       if (!canvas) return; var r = view.getBoundingClientRect(), w = world.scrollWidth || 1, h = world.scrollHeight || 1;
-      S.k = Math.max(0.3, Math.min(1, (r.width - 32) / w, (r.height - 32) / h)); S.tx = Math.max(16, (r.width - w * S.k) / 2); S.ty = 16; apply(); store();
+      S.k = Math.max(T.MIN_K, Math.min(1, (r.width - 32) / w, (r.height - 32) / h)); S.tx = Math.max(16, (r.width - w * S.k) / 2); S.ty = 16; apply(); store();
     }
-    function zoomAt(mx, my, k) { k = Math.max(0.25, Math.min(2.5, k)); S.tx = mx - (mx - S.tx) * k / S.k; S.ty = my - (my - S.ty) * k / S.k; S.k = k; apply(); }
+    function zoomAt(mx, my, k) { k = Math.max(T.MIN_K, Math.min(2.5, k)); S.tx = mx - (mx - S.tx) * k / S.k; S.ty = my - (my - S.ty) * k / S.k; S.k = k; apply(); }
     if (canvas) {
       var P = {}, drag = null, pinch = null, saveT = null, later = function () { clearTimeout(saveT); saveT = setTimeout(store, 300); };
       view.addEventListener("pointerdown", function (e) {
@@ -163,7 +164,9 @@
       });
       var up = function (e) { delete P[e.pointerId]; if (Object.keys(P).length < 2) pinch = null; if (!Object.keys(P).length) { drag = null; root.classList.remove("moving"); } };
       view.addEventListener("pointerup", up); view.addEventListener("pointercancel", up);
-      view.addEventListener("wheel", function (e) { e.preventDefault(); var r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, S.k * Math.exp(-e.deltaY * 0.0015)); later(); }, { passive: false });
+      // V2.9.9 (DECISIONS "The wheel scrolls"): the wheel scrolls the page; Ctrl/⌘ + wheel (and a touchpad pinch, which
+      // the browser sends as Ctrl + wheel) zooms
+      view.addEventListener("wheel", function (e) { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); var r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, S.k * Math.exp(-e.deltaY * (e.ctrlKey && Math.abs(e.deltaY) < 10 ? 0.01 : 0.0015))); later(); }, { passive: false });
       view.addEventListener("keydown", function (e) {
         if (e.target !== view) return; var step = 60, k = e.key;
         if (k === "ArrowLeft") S.tx += step; else if (k === "ArrowRight") S.tx -= step; else if (k === "ArrowUp") S.ty += step; else if (k === "ArrowDown") S.ty -= step;
@@ -213,6 +216,7 @@
     el.addEventListener("click", function (e) {
       var b = e.target.closest("button"); if (!b || !el.contains(b)) return; var d = b.dataset;
       if (d.tr === "fit") { fit(); return; }
+      if (d.tr === "zin" || d.tr === "zout") { var vr = root.querySelector(".ptr-view"); var rb = vr ? vr.getBoundingClientRect() : { width: 600, height: 400 }; zoomAt(rb.width / 2, rb.height / 2, S.k * (d.tr === "zin" ? 1.2 : 1 / 1.2)); later(); return; }
       if (d.tr === "pillars") { Object.keys(S.open).forEach(function (k) { S.open[k] = false; }); store(); draw(); requestAnimationFrame(fit); return; }
       if (d.toggle) { toggle(d.toggle, d.id); return; }
       if (d.oproject) { if (o.onOpenProject) o.onOpenProject(d.oproject); return; }

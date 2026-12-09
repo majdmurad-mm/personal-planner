@@ -106,13 +106,25 @@
       '<div class="pv-legend"></div><div class="pv-below"></div></div>';
     var ctl = el.querySelector(".pv-ctl"), side = el.querySelector(".pv-side"), below = el.querySelector(".pv-below"), legend = el.querySelector(".pv-legend"), mapw = el.querySelector(".pv-mapw");
 
+    /* V2.9.9: when the Timeline was last uploaded, beside the upload button; after 14 days a gentle note to upload a fresh
+       export (Google Timeline is the main source; the phone only fills what it does not cover) */
+    function tlNote() {
+      if (!window.ppTimelineLast) return;
+      window.ppTimelineLast().then(function (t) {
+        var n = el.querySelector(".pv-tlnote"); if (!n || !t) return;
+        var day = t.date ? dm(t.date) : null;
+        n.className = "pv-tlnote" + (!t.at || t.days >= 14 ? " due" : "");
+        n.textContent = !t.at ? "No Timeline upload yet: export it from your phone and upload it here." : t.days >= 14 ? "Timeline last uploaded " + day + ": export it from your phone and upload it here." : "Timeline last uploaded " + day + (t.days === 0 ? " (today)" : t.days === 1 ? " (yesterday)" : " (" + t.days + " days ago)") + ".";
+      });
+    }
     function render() {
       var d = S.d = data(), pos = positions(), idx = posIndex(pos), rows = S.rows = listRows(d);
       ctl.innerHTML = '<div class="pv-time" role="group" aria-label="Range">' + seg("step", STEPS.map(function (s) { return [s, stepWord(s)]; }), S.step) +
           (S.step === "all" ? "" : '<button type="button" class="pp-btn icon sm" data-move="-1" aria-label="Earlier"' + (idx <= 0 ? " disabled" : "") + '>‹</button><input type="range" class="pv-slider" min="0" max="' + Math.max(0, pos.length - 1) + '" value="' + idx + '" aria-label="Move through time" aria-valuetext="' + esc(label()) + '"><button type="button" class="pp-btn icon sm" data-move="1" aria-label="Later"' + (idx >= pos.length - 1 ? " disabled" : "") + ">›</button>") +
           '<b class="pv-when" aria-live="polite">' + esc(label()) + "</b>" + (S.step !== "all" && d.r[1] < dataStart ? '<span class="pv-note">Location history starts ' + esc(dm(dataStart)) + "</span>" : "") + "</div>" +
         '<div class="pv-bar"><span class="pv-seg" role="group" aria-label="Layers">' + [["been", "● Been"], ["heat", "Heat"], ["trips", "◆ Trips"], ["lived", "▢ Lived"], ["liked", "★ Liked"], ["want", "☆ Want to go"]].map(function (x) { return '<button type="button" class="pp-btn sm" data-layer2="' + x[0] + '" aria-pressed="' + !!S.layers[x[0]] + '">' + x[1] + "</button>"; }).join("") + "</span>" +
-          '<label class="pv-cat">Category <select data-cat>' + CATS.map(function (c) { return '<option value="' + c[0] + '"' + (S.cat === c[0] ? " selected" : "") + ">" + c[1] + "</option>"; }).join("") + "</select></label>" + (window.ppTimelineUpload ? '<button type="button" class="pp-btn sm" data-upload="1" title="The phone’s Timeline export (JSON or zipped) or a Takeout file. Only new days are added.">⇩ Upload Timeline export</button>' : "") + "</div>";
+          '<label class="pv-cat">Category <select data-cat>' + CATS.map(function (c) { return '<option value="' + c[0] + '"' + (S.cat === c[0] ? " selected" : "") + ">" + c[1] + "</option>"; }).join("") + "</select></label>" + (window.ppTimelineUpload ? '<button type="button" class="pp-btn sm" data-upload="1" title="The phone’s Timeline export (JSON or zipped) or a Takeout file. Only new days are added.">⇩ Upload Timeline export</button><span class="pv-tlnote" aria-live="polite"></span>' : "") + "</div>";
+      tlNote();
       var cats = {}; rows.forEach(function (r) { if (r.kind === "been") cats[r.cat || ""] = 1; });
       legend.innerHTML = '<p class="pp-legend">' + Object.keys(cats).map(function (k) { return '<span><i class="pv-dot" style="--c:' + CCOL[k] + '"></i>' + esc(k ? CAT[k] : "other places") + "</span>"; }).join("") + '<span><i class="lg heat"></i>where the time went</span><span class="tr">◆ trip</span><span>▢ lived</span><span class="lk">★ liked</span><span>☆ want to go</span></p>';
       sideRender();

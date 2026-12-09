@@ -36,7 +36,7 @@
      PPScores.setQuiet(sb, on, opts?)       → Quiet mode on or off */
 (function (g) {
   var S = {};
-  S.VER = "2";
+  S.VER = "3";
   S.ORDER = ["health", "money", "time", "work", "people", "spirit", "admin"];
   S.NAMES = { health: "Health", money: "Money", time: "Time and Place", work: "Work", people: "People", spirit: "Spirit", admin: "Admin" };
   /* the parts, in the order every page, tool and voice reply uses */
@@ -739,11 +739,40 @@
       try { set = await settingsRow(sb, uid); } catch (e) { set = null; }
       var out = S.fromRaw(raw, today, set);
       if (opts.save !== false && uid) { try { await S.saveDaily(sb, out, today, { userId: uid }); } catch (e) { /* history is best effort */ } }
+      if (today === berlin(Date.now())) S.announce(out, today);
       return out;
     })();
+    if (typeof window !== "undefined") S._sb = sb;
     cache[ck] = { at: Date.now(), promise: p };
     p.catch(function () { delete cache[ck]; });
     return p;
+  };
+
+  /* V2.9.9 (DECISIONS "One score everywhere"): every surface in the browser (Home's rings, the score bar on each pillar
+     page) reads today's scores from this one cache, and repaints when it changes. S.announce tells them ("pp-scores"
+     event, detail { date, scores }); S.changed(table) is called by the app after a write: when the table feeds a score
+     the cache is dropped and, a moment later (the write lands first), today's scores are worked out again, stored in
+     pillar_scores and announced. So a task turning overdue, done or waiting changes the same stored number Home, the
+     pages, get_character, the score tool and voice all read. */
+  S.announce = function (out, date) {
+    if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+    S.last = { date: date, scores: out, at: Date.now() };
+    try { window.dispatchEvent(new CustomEvent("pp-scores", { detail: { date: date, scores: out } })); } catch (e) { /* old browser */ }
+  };
+  S.feeds = function (table) {
+    if (!table || table === "pillar_scores") return false;
+    if (table === "planner_settings") return true;
+    var T = S.TABLES; for (var k in T) if (T[k] && T[k].table === table) return true;
+    return false;
+  };
+  var changeT = null;
+  S.changed = function (table, sb) {
+    if (!S.feeds(table)) return false;
+    cache = {};
+    var client = sb || S._sb; if (!client || typeof setTimeout === "undefined") return true;
+    clearTimeout(changeT);
+    changeT = setTimeout(function () { S.load(client, null, { fresh: true }).catch(function () { /* next read tries again */ }); }, 1500);
+    return true;
   };
 
   /* ---------------- the score in the old stat contract (Home's week rows, get_character's main number) ---------------- */

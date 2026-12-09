@@ -82,20 +82,27 @@
        - the last cluster runs until o.now (default: now), with the same cap;
        - a cluster lasting 10+ minutes is a stay; shorter ones (fixes taken on the move) belong to the trip.
      Imported points (source import) have no resends; the same rules apply (their days normally use imported stays). */
+  /* V2.9.9 (DECISIONS "Honest location"): a phone that takes no new fix keeps resending its last one, also after it has
+     moved (on 8 Dec a resent home fix read as "Home 00:00–19:19" while the owner was at the gym). So a resend no longer
+     proves presence: a cluster of fixes is a stay from its first fix to its last fix, plus P.LIVE_GRACE_MIN (60 minutes)
+     after the last fix when nothing follows sooner; the time after that is unknown, shown as "no location data". Two fixes
+     at the same place more than the grace apart are two stays with unknown time between (the owner may have left). Pass
+     o.capH to get the old rule back (until the next fix, at most capH hours after the last resend). */
   P.CAP_H = 16;
+  P.LIVE_GRACE_MIN = 60;
   P.group = function (pts, o) {
-    o = o || {}; var minMs = (o.minMin || P.STAY_MIN) * 60000, R = o.radius || P.STAY_RADIUS, cap = (o.capH || P.CAP_H) * 3600000, now = o.now != null ? P.ms(o.now) : Date.now();
+    o = o || {}; var minMs = (o.minMin || P.STAY_MIN) * 60000, R = o.radius || P.STAY_RADIUS, oldRule = o.capH != null, cap = oldRule ? o.capH * 3600000 : (o.graceMin || P.LIVE_GRACE_MIN) * 60000, now = o.now != null ? P.ms(o.now) : Date.now();
     var s = (pts || []).filter(function (p) { return p && p.lat != null && p.lng != null && p.recorded_at; }).map(function (p) {
       var t = P.ms(p.recorded_at), seen = p.source !== "import" && p.last_seen_at ? P.ms(p.last_seen_at) : t;
       return { t: t, seen: isFinite(seen) && seen > t ? seen : t, lat: +p.lat, lng: +p.lng, source: p.source || "gps" };
     }).filter(function (p) { return isFinite(p.t); }).sort(function (a, b) { return a.t - b.t; });
     var cl = [], cur = null;
     s.forEach(function (p) {
-      if (cur && P.dist(cur.lat, cur.lng, p.lat, p.lng) <= R) { cur.n++; cur.last = p.t; if (p.seen > cur.seen) cur.seen = p.seen; cur.lat += (p.lat - cur.lat) / cur.n; cur.lng += (p.lng - cur.lng) / cur.n; if (cur.sources.indexOf(p.source) < 0) cur.sources.push(p.source); cur.pts.push(p); return; }
+      if (cur && P.dist(cur.lat, cur.lng, p.lat, p.lng) <= R && (oldRule || p.t - cur.last <= cap)) { cur.n++; cur.last = p.t; if (p.seen > cur.seen) cur.seen = p.seen; cur.lat += (p.lat - cur.lat) / cur.n; cur.lng += (p.lng - cur.lng) / cur.n; if (cur.sources.indexOf(p.source) < 0) cur.sources.push(p.source); cur.pts.push(p); return; }
       cur = { start: p.t, last: p.t, seen: p.seen, lat: p.lat, lng: p.lng, n: 1, sources: [p.source], pts: [p] }; cl.push(cur);
     });
     cl.forEach(function (c, i) {
-      var conf = Math.max(c.last, c.seen), lim = conf + cap, nx = cl[i + 1];
+      var conf = oldRule ? Math.max(c.last, c.seen) : c.last, lim = conf + cap, nx = cl[i + 1];
       if (nx) { c.end = Math.min(nx.start, lim); c.capped = nx.start > lim; }
       else { c.end = Math.min(Math.max(now, conf), lim); c.capped = now > lim; c.open = !c.capped; }
       c.confirmed = conf;
@@ -286,7 +293,7 @@
     var trp = (raw.trips || []).filter(function (t) { return !t.archived_at && !P.isLive(t.source); }).map(function (t) { return { start: P.ms(t.start_time), end: P.ms(t.end_time), from: { lat: t.start_lat, lng: t.start_lng }, to: { lat: t.end_lat, lng: t.end_lng }, distance_m: t.distance_m, mode: t.mode, source: t.source || "import" }; }).filter(function (t) { return clipTo(t, a, b); });
     var spans = P.importSpans(raw.visits, raw.trips), src = vis.length || trp.length ? "import" : null;
     var livePts = (raw.pings || []).filter(function (p) { return p && p.source !== "import" && P.ms(p.recorded_at) <= b; });
-    var lg = livePts.length ? P.group(livePts, { now: o.now }) : { stays: [], trips: [] };
+    var lg = livePts.length ? P.group(livePts, { now: o.now, capH: o.capH }) : { stays: [], trips: [] };
     var addS = [], addT = [];
     lg.stays.forEach(function (v) { P.uncovered(v.start, v.end, spans).forEach(function (x) { var c = { start: x.s, end: x.e, lat: v.lat, lng: v.lng, source: "live", open: v.open && x.e === v.end }; if (clipTo(c, a, b)) addS.push(c); }); });
     (raw.visits || []).forEach(function (v) { if (v.archived_at || !P.isLive(v.source)) return; P.uncovered(P.ms(v.start_time), P.ms(v.end_time), spans).forEach(function (x) { var c = { start: x.s, end: x.e, lat: +v.lat, lng: +v.lng, source: "live" }; if (clipTo(c, a, b) && !addS.some(function (y) { return c.start < y.end && c.end > y.start; })) addS.push(c); }); });
@@ -305,7 +312,18 @@
         mode: m.k, modeLabel: m.label, icon: m.icon, distance_m: t.distance_m == null ? null : Math.round(t.distance_m), source: t.source,
         a: t.from && t.from.lat != null ? { lat: +t.from.lat, lng: +t.from.lng } : null, b: t.to && t.to.lat != null ? { lat: +t.to.lat, lng: +t.to.lng } : null, startMs: t.start, endMs: t.end };
     });
-    return { date: d, stays: stays, trips: trips, source: src };
+    return { date: d, stays: stays, trips: trips, source: src, gaps: P.gaps(d, stays, trips, { from: a, now: o.now }) };
+  };
+  /* V2.9.9: the stretches of a day (from its start, or o.from, until its end or now) that no stay or trip covers, 15
+     minutes or longer: "no location data". [{ start, end (ISO), from, to (HH:MM), startMin, endMin, minutes }] */
+  P.GAP_MIN = 15;
+  P.gaps = function (d, stays, trips, o) {
+    o = o || {}; var a = o.from != null ? P.ms(o.from) : P.dayStart(d), b = Math.min(P.dayStart(P.addDays(d, 1)), o.now != null ? P.ms(o.now) : Date.now());
+    if (!(b > a)) return [];
+    var spans = (stays || []).concat(trips || []).map(function (x) { return { start: P.ms(x.start), end: P.ms(x.end) }; });
+    return P.uncovered(a, b, spans, P.GAP_MIN * 60000).map(function (x) {
+      return { start: new Date(x.s).toISOString(), end: new Date(x.e).toISOString(), from: P.hm(x.s), to: x.e >= P.dayStart(P.addDays(d, 1)) ? "24:00" : P.hm(x.e), startMin: Math.round((x.s - P.dayStart(d)) / 60000), endMin: Math.round((x.e - P.dayStart(d)) / 60000), minutes: Math.round((x.e - x.s) / 60000) };
+    });
   };
 
   /* Is time t (ms) inside one of the spans ({start,end} in ms), give or take 5 minutes? */

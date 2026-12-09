@@ -24,9 +24,9 @@
 <link rel="stylesheet" href="shared/ui/tokens.css?v=2">
 <script src="shared/areas.js?v=4"></script>
 <script src="supabase/functions/_shared/colour.js?v=1"></script>
-<script src="supabase/functions/_shared/scores.js?v=5"></script>
+<script src="supabase/functions/_shared/scores.js?v=6"></script>
 <script src="supabase/functions/_shared/home.js?v=25"></script><!-- V2.9.8: loaded up front (Settings, Health, Day and mail status use it); keep ?v= equal to HOME_VER -->
-<script src="shared/scorebar.js?v=2"></script>
+<script src="shared/scorebar.js?v=3"></script>
 <script src="shared/nav.js?v=2" defer></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script>
@@ -2291,7 +2291,7 @@
   /* Milestones everywhere else: the diamond prefix is added in JS (◆), this just tints Gantt bars. */
   .gantt-bar.gantt-milestone{ border-style:double; border-width:3px; font-weight:600; }
 </style>
-<link rel="stylesheet" href="shared/nav.css?v=6">
+<link rel="stylesheet" href="shared/nav.css?v=7">
 </head>
 <body>
 
@@ -2385,6 +2385,7 @@
   </aside>
 
   <main class="main">
+    <div class="pp-subtabs" id="ppSubTabs" role="tablist" aria-label="Parts of this page" hidden></div>
     <!-- ===== TODAY: the calm page =====
          What matters today and nothing else (see renderFocus). The old Home is still here behind
          UI_FLAGS.classicHome; with it off, homeSection shows only its graph, as Overview. -->
@@ -4641,6 +4642,27 @@
     });
   }
 
+  /* V2.9.9 (DECISIONS "Sidebar items never move"): the sidebar never unfolds. A page with parts (Time and Place: Past,
+     Present, Future, Places, Day and trends; Things; My words) shows them as tabs at the top of the page, made from the
+     same links the sidebar used to unfold (.nv-subs, now always hidden), so every pillar and Data item keeps its place
+     with a mouse, a touchpad or a finger. A tab presses the hidden link: the same route as before. */
+  function ppSubTabs(parent, name){
+    var bar = document.getElementById("ppSubTabs"), src = document.querySelector('.nv-subs[data-for="' + parent + '"]');
+    if(!bar) return;
+    if(!src){ bar.hidden = true; bar.innerHTML = ""; return; }
+    var links = [].slice.call(src.querySelectorAll(".side-link.sub")), h = location.hash.replace(/^#\/?/, "");
+    var on = function(b){ return b.dataset.goto ? (h === b.dataset.goto || (h === parent && b === links[0]) || (h.indexOf(b.dataset.goto + "/") === 0)) : b.dataset.section === name; };
+    var anyOn = links.some(on);
+    bar.innerHTML = links.map(function(b, i){ var sel = on(b) || (!anyOn && i === 0); return '<button type="button" role="tab" class="pp-subtab' + (sel ? " on" : "") + '" aria-selected="' + sel + '" data-i="' + i + '">' + escapeHtml(b.textContent.trim()) + "</button>"; }).join("");
+    bar.hidden = false; bar.dataset.for = parent;
+  }
+  document.addEventListener("click", function(e){
+    var t = e.target.closest && e.target.closest(".pp-subtab"); if(!t) return;
+    var bar = document.getElementById("ppSubTabs"), src = bar && document.querySelector('.nv-subs[data-for="' + bar.dataset.for + '"]'); if(!src) return;
+    var b = src.querySelectorAll(".side-link.sub")[+t.dataset.i]; if(b) b.click();
+    setTimeout(function(){ ppSubTabs(bar.dataset.for, activeSection); }, 60);
+  });
+  window.addEventListener("hashchange", function(){ var bar = document.getElementById("ppSubTabs"); if(bar && !bar.hidden) ppSubTabs(bar.dataset.for, activeSection); });
   function staySignedInPref(){ return safeGet(window.localStorage, "staySignedInPref") !== "false"; }
   function authStorageBackend(){ return staySignedInPref() ? window.localStorage : window.sessionStorage; }
   var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -4656,6 +4678,25 @@
   });
   // V2.9.3: the score status bar on every pillar page (shared/scorebar.js) reads the scores with this client
   if(window.PPScoreBar) window.PPScoreBar.useClient(sb);
+  /* V2.9.9 (DECISIONS "One score everywhere"): every write the page makes tells the score engine which table changed;
+     a table that feeds a score has today's scores worked out again, stored and repainted everywhere (PPScores.changed).
+     Every 5 minutes while the page is open and shown, today's scores are refreshed too: parts that move with the clock
+     (a task turning overdue in the afternoon) change the stored number without anyone touching anything. */
+  (function(){
+    var from = sb.from.bind(sb);
+    sb.from = function(table){
+      var q = from(table);
+      ["insert", "update", "upsert", "delete"].forEach(function(m){
+        var orig = q[m]; if(typeof orig !== "function") return;
+        q[m] = function(){ var r = orig.apply(q, arguments); try { if(window.PPScores && window.PPScores.changed) window.PPScores.changed(table, sb); } catch(e){} return r; };
+      });
+      return q;
+    };
+    setInterval(function(){
+      if(document.visibilityState !== "visible" || !window.PPScores || typeof currentUser === "undefined" || !currentUser) return;
+      window.PPScores.load(sb, null, { maxAge:240000 }).catch(function(){});
+    }, 300000);
+  })();
 
   var PRIORITIES = ["P0","P1","P2","P3"];
   var CATEGORIES = ["Health","Finance","Career","Maintenance","Growth","Relationships","Sol"];
@@ -5648,6 +5689,7 @@
     var navParent = NAV_PARENT[name] || name, navChild = !!NAV_PARENT[name];
     document.querySelectorAll(".side-link").forEach(function(l){ l.classList.toggle("active", l.dataset.section === name); if(!l.classList.contains("sub")) l.classList.toggle("has-active", navChild && l.dataset.section === navParent); });
     document.querySelectorAll(".nv-subs").forEach(function(g){ g.classList.toggle("open", g.dataset.for === navParent); });
+    ppSubTabs(navParent, name);
     var navDataEl = document.getElementById("nvData");
     if(navDataEl) navDataEl.classList.toggle("holds-active", !!navDataEl.querySelector('.side-link[data-section="' + navParent + '"]'));
     ALL_SECTION_IDS.forEach(function(id){
@@ -20512,7 +20554,7 @@
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
-  var HEALTH_VER = "40", healthLoading = null;
+  var HEALTH_VER = "41", healthLoading = null;
   function healthLoadScripts(){
     if(healthLoading) return healthLoading;
     var files = ["../shared/ui/ppui", "body", "model", "charts", "view", "today", "../shared/body_regions", "../shared/muscle_parts", "../shared/region_parts", "figure", "body3d", "strip", "bodypage", "subpages", "health"];
@@ -20532,7 +20574,7 @@
   }
   /* People page (constellation and list). Same pattern as Health: loaded on first open, in order, and
      versioned against the service worker's cache-first rule: bump PEOPLE_VER with each release of people/*. */
-  var PEOPLE_VER = "22", peopleLoading = null, peopleNotesMemo = null;
+  var PEOPLE_VER = "23", peopleLoading = null, peopleNotesMemo = null;
   // The 3D graph is parked: it only shows after localStorage.setItem("pp_people_3d", "1").
   function people3dEnabled(){ try{ return localStorage.getItem("pp_people_3d") === "1"; } catch(e){ return false; } }
   function peopleLoadScripts(){
@@ -20730,7 +20772,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "19", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "20", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -21786,11 +21828,11 @@
   /* ---------------- Time (Planner V2) ----------------
      The page (time/time.js) draws; the numbers come from PPTime (supabase/functions/_shared/time.js), the same code
      the connector uses. Rows are read fresh here, as stored, so both sides compute from the same shapes. */
-  var TIME_VER = "31", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
+  var TIME_VER = "32", timeLoading = null, timeHandle = null, timeWant = null, timeFetchedAt = 0;
   /* V2.2: the one day mood (supabase/functions/_shared/mood.js, PPMood.day) must load before time.js, spirit.js and day.js. */
   var MOOD_VER = "1", moodLoading = null;
   /* V2.3: PPPlaces (stays, trips, days away), used by the Time page and the Day timeline. Bump PLACES_VER on change. */
-  var PLACES_VER = "7", placesLoading = null, timeLocCache = null, timeLocPromise = null;
+  var PLACES_VER = "8", placesLoading = null, timeLocCache = null, timeLocPromise = null;
   function ppPlacesReady(){
     if(window.PPPlaces) return Promise.resolve();
     if(placesLoading) return placesLoading;
@@ -22029,7 +22071,7 @@
      supabase/functions/_shared/pillars.js (PPPillars) holds the pillar list, the area → pillar reading and the stat
      contract; the connector uses the same file. Home only ever calls PPStats[<stat_function>]: a pillar plugs in by
      adding its function there (and its row in the pillars table). */
-  var HOME_VER = "25", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
+  var HOME_VER = "26", homeLoading = null, homeHandles = {}, pillarRows = null, pillarRowsAt = 0;
   function homeLoadScripts(){
     if(window.PPHome && window.PPPillars) return Promise.resolve();
     if(homeLoading) return homeLoading;
@@ -22368,6 +22410,12 @@
     });
   }
   // tick off in place: a repeat is done for today only; everything goes through commandPatch (undo and the change log)
+  // V2.9.9: the main thing's "Tomorrow" button on Home: the task moves to tomorrow (undo in the toast, like any move)
+  function homeTomorrow(id){
+    var hit = commandFind(id); if(!hit || hit.table !== "actions") return Promise.resolve();
+    homeHappenedCache = {};
+    return commandPatch(id, { date:addDaysToDateStr(todayStr(), 1) }, "move to tomorrow");
+  }
   function homeToggle(id, repeats, date){
     var hit = commandFind(id); if(!hit || hit.table !== "actions") return Promise.resolve();
     homeHappenedCache = {};
@@ -22422,7 +22470,7 @@
         onDate:homeSetDay, onBodyDay:function(d){ homePaintDay(d); }, onOpenGathered:homeOpenGathered,
         body3d:homeBody3d, onTheme:function(t){ if(homeHandles.body3d) homeHandles.body3d.setTheme(t); },
         onOpenBody:function(){ pillarPageAct("go", "health/body"); },
-        onToggle:homeToggle, onOpenItem:homeOpenItem, onOpenPillar:homeOpenPillar, onOpenThings:function(){ showSection("command"); },
+        onToggle:homeToggle, onTomorrow:homeTomorrow, onOpenItem:homeOpenItem, onOpenPillar:homeOpenPillar, onOpenThings:function(){ showSection("command"); },
         onGo:function(section){ if(/^(comm|settings|command)$/.test(String(section))) showSection(section); },   // V2.9.2: "Waiting on you" links
         // the Character view (the link at the bottom of Home)
         character:{
@@ -22627,7 +22675,7 @@
      Spotify and the Timeline (table sync_status, one row per service). The page never sees a token: the Spotify sign-in
      (Authorization Code with PKCE) hands its one-time code to the music-sync function, which keeps the refresh token
      where only the functions can read it. Bump V28_VER with changes to the files loaded here. */
-  var V28_VER = "2", ppScriptsLoading = {};
+  var V28_VER = "3", ppScriptsLoading = {};
   function ppScript(src){
     if(ppScriptsLoading[src]) return ppScriptsLoading[src];
     ppScriptsLoading[src] = new Promise(function(resolve, reject){ var el = document.createElement("script"); el.src = src; el.onload = resolve; el.onerror = function(){ ppScriptsLoading[src] = null; reject(new Error(src)); }; document.head.appendChild(el); });
@@ -22781,6 +22829,21 @@
     }).catch(function(e){ console.warn(e); toast("The upload couldn't open. Check your connection."); });
   }
   window.ppTimelineUpload = timelineUploadOpen;   // for the Places view (time/places.js)
+  /* V2.9.9: when the Google Timeline was last uploaded (sync_status.timeline.last_ok_at) and whole days since (Berlin),
+     for the Places view's note; null when it never was */
+  window.ppTimelineLast = function(){
+    var out = function(at, coversTo){
+      var d = new Date(at).toLocaleDateString("en-CA", { timeZone:"Europe/Berlin" });
+      return { at:at, date:d, days:Math.round((new Date(todayStr() + "T12:00:00Z") - new Date(d + "T12:00:00Z")) / 864e5), coversTo:coversTo || null };
+    };
+    return loadSyncStatus().then(function(){
+      var t = syncStatus && syncStatus.timeline; if(t && t.last_ok_at) return out(t.last_ok_at, t.detail && t.detail.covers_to);
+      // an import made before uploads were recorded (V2.8): the newest imported stay's save time
+      return sb.from("location_visits").select("created_at").eq("source", "import").order("created_at", { ascending:false }).limit(1).then(function(r){
+        var x = r && r.data && r.data[0]; return x ? out(x.created_at) : { at:null };
+      });
+    }).catch(function(){ return null; });
+  };
 
   /* ---------- Garmin sync key ---------- */
   async function garminMakeKey(){
@@ -22974,7 +23037,7 @@
   /* Planner (Planner V2, 3 Dec): planner/planner.js draws the weekly planner and the admin projects; the week comes from
      PPPlan (supabase/functions/_shared/planner.js, on top of PPTime), the same code as the connector. Status, moves and
      new tasks touch one row, by id, and can be undone. Bump PLAN_VER with each release of planner/*. */
-  var PLAN_VER = "6", planLoading = null, planHandle = null;
+  var PLAN_VER = "7", planLoading = null, planHandle = null;
   function planLoadScripts(){
     if(window.PPPlanPage && window.PPPlan && window.PPTime && window.PPWorkIcons && window.PPWork && window.PPTree && window.PPColour) return Promise.resolve();
     if(planLoading) return planLoading;
@@ -23129,7 +23192,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "22", workLoading = null, workHandle = null;
+  var WORK_VER = "23", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap && window.PPTree && window.PPColour) return Promise.resolve();
     if(workLoading) return workLoading;
@@ -23318,7 +23381,7 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
-  var DAY_VER = "15", dayLoading = null, dayHandle = null, dayLog = null;
+  var DAY_VER = "16", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore && window.PPMood && window.PPPillars && window.PPPlaces && window.PPDayTimeline && window.PPDayMap) return Promise.resolve();
     if(dayLoading) return dayLoading;
@@ -23485,6 +23548,50 @@
     if(need.length){ try{ added = (await timeNameSpots(need.map(function(s){ return { lat:s.lat, lng:s.lng }; }))).length; }catch(e){} }
     if(added && dayHandle && activeSection === "day") dayHandle.update({ refresh:true, force:true });
   }
+  function dayOpenPerson(id){ showSection("people"); renderAll(); var n = 0; (function go(){ var hs = document.getElementById("peopleSkyHost"); if(window.PPPeople && hs && hs.shadowRoot && hs.shadowRoot.childElementCount){ setTimeout(function(){ window.PPPeople.select(id); }, 300); return; } if(++n < 40) setTimeout(go, 150); })(); }
+  /* V2.9.9: day-card links (DECISIONS "Linked day cards"). linkState: the current state of each linked item (archived,
+     done, title, pillar) in one read per table; an item that is no longer found shows as archived. onOpenLink opens the
+     item where it lives; an archived one opens in a small read-only view (it stays archived). */
+  var DAY_LINK_T = { task:["actions", "id,title,pillar,archived_at,done,date"], event:["events", "id,title,pillar,archived_at,date"], goal:["goals", "id,title,pillar,archived_at"], project:["projects", "id,title,pillar,archived_at"], person:["people", "id,name,archived_at"] };
+  function dayLinkState(list){
+    var by = {}; (list || []).forEach(function(l){ if(DAY_LINK_T[l.type]) (by[l.type] = by[l.type] || []).push(l.id); });
+    return Promise.all(Object.keys(by).map(function(t){ return sb.from(DAY_LINK_T[t][0]).select(DAY_LINK_T[t][1]).in("id", by[t]).then(function(r){ return { t:t, rows:r.error ? null : (r.data || []) }; }, function(){ return { t:t, rows:null }; }); })).then(function(res){
+      var m = {}, read = {};
+      res.forEach(function(x){ if(!x.rows) return; read[x.t] = 1; x.rows.forEach(function(r){ m[x.t + ":" + r.id] = { archived:!!r.archived_at, done:!!r.done, title:r.title || r.name || "", pillar:x.t === "person" ? "people" : (r.pillar === "planner" ? "admin" : r.pillar) || null, row:r }; }); });
+      (list || []).forEach(function(l){ var k = l.type + ":" + l.id; if(!m[k] && read[l.type]) m[k] = { archived:true, gone:true, title:l.title, pillar:l.pillar }; });
+      return m;
+    });
+  }
+  function dayOpenLink(type, id){
+    var live = type === "task" ? state.actions.some(function(a){ return a.id === id; }) : type === "event" ? state.events.some(function(e){ return e.id === id; }) : null;
+    if(type === "task" && live) return editAction(id);
+    if(type === "event" && live) return editEvent(id);
+    dayLinkState([{ type:type, id:id }]).then(function(m){
+      var st = m[type + ":" + id];
+      if(st && !st.archived){
+        if(type === "person") return dayOpenPerson(id);
+        if(type === "project") return openProjectPage(id);
+        if(type === "goal") return openGoalDetailPage(id);
+        if(type === "task" || type === "event"){ showSection("command"); renderAll(); return; }   // a repeating one: the Command Center shows it
+      }
+      dayLinkPeek(type, st);
+    });
+  }
+  function dayLinkPeek(type, st){
+    var lab = { person:"Person", project:"Project", task:"Task", event:"Event", goal:"Goal" }[type] || "Item", r = (st && st.row) || {};
+    var host = document.createElement("div"); host.className = "pp-upload-dlg"; host.setAttribute("role", "dialog"); host.setAttribute("aria-modal", "true"); host.setAttribute("aria-label", lab);
+    var when = r.archived_at ? "Archived on " + new Date(r.archived_at).toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" }) + "." : st && st.gone ? "It is no longer in the planner." : "";
+    host.innerHTML = '<div class="pud-card"><h2>' + escapeHtml(lab + ": " + ((st && st.title) || "")) + '</h2><p class="pud-note">' + escapeHtml([when, r.date ? "Date: " + r.date + "." : "", "Archived items stay archived; restore them from the Command Center or the page they belong to."].filter(Boolean).join(" ")) + '</p><div class="pud-actions"><button type="button" class="btn pp-x">Close</button></div></div>';
+    timelineUploadScripts().catch(function(){}).then(function(){
+      if(!document.getElementById("ppUploadCss") && window.PPTimelineUpload){ var tmp = window.PPTimelineUpload.dialog({ title:"", intro:"", note:"", accept:"" }); tmp.remove(); }
+      document.body.appendChild(host);
+      var close = function(){ host.remove(); };
+      host.querySelector(".pp-x").addEventListener("click", close);
+      host.addEventListener("click", function(e){ if(e.target === host) close(); });
+      host.addEventListener("keydown", function(e){ if(e.key === "Escape") close(); });
+      setTimeout(function(){ host.querySelector(".pp-x").focus(); }, 30);
+    });
+  }
   function renderDay(){
     if(activeSection !== "day") return;
     var host = document.getElementById("daySection"), want = dayWant || {}; dayWant = null;
@@ -23508,7 +23615,7 @@
         },
         onOpenNote:function(id){ showSection("self"); renderAll(); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
         onOpenPillar:function(k){ var sec = { health:"health", money:"finance", work:"work", people:"people", spirit:"spirit", admin:"plan", planner:"plan" }[k]; if(sec){ showSection(sec); renderAll(); } },
-        onOpenPerson:function(id){ showSection("people"); renderAll(); var n = 0; (function go(){ var hs = document.getElementById("peopleSkyHost"); if(window.PPPeople && hs && hs.shadowRoot && hs.shadowRoot.childElementCount){ setTimeout(function(){ window.PPPeople.select(id); }, 300); return; } if(++n < 40) setTimeout(go, 150); })(); }
+        onOpenPerson:dayOpenPerson, linkState:dayLinkState, onOpenLink:dayOpenLink
       });
       var h0 = "#day/" + (want.tab === "trends" ? "trends" : (want.date || todayStr())); if(location.hash !== h0) history.replaceState(null, "", location.pathname + location.search + h0);
     }).catch(function(err){

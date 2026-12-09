@@ -4174,3 +4174,110 @@ floor light) instead of a thumbnail.
   a failure only once no read has worked for an hour (`PPHomeBrief.MAIL_GRACE_MIN = 60`); a refused password still
   warns at once. *Why:* the brief asks for a warning only on a real, current failure; a single dropped connection that
   the next run clears is neither.
+
+## V2.9.9 — One score everywhere
+
+- **What happened with Admin 100 vs 95:** Home works the seven scores out once, when it opens, and never again while
+  it stays open. The Admin page computed its score later. In between, tasks had turned overdue (the Admin "Overdue"
+  part depends on the clock), so the page showed the newer 95 and Home the older 100. Both read the same code
+  (`PPScores.load`) and the same stored row; Home was simply stale. Money at 1 on the same day was checked too: a real
+  computed value (trend 0, range 2), not a bug.
+- **Fix:** one stored score, refreshed when its parts change, and every reader told when it changes.
+  - `PPScores.load` announces each fresh result for today (`pp-scores` event). Home's rings and every pillar page's
+    score bar listen and repaint, so they can never disagree for longer than one refresh.
+  - The page's database client tells `PPScores.changed(table)` about every write to a table that feeds a score
+    (`PPScores.feeds`: the score tables plus `planner_settings`; never `pillar_scores` itself). After 1.5 s of quiet
+    the scores are worked out again and stored.
+  - The clock-only change (a task turning overdue) is caught by a 5-minute refresh while the page is visible.
+  - The connector drops its 20-second score cache after any tool that writes (owner and voice), so `get_character`,
+    `score` and voice `character` read the same stored row the page just wrote.
+- *Other options:* removing the stored row and always computing (rejected: the history graphs and the agent read the
+  stored rows); a database trigger per table (rejected: the score code is JavaScript and lives in the page and the
+  connector, not in SQL).
+
+## V2.9.9 — Linked day cards
+
+- `save_day_summary` and voice `save_summary` take `links: { tasks, events, goals, projects, people }` per card: ids,
+  or names that are matched with the same fuzzy match as voice (archived items count, so an old card can still point
+  at them). A name that fits nothing or several things is not linked and is listed back (`not_found`, `unclear`), so
+  Claude can ask. Stored on the card as `{ type, id, title, pillar }`.
+- The Day page shows each link as a chip in its pillar's colour. A chip opens the item: a task or event in its editor,
+  a project or goal on its page, a person on theirs. An archived item still shows, greyed, and opens read-only.
+  *Why the title is stored as well:* the chip can draw at once, and it still has a name if the item is later archived.
+- Old cards have no `links` and draw exactly as before.
+
+## V2.9.9 — Honest location, Timeline first
+
+- **Why there were no new points:** the receiver did not drop anything. On 9 Dec the phone posted 68 times, every time
+  re-sending the same old fix (the same timestamp), so `last_seen_at` moved and nothing new was saved. The phone was
+  not taking new positions. The receiver now counts what arrives per day in `owntracks_log` (counts only: message
+  types, triggers, new, resent, stale = a fix more than 2 h old on arrival, refused), and `get_sync_status` says why in
+  words and lists the phone settings to check when nothing new arrives.
+- **A place lasts until its last fix plus an hour,** not until the next fix. A gym visit with no fix afterwards ends
+  an hour after its last fix; the rest is "no location data" on the Day timeline, the map list and `get_day_places`
+  (`no_location_data`). Stretches under 15 minutes are not shown. *Why an hour:* OwnTracks in Significant changes mode
+  sends a fix every few hundred metres; standing still it may send nothing for long stretches, so some grace is
+  needed, but 16 hours (the old cap) invented whole evenings.
+- **Google Timeline wins** for every day it covers (unchanged rule, kept): live points there are not shown or counted.
+- **Places shows the last Timeline upload** beside the upload button, with days since; after 14 days the line asks
+  gently for a fresh export. With no recorded upload it falls back to the newest imported stay.
+- **The upload itself:** a fresh export (the on-device format) parses offline in under a second. Two faults were
+  found and fixed: a day that had imported points but no stays was read as new, so a re-upload would have saved its
+  points twice; and a failed upload left no trace. Days with imported points now count as imported, a failure is
+  recorded in `sync_status` with its reason, and a `dryRun` option reports what an upload would add.
+
+## V2.9.9 — Sidebar items never move
+
+- Chosen: **tabs at the top of the page.** The sidebar never unfolds; Time and Place (Past, Present, Future, Places,
+  Day and trends), Things and My words show their parts as a row of tabs above the page. *Why:* tabs behave the same
+  with a mouse, a touchpad and a finger, and nothing in the sidebar shifts when a page opens. A fly-out needs hover
+  (no hover on a phone), and a sub-list for the current pillar only still pushes the items below it down.
+- The tabs are made from the same links the sidebar used to unfold, so every route is unchanged; on a phone the row
+  scrolls sideways.
+
+## V2.9.9 — The wheel scrolls
+
+- On Admin › Everything, the Work tree, the People constellation and the Life timelines the mouse wheel scrolls the
+  page. Zoom is Ctrl/⌘ + wheel, a touchpad pinch (which the browser sends as Ctrl + wheel), a two-finger pinch on a
+  phone, the + and − keys, or the buttons (the tree gained − and + beside Fit to screen). A sideways swipe still pans
+  the timelines.
+- The tree zooms out no further than half size (`PPTree.MIN_K = 0.5`, was 0.25), Fit to screen included, so cards
+  stay readable; a big tree is moved by dragging.
+
+## V2.9.9 — Home "What needs me"
+
+- The main thing shows once: the starred line, with a tick (done) and "Tomorrow" (moves it to tomorrow). It is no
+  longer repeated in the list below.
+
+## V2.9.9 — A bigger body
+
+- The 3D body's camera is placed from the free part of its box instead of a fixed distance. On a wide box the controls
+  sit at the sides, so the body uses the whole height above the legend; on a phone it fills the band between the
+  controls on top and the layer chips below (it used to fill about a third of the box there). The width is checked
+  as well. No box changed size, so the page does not scroll more. HEALTH_VER 41.
+
+## V2.9.9 — Voice finds the task meant
+
+- `done`, `waiting`, `move` and `main_thing` use one fuzzy match (`_shared/match.js`): words in any order, stems,
+  one letter off for longer words, the project and people of a task count a little.
+  - One clear match: it acts and says which task.
+  - Several close matches: nothing changes and up to five are listed ("I found 3 that fit: …. Which one? Nothing
+    changed.").
+  - None: it says so.
+  - A done or archived task is used only when the request says so (`closed: true`) and it is the only match.
+
+## V2.9.9 — `add` files the task where asked
+
+- Voice `add` and `quick_add` read "in the … project", "under …", "for …" (a project or a pillar), a pillar name, a
+  date, a time, a priority and "waiting on …". The words used for filing leave the title.
+- A project that does not exist: the task is added without a project and the reply says so (`note`). No project is
+  ever created from a spoken sentence.
+
+## V2.9.9 — PayPal payments get their shop
+
+- A "blind" PayPal line (PayPal in the bank text, no shop named, no category or the "PayPal (various)" placeholder)
+  is matched to a PayPal receipt email in iCloud (read-only: search and read, nothing moved or marked): the same amount
+  to the cent within 4 days either side. Exactly one receipt: the line becomes "PayPal · shop", the category rules run
+  on the shop, and the bank's own words are kept in `bank_text`. None or several: it stays in To check. Never a guess.
+- It runs over the open To check lines (`finance_to_check` `match_paypal: true`) and on every bank push.
+- Blind PayPal lines no longer take a category from the rules ("PayPal" alone says nothing about what was bought).

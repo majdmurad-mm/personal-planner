@@ -501,3 +501,29 @@ Connector 2.3.0, with 129 owner tools. Skills is parked and Planner (purple) tak
 - `score` / Score for Admin: `explain` names the tasks; new `tasks { overdue, on_time, waiting }` (each
   `{ id, title, days, on?, since? }`) and `wait_days`.
 - Tool counts: 134 owner tools, 32 voice tools.
+
+## Linked cards, honest location, fuzzy voice, PayPal shops (V2.9.9, connector 2.21.0)
+
+New and changed fields (no tools added or removed; 134 owner tools, 32 voice tools):
+
+- `save_day_summary` and voice `save_summary`: each card takes `links: { tasks, events, goals, projects, people }`,
+  string arrays (ids or names, up to 8 each). Names are matched like voice (archived items count). The reply gains
+  `links: { linked, not_found, unclear }`; stored cards carry `links: [{ type, id, title, pillar }]`. Old cards have
+  none.
+- `get_day` / `get_day_bundle` cards: `links` as stored.
+- Voice `done`, `waiting`, `move`: new optional `closed: true` (a done or archived task may be used, only if it is the
+  only match). `main_thing` uses the same match. Several matches: nothing changes, up to five are named.
+- `quick_add` / voice `add`: understand "in the … project", "under …", "for …", a pillar, date, time, priority and
+  "waiting on …". `quick_add` returns `filed: { project, project_asked, pillar, waiting_on }` and `note` when the
+  project named does not exist (the task is added without one).
+- `get_day_places`: `no_location_data: [{ from, to, minutes }]` (15 minutes or longer, up to now on today). A live
+  place lasts until its last fix plus an hour.
+- `get_sync_status`: `owntracks.days` (last 7 days, counts only: `posts`, `messages`, `new_points`, `resent`,
+  `stale`, `by_type`, `by_trigger`, `rejected`), `owntracks.why` (plain words) and `owntracks.checks` (phone settings
+  to look at, when nothing new arrives). `timeline.last_ok` is the last recorded Timeline upload.
+- `finance_to_check`: new option `match_paypal: true` (matches the open blind PayPal lines to PayPal receipts in
+  iCloud, read-only) and the reply's `paypal: { checked, matched, no_receipt, several, mail_error, shops }`; blind
+  PayPal lines are listed with `paypal_no_shop: true`.
+- `push_finance` (transactions): the reply gains `paypal` (the same counts) for the new lines of that push.
+- A matched line: `counterparty` "PayPal · shop", the category from the rules on the shop, the bank's words in the new
+  column `bank_text`.

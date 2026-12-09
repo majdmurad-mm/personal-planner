@@ -440,3 +440,5 @@ input,select{font:inherit;color:inherit}
   .pv-seg{flex-wrap:nowrap}.pv-seg>*{flex:none}
   .pv-slider{flex:1;min-width:120px}
 }
+/* V2.9.9: when the Google Timeline was last uploaded; after 14 days a gentle note */
+.pv-tlnote{font-size:12.5px;color:var(--ui-muted);flex:1 1 100%}.pv-tlnote.due{color:var(--ui-text,inherit);font-weight:500}

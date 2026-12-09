@@ -303,7 +303,9 @@
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
     cv.addEventListener("pointerleave", function () { tip.hidden = true; });
     cv.addEventListener("wheel", function (e) {
-      if (!D) return; e.preventDefault(); cancelAnimationFrame(raf); anim = null;
+      // V2.9.9: the wheel scrolls the page; sideways (or Shift) pans; Ctrl/⌘ + wheel or a pinch zooms
+      if (!D || (!e.ctrlKey && !e.metaKey && !e.shiftKey && Math.abs(e.deltaX) <= Math.abs(e.deltaY))) return;
+      e.preventDefault(); cancelAnimationFrame(raf); anim = null;
       var p = pos(e), unit = e.deltaMode === 1 ? 32 : 1;
       if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) panBy((e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit);
       else zoomAt(p.x, Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.012 : 0.0022)));

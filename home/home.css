@@ -132,7 +132,7 @@ h2{font:500 19px/1.25 var(--serif);text-wrap:balance}
 .ln.miss dd b{font-weight:400;color:var(--muted);font-size:13.5px}
 @container hm (max-width:460px){.howin{gap:10px}.ln{grid-template-columns:minmax(0,1fr);gap:0;padding:4px 0}.ln dd b{font-size:14.5px}.model{min-height:140px}}
 /* block 2: today as a vertical timeline */
-.mainline{font-size:13.5px;margin:0 0 6px}.mainline span{color:var(--area-admin,var(--text))}.mainline button{font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.mainline{font-size:13.5px;margin:0 0 6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.mainline>span{color:var(--area-admin,var(--text))}.mainline .ml-t{font-weight:600;text-decoration:underline;text-underline-offset:3px;text-align:left;flex:1 1 12em;min-width:0}.mainline .ml-tm{font-size:12px;padding:2px 8px;border:1px solid var(--border,rgba(127,127,127,.35));border-radius:6px;color:var(--text-muted,inherit)}.mainline .ml-tm:hover{color:var(--text)}
 .allday{font-size:13px;color:var(--muted);margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.allday button{color:var(--text);display:inline-flex;gap:6px;align-items:center}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c,var(--muted));flex:none}
 .tlwrap{max-height:420px;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--track);border-bottom:1px solid var(--track);scroll-behavior:auto}

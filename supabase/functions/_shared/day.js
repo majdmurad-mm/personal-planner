@@ -236,6 +236,8 @@
           pillar: p, colour: col.pillar, pillarGuessed: col.guessed, savedPillar: k.pillar || null, tone: tone == null ? null : Math.max(-2, Math.min(2, Math.round(tone))), emotion: k.emotion || null, emotion2: k.emotion2 || null, source: source, savedAt: time, time: tt.time, timeEnd: tt.time_end, index: i,
           people: (k.people || []).map(function (x) { var who = D.findPerson(x.name || x.person, raw.people); return { name: String(x.name || x.person || "").trim(), id: who ? who.id : null, tone: D.PEOPLE_TONE.indexOf(x.tone) >= 0 ? x.tone : "neutral", contact: !!x.contact }; }).filter(function (x) { return x.name; }) };
         card.toneWord = card.tone == null ? null : D.TONE[String(card.tone)];
+        // V2.9.9: what the card links to (tasks, events, goals, projects, people): { type, id, title, pillar } as saved
+        card.links = D.cardLinks(k);
         cards.push(card); if (!p) unsorted.push(card);
       });
       return { id: c.id, bullets: bl, topics: c.topics || [], source: source, time: time, cards: (c.cards || []).length };
@@ -323,10 +325,18 @@
     if (m === "tasksDone") return day.tasks ? day.tasks.done.length : (day.health || day.sport || day.notes ? 0 : null);
     return day.summary[m] == null ? null : day.summary[m];
   };
+  /* V2.9.9: a saved card's links, cleaned: only known types with an id; old cards (no links) give [] */
+  D.LINK_TYPES = ["person", "project", "task", "event", "goal"];
+  D.cardLinks = function (k) {
+    var seen = {};
+    return (Array.isArray(k && k.links) ? k.links : []).filter(function (l) { return l && l.id && D.LINK_TYPES.indexOf(l.type) >= 0 && !seen[l.type + l.id] && (seen[l.type + l.id] = 1); })
+      .map(function (l) { var p = l.pillar === "planner" ? "admin" : l.pillar; return { type: l.type, id: String(l.id), title: String(l.title || "").trim() || l.type, pillar: l.type === "person" ? "people" : p || null }; });
+  };
   /* the short form for Claude (get_day): the overview, then per pillar the full card text and that pillar's data. Every
      bullet, card and moment has an id (V2.4), for edit_day_entry. */
   var cardOut = function (c) {
     var o = { id: c.id, title: c.title, text: c.text, kind: c.kind };
+    if (c.links && c.links.length) o.links = c.links.map(function (l) { return { type: l.type, id: l.id, title: l.title }; });
     if (c.savedPillar && D.pillarKey(c.savedPillar) !== c.savedPillar) o.saved_as = c.savedPillar;
     if (c.kind === "personal") { o.tone = c.tone; o.tone_word = c.toneWord; o.emotion = c.emotion; o.emotion2 = c.emotion2; o.read_from_conversation = true; }
     if (c.people.length) o.people = c.people.map(function (p) { return { name: p.name, tone: p.tone, matched: !!p.id }; });

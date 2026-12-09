@@ -202,6 +202,14 @@
       function (e) { cache.p = null; throw e; });
     return cache.p;
   }
+  /* V2.9.9: the engine announces every fresh reckoning of today's scores ("pp-scores": after a write that feeds a score,
+     the 5-minute tick, Home's read): every bar on screen takes the new number, so a page never shows an older one */
+  if (window.addEventListener) window.addEventListener("pp-scores", function (e) {
+    var d = e && e.detail && e.detail.scores; if (!d) return;
+    cache.data = d; cache.at = Date.now();
+    live = live.filter(function (x) { return x.isConnected; });
+    live.forEach(function (x) { var p = x.getAttribute("pillar"); if (!d[p]) return; if (x._ppsb) { x._ppsb.score = d[p]; paint(x); } else renderEl(x, d); });
+  });
   /* after a change: fetch again and repaint every bar on screen; Home and others can listen for "pp-score-change" */
   function refreshAll(pillar) {
     return loadAll(true).then(function (d) {
