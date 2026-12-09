@@ -1705,7 +1705,7 @@ async function paypalMatch(ids?: string[]): Promise<{ checked: number; matched: 
 }
 tool("finance_to_check", {
   description: "Transactions the rules could not place ('To check'), newest first, with their id, account, date, amount, counterparty and purpose, plus the category names to choose from. File one with categorise.",
-  inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional().describe("default 30"), match_paypal: z.boolean().optional().describe("V2.9.9: first name the PayPal lines that show no shop from the PayPal receipt emails in iCloud Mail (read-only; same amount within 4 days, exactly one receipt); the answer says how many were matched") }),
+  inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional().describe("default 30"), match_paypal: z.preprocess((v) => v === "true" ? true : v === "false" ? false : v, z.boolean()).optional().describe("V2.9.9: first name the PayPal lines that show no shop from the PayPal receipt emails in iCloud Mail (read-only; same amount within 4 days, exactly one receipt); the answer says how many were matched") }),
   handler: async (a: { limit?: number; match_paypal?: boolean }) => {
     const pm = a.match_paypal ? await paypalMatch() : null;
     const [tx, acc, cats] = await Promise.all([
@@ -6593,12 +6593,12 @@ async function owntracksToday(l: any) {
   try { const r = await db.from("owntracks_log").select("day,counts,first_at,last_at").eq("user_id", OWNER).gte("day", addDays(today, -6)).order("day", { ascending: false }); days = r.error ? [] : (r.data || []); } catch { days = []; }
   return { last_point: l.last_ping_at || null, paused: !!l.paused, points_today: pts.count ?? null, posts_today: l.post_day === today ? (l.post_count || 0) : 0, stays_today: stays,
     days: days.map((d) => ({ day: d.day, posts: d.counts?.posts || 0, messages: d.counts?.messages || 0, new_points: d.counts?.new || 0, resent: d.counts?.resent || 0, stale: d.counts?.stale || 0, by_type: d.counts?.by_type || {}, by_trigger: d.counts?.by_trigger || {}, rejected: d.counts?.rejected || {} })),
-    ...owntracksWhy(days, !!l.paused) };
+    ...owntracksWhy(days, !!l.paused, l.post_day === today ? (l.post_count || 0) : 0, pts.count ?? 0) };
 }
 /* V2.9.9: why OwnTracks posts did or did not become points, from the day counts (no coordinates). checks: the phone
    settings worth looking at when the phone sends nothing new. */
 // deno-lint-ignore no-explicit-any
-function owntracksWhy(days: any[], paused: boolean) {
+function owntracksWhy(days: any[], paused: boolean, postsToday = 0, pointsToday = 0) {
   const SETTINGS = ["OwnTracks › Settings › Mode: HTTP, and the URL is the planner's owntracks address",
     "Monitoring mode: Significant changes or Move (Quiet and Manual send no new positions on their own)",
     "Phone settings › OwnTracks › Location: Always, with Precise Location on",
@@ -6606,6 +6606,9 @@ function owntracksWhy(days: any[], paused: boolean) {
     "Do not swipe OwnTracks away in the app switcher (that stops it until it is opened again)"];
   if (paused) return { why: "Location is paused in Settings › Location, so posts are accepted and ignored.", checks: undefined };
   const d = days[0];
+  // the day log starts with V2.9.9; before its first row, today's post counter still tells whether the phone is posting
+  if (!d && postsToday > 0) return pointsToday > 0 ? { why: "Today " + postsToday + " posts arrived and " + pointsToday + " new points were saved.", checks: undefined }
+    : { why: "Today the phone posted " + postsToday + " times but no new point was saved: it is re-sending an old position instead of taking new ones.", checks: SETTINGS };
   if (!d) return { why: "No posts from the phone in the last 7 days: OwnTracks is not sending.", checks: SETTINGS };
   const c = d.counts || {}, loc = (c.by_type || {}).location || 0, other = Math.max(0, (c.messages || 0) - loc), rej = Object.values(c.rejected || {}).reduce((a: number, b) => a + (b as number), 0);
   if ((c.new || 0) > 0) return { why: "On " + d.day + " " + c.new + " new " + (c.new === 1 ? "point" : "points") + " arrived" + ((c.stale || 0) ? "; " + c.stale + " posts carried an old position" : "") + ".", checks: undefined };
@@ -8677,7 +8680,7 @@ vtool("add", "Add something from one plain sentence, like 'call the landlord Wed
   return "Added: " + p.title + (draft.project_id ? ", in " + ph.project.title : "") + (ph.pillar ? ", under " + ph.pillar : "") + (p.recurrence ? ", repeating" : p.date ? ", " + vDay(p.date) : "") + (p.time ? " at " + p.time : "") + (ph.waitingOn ? ", waiting on " + ph.waitingOn : "") + (draft.priority && draft.priority !== "P2" ? ", " + draft.priority : "") + "." +
     (ph.projectAsked && !ph.project ? " I found no project called " + ph.projectAsked + ", so it has no project." : "") + (notes.length ? " Note: " + notes.join("; ") + "." : "");
 });
-vtool("done", "Mark a task done by saying its name, roughly is fine (words in any order, a project or person in the phrase). Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), closed: z.boolean().optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
+vtool("done", "Mark a task done by saying its name, roughly is fine (words in any order, a project or person in the phrase). Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), closed: z.preprocess((v) => v === "true" ? true : v === "false" ? false : v, z.boolean()).optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
   // deno-lint-ignore no-explicit-any
   const rows = (await vOpen(false, !!a.closed)).filter((r: any) => ccKind(r, "actions") !== "block");
   const m = vFind(a.title, rows, !!a.closed);
@@ -8689,7 +8692,7 @@ vtool("done", "Mark a task done by saying its name, roughly is fine (words in an
   return res.error ? "I couldn't mark " + r.title + " done: " + res.error : "Done: " + vLabel(r) + ".";
 });
 /* V2.9.8: mark a task as waiting on someone (or not any more), by voice */
-vtool("waiting", "Mark a task as waiting on someone, by its name (roughly is fine: words in any order, a project or person in the phrase): who it waits on and since when (today when not said). Say off to stop waiting. Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), on: z.string().max(120).optional().describe("who: a person or company"), since: z.string().max(40).optional().describe("since when: a date or 'last Monday'; today when left out"), off: z.boolean().optional().describe("true: not waiting any more"), closed: z.boolean().optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
+vtool("waiting", "Mark a task as waiting on someone, by its name (roughly is fine: words in any order, a project or person in the phrase): who it waits on and since when (today when not said). Say off to stop waiting. Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), on: z.string().max(120).optional().describe("who: a person or company"), since: z.string().max(40).optional().describe("since when: a date or 'last Monday'; today when left out"), off: z.boolean().optional().describe("true: not waiting any more"), closed: z.preprocess((v) => v === "true" ? true : v === "false" ? false : v, z.boolean()).optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
   // deno-lint-ignore no-explicit-any
   const rows = (await vOpen(false, !!a.closed)).filter((r: any) => r._table !== "events" && ccKind(r, "actions") !== "block");
   const m = vFind(a.title, rows, !!a.closed);
@@ -8702,7 +8705,7 @@ vtool("waiting", "Mark a task as waiting on someone, by its name (roughly is fin
   const res = vOut(itemResult(await itemEdit(r.id, { status: "waiting", waiting_on: a.on || undefined, waiting_since: since })));
   return res.error ? "I couldn't mark it: " + res.error : vLabel(r) + " is waiting" + (a.on ? " on " + a.on : "") + (since && since !== berlinToday() ? " since " + vDay(since) : " from today") + ".";
 });
-vtool("move", "Move a task or event by name (roughly is fine) to another time: tomorrow, Friday 9:00, or someday. Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), when: z.string().min(2).max(60), closed: z.boolean().optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
+vtool("move", "Move a task or event by name (roughly is fine) to another time: tomorrow, Friday 9:00, or someday. Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), when: z.string().min(2).max(60), closed: z.preprocess((v) => v === "true" ? true : v === "false" ? false : v, z.boolean()).optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
   const m = vFind(a.title, await vOpen(true, !!a.closed), !!a.closed);
   if (m.none) return vNone(a.title, m, "an open task or event");
   if (m.many) return vWhich(m.many);
