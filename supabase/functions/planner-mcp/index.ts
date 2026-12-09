@@ -8629,6 +8629,12 @@ function vFind(phrase: string, rows: any[], closed = false): { one?: any; many?:
 const vLabel = (r: any) => r.title + (r._project ? " (" + r._project + ")" : "");
 // deno-lint-ignore no-explicit-any
 const vNone = (phrase: string, m: any, what = "an open task") => "I couldn't find " + what + " matching " + phrase + (m && m.closedOnly ? "; only a finished or archived one fits, so nothing changed (say so if you mean that one)" : "") + ".";
+/* V2.9.9: nothing open fits: look at finished and archived tasks too, only to say that one fits (nothing is changed) */
+// deno-lint-ignore no-explicit-any
+async function vMiss(phrase: string, m: any, closed: boolean, events = false, what?: string) {
+  if (!closed && !(m && m.closedOnly)) { try { const c = vFind(phrase, await vOpen(events, true), false); if (c.none && c.closedOnly) m = c; } catch { /* the plain answer */ } }
+  return vNone(phrase, m, what);
+}
 // deno-lint-ignore no-explicit-any
 const vWhen = (r: any) => { const t = berlinToday(), d = r.recurrence ? (ccDates(r, t, ccAdd(t, 60))[0] || null) : r.date; return [vDay(d), hhmm(r.time_of_day) ? "at " + hhmm(r.time_of_day) : ""].filter(Boolean).join(" "); };
 // deno-lint-ignore no-explicit-any
@@ -8684,7 +8690,7 @@ vtool("done", "Mark a task done by saying its name, roughly is fine (words in an
   // deno-lint-ignore no-explicit-any
   const rows = (await vOpen(false, !!a.closed)).filter((r: any) => ccKind(r, "actions") !== "block");
   const m = vFind(a.title, rows, !!a.closed);
-  if (m.none) return vNone(a.title, m);
+  if (m.none) return await vMiss(a.title, m, !!a.closed);
   if (m.many) return vWhich(m.many);
   const r = m.one;
   if (r.done && !r.archived_at) return vLabel(r) + " is already done. Nothing changed.";
@@ -8696,7 +8702,7 @@ vtool("waiting", "Mark a task as waiting on someone, by its name (roughly is fin
   // deno-lint-ignore no-explicit-any
   const rows = (await vOpen(false, !!a.closed)).filter((r: any) => r._table !== "events" && ccKind(r, "actions") !== "block");
   const m = vFind(a.title, rows, !!a.closed);
-  if (m.none) return vNone(a.title, m);
+  if (m.none) return await vMiss(a.title, m, !!a.closed);
   if (m.many) return vWhich(m.many);
   const r = m.one;
   if (a.off) { const res = vOut(itemResult(await itemEdit(r.id, { status: "open" }))); return res.error ? "I couldn't change it: " + res.error : vLabel(r) + " is no longer waiting."; }
@@ -8707,7 +8713,7 @@ vtool("waiting", "Mark a task as waiting on someone, by its name (roughly is fin
 });
 vtool("move", "Move a task or event by name (roughly is fine) to another time: tomorrow, Friday 9:00, or someday. Several close matches: nothing changes and they are listed.", z.object({ title: z.string().min(2).max(200), when: z.string().min(2).max(60), closed: z.preprocess((v) => v === "true" ? true : v === "false" ? false : v, z.boolean()).optional().describe("true only when the owner clearly means a finished or archived task (e.g. \"the one I already ticked off\"); it is then used only if it is the only match") }), async (a) => {
   const m = vFind(a.title, await vOpen(true, !!a.closed), !!a.closed);
-  if (m.none) return vNone(a.title, m, "an open task or event");
+  if (m.none) return await vMiss(a.title, m, !!a.closed, true, "an open task or event");
   if (m.many) return vWhich(m.many);
   const r = m.one, t = berlinToday();
   if (/some ?day|later|no date|backlog|irgendwann/i.test(a.when)) {
