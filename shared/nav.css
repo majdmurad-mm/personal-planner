@@ -244,3 +244,6 @@ html[data-theme="dark"] .term.nv.ppui{ color-scheme:dark; }
 .pp-subtab:focus-visible{ outline:2px solid var(--accent, currentColor); outline-offset:2px; }
 .pp-subtab.on{ background:var(--text); color:var(--bg, #fff); border-color:var(--text); font-weight:600; }
 @media (max-width: 760px){ .pp-subtabs{ flex-wrap:nowrap; overflow-x:auto; padding:8px 12px 0; scrollbar-width:none; } .pp-subtab{ flex:none; } }
+/* page sections pull themselves up by main's top padding (margin-top:-32px); under the tabs they start below them */
+main.main > .pp-subtabs:not([hidden]) ~ [id$="Section"]{ margin-top:0 !important; }
+.pp-subtabs{ padding-bottom:6px; }
