@@ -4321,5 +4321,5 @@ floor light) instead of a thumbnail.
   is used and the goal says so (`basis: "loans"`).
 - **It updates on every push**: `push_finance` (balances) and `update_balance` (now also on shared accounts) call the
   goal refresh, which keeps one score value per day (the day's value is replaced, not appended).
-- **One value everywhere**: `get_character` (Money pillar `net_zero`), the goal card and the Big picture read the stored
-  score; voice `money` says it first. Before: 1.5 % (loans paid off against the first snapshot, assets not counted).
+- **One value everywhere**: `get_character` (Money pillar `net_zero`), the goal card, the Big picture and a line under the
+  Money page's net worth read the stored score; voice `money` says it first. Before: 1.5 % (loans paid off against the first snapshot, assets not counted).

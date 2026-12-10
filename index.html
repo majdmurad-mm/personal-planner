@@ -20781,7 +20781,7 @@
   /* Finance page: the snapshot dashboard (finance/). The numbers live only in the finance_snapshots table
      (private to the signed-in owner by row level security); this repo holds the code and an invented sample.
      Bump FINANCE_VER with each release of finance/*. */
-  var FINANCE_VER = "20", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
+  var FINANCE_VER = "21", financeLoading = null, financeSnaps = null, financeHandle = null, financeTheme = null, financeSample = false;
   function financeLoadScripts(){
     if(financeLoading) return financeLoading;
     financeLoading = ["river", "finance", "sample"].reduce(function(chain, f){
@@ -20942,7 +20942,9 @@
         host.innerHTML = '<div id="finAccHost"></div><div id="finSnapWrap" hidden style="min-height:100vh"><div style="padding:calc(var(--ppf-top,0px) + 12px) 16px 0;max-width:1180px;margin:0 auto"><button id="finBackBtn" type="button" style="font:inherit;font-size:13.5px;color:inherit;background:transparent;border:1px solid currentColor;border-radius:999px;padding:6px 14px;cursor:pointer;opacity:.85">← Banks and accounts</button></div><div id="finSnapHost" style="--ppf-top:0px"></div></div>';
         document.getElementById("finBackBtn").addEventListener("click", function(){ finAccShow("accounts"); });
       }
-      var data = { data:finAcc.state, snapshot:(financeSnaps || [])[0] || null, theme:currentTheme(), today:todayStr() };
+      var data = { data:finAcc.state, snapshot:(financeSnaps || [])[0] || null, theme:currentTheme(), today:todayStr(),
+        // V2.9.10: Net 0 as stored on the goal, so the Money page shows the same value as get_character, the goal card and voice
+        netZero:((state && state.goals) || []).filter(function(g){ return g.scoreMode === "net_zero"; }).map(function(g){ return { title:g.title, score:g.score, done:(g.score != null && g.score >= 100) || !!(g.scoreBase && g.scoreBase.at_or_above_zero) }; }) };
       if(finAcc.handle) finAcc.handle.update(data);
       else finAcc.handle = window.PPMoney.mount(document.getElementById("finAccHost"), Object.assign(data, { css:"finance/money.css?v=" + FINANCE_VER, uiBase:"shared/ui/", ver:FINANCE_VER, onHistory:function(){ finAccShow("history"); },
         onCategory:finAccCategory, onSettings:finAccSettings, onAction:finMoneyAction, onArchiveAction:finMoneyArchiveAction, onAddAction:finMoneyAddAction, onFullyMine:finMoneyFullyMine, onCategoryGroup:finMoneyCatGroup, onShare:finMoneyShare }));

@@ -46,7 +46,7 @@
 
   P.mount = function (host, o) {
     var root = host.shadowRoot || host.attachShadow({ mode: "open" });
-    var S = { raw: o.data || {}, snap: o.snapshot || null, today: o.today, theme: o.theme || "light", page: LEGACY_TAB[o.page || o.tab] || null, open: null, month: null, cat: null, payoff: {}, msg: "", msgBad: false, busy: false, hide: P.hidden(), focusTop: false };
+    var S = { raw: o.data || {}, snap: o.snapshot || null, netZero: o.netZero || [], today: o.today, theme: o.theme || "light", page: LEGACY_TAB[o.page || o.tab] || null, open: null, month: null, cat: null, payoff: {}, msg: "", msgBad: false, busy: false, hide: P.hidden(), focusTop: false };
     if (!S.page) { var hp = pageFromHash(location.hash); S.page = hp || "main"; }
     var ui = o.uiBase || "shared/ui/";
     if (!document.getElementById("ppuiFonts")) { var fl = document.createElement("link"); fl.id = "ppuiFonts"; fl.rel = "stylesheet"; fl.href = ui + "fonts.css" + (o.ver ? "?v=" + o.ver : ""); document.head.appendChild(fl); }
@@ -244,7 +244,7 @@
         '<div class="mx-bars" data-chart="hero"></div>' +
         (D.hist.length ? '<p class="mx-leg">' + (D.hist.some(function (p) { return !p.snapshot; }) ? '<span><i class="k net"></i>net worth</span><span><i class="k ownl"></i>what you own</span>' : "") + (D.hist.some(function (p) { return p.snapshot; }) ? '<span><i class="k own"></i>what you owned (older snapshot, no debts)</span>' : "") + '</p>' : "") +
         '<p class="mx-line"><span>' + cashBit + "</span><span>debt " + A(M.debts, 1) + "</span><span>this month " + (tm && tm.net != null ? AS(tm.net, 1) : '<span class="nv" title="Shows once transactions are read">—</span>') + "</span></p>" +
-        (M.incomplete ? unread(M) : "") + "</section>";
+        (M.incomplete ? unread(M) : "") + netZeroLine() + "</section>";
       var acts = actionList(), openN = acts.filter(function (a) { return a.status !== "done"; }).length;
       var actsH = '<section class="pp-frame mx-acts" aria-label="My actions"><span class="pp-frame-l">My actions · ' + openN + " open or waiting</span>" +
         (acts.length ? '<ul class="mx-actl">' + acts.map(function (a) {
@@ -254,6 +254,13 @@
         }).join("") + "</ul>" : '<p class="none">No actions yet.</p>') +
         archivedList() + '<form class="mx-add" data-form="action"><label class="sr" for="mxAct">New action</label><input id="mxAct" class="pp-input" maxlength="200" placeholder="Add an action from a finance review"><button class="pp-btn br sm" type="submit">Add</button></form></section>';
       return '<div class="mx-home">' + hero + actsH + '<nav class="pp-frame mx-doorsframe" aria-label="Money pages"><span class="pp-frame-l" aria-hidden="true">Areas</span><div class="pp-doors mx-doors">' + doors(D) + "</div></nav></div>";
+    }
+    /* V2.9.10: the Net 0 goal, the stored score (the same value as get_character, the goal card and voice), percent only */
+    function netZeroLine() {
+      return (S.netZero || []).map(function (g) {
+        var pct = g.score == null ? null : Math.round(g.score);
+        return '<p class="mx-line mx-nz"><span>' + esc(g.title) + ": " + (g.done ? "done · 100 %" : pct == null ? "not scored yet" : pct + " % of the starting debt covered") + "</span></p>";
+      }).join("");
     }
     /* the accounts that make net worth incomplete: each with its last read, and what to open to refresh it (read-only) */
     /* done actions that were archived: kept, folded, each with Restore */
@@ -540,7 +547,7 @@
     draw();
     return {
       update: function (u) {
-        if (u.data) S.raw = u.data; if (u.snapshot !== undefined) S.snap = u.snapshot; if (u.theme) S.theme = u.theme; if (u.today) S.today = u.today;
+        if (u.data) S.raw = u.data; if (u.snapshot !== undefined) S.snap = u.snapshot; if (u.netZero) S.netZero = u.netZero; if (u.theme) S.theme = u.theme; if (u.today) S.today = u.today;
         var p = u.page || (u.tab && LEGACY_TAB[u.tab]) || null; if (p) S.page = p; else { var hp2 = pageFromHash(location.hash); if (hp2) S.page = hp2; }
         S.hide = P.hidden(); setRoute(S.page, false); draw();
       },
