@@ -8138,7 +8138,10 @@
   function archivedUnder(type, id){ return state.archivedActions.filter(function(a){ return a.parentType === type && a.parentId === id; }); }
   /* V2.9.6: progress counts the goal's live tasks and projects only. Archived (done) tasks used to count too, so a goal
      whose tasks were all archived showed 100 % with nothing in it; with nothing live it is 0 and reads "no tasks". */
+  // V2.9.10: a goal scored from data (Net 0, sleep, workouts) shows its stored score, the same value as everywhere else
+  function goalScored(g){ return !!(g && g.scoreMode && g.scoreMode !== "tasks" && g.scoreMode !== "manual" && g.score != null); }
   function goalProgress(g){
+    if(goalScored(g)) return Math.max(0, Math.min(100, Math.round(g.score)));
     var items = goalDirectChildren(g).filter(function(x){ return !x.secondary && !x.archivedAt && !x.archived_at; });
     if(!items.length) return 0;
     var done = items.filter(function(x){ return x.done; }).length;
@@ -8147,7 +8150,7 @@
   function goalStatus(g){
     var items = goalDirectChildren(g).filter(function(x){ return !x.secondary; });
     var pct = goalProgress(g);
-    if(pct >= 100 && items.length) return "done";
+    if(pct >= 100 && (items.length || goalScored(g))) return "done";
     if(!g.ongoing && g.due && g.due < todayStr()) return "behind";
     return "on-track";
   }
