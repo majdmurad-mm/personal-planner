@@ -1,3 +1,17 @@
+# Rolling back V2.9.10: task and project pages, Net 0 from net worth (written 10 Dec 2026, not run)
+
+`live-before-v2.9.10` (= `v2.9.9-live`) is the live state before this round; `v2.9.10-live` is what went live.
+
+1. Website and functions: `git revert <the V2.9.10 commit>` and push, or move master back to `live-before-v2.9.10` and
+   push. Pages and every edge function redeploy; the connector goes back to 2.21.0, tasks open in the old form again and
+   Net 0 is scored from loans again at the next push.
+2. Database: no schema change this round. Net 0's stored score and baseline live in `goals`; to put the old ones back,
+   copy `score`, `score_history` and `score_baseline` for the Net 0 goal from `backup_20261230.goals`.
+3. Copied first into `backup_20261230` (`20261230080000_v2910_backup.sql`): goals, projects, actions, events,
+   pillar_scores, planner_settings, fin_accounts, fin_balances, fin_transactions, fin_imports, finance_snapshots,
+   day_summaries, cron jobs and a schema snapshot. The full data export is
+   `backups/production-backup-2026-12-10-v2910.json` (not in git).
+
 # Rolling back V2.9.9: linked day cards, honest location, steadier pages, voice that understands (written 9 Dec 2026, not run)
 
 `live-before-v2.9.9` (= `v2.9.8-live`) is the live state before this round; `v2.9.9-live` is what went live.

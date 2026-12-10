@@ -103,7 +103,7 @@
       S.isPlanner = /^(admin|planner)$/.test(praw.pillar || "") || (!praw.pillar && !!graw && /^(admin|planner)$/.test(graw.pillar || "")); if (S.isPlanner) gcolT = "var(--area-admin)";
       var head = '<header class="phead wk-ph" style="--g:' + gcolT + '"><span class="wk-band" aria-hidden="true"></span><button class="pp-btn br sm back" data-act="' + (S.isPlanner ? "back-planner" : "back") + '">' + (S.isPlanner ? "Admin" : "Work") + '</button><div class="wk-phrow"><button type="button" class="wk-picon" data-act="picker" aria-expanded="' + S.picker + '" aria-label="Change the project icon" title="Change the project icon">' + I.projectIcon(praw, S.raw.iconUrls) + '</button>' + (S.picker ? I.picker("project", H.id, praw.map_icon) : "") + '<div class="ptitle"><p class="eyebrow ar">' + (graw ? '<span class="wk-gb">' + I.badge(graw, S.raw.iconUrls) + "</span>" : "") + esc(H.side_name ? "Work · " + (H.goal ? H.goal.title : H.side_name) : PILLAR_NAME[H.pillar] || "Project") + '</p><h1 tabindex="-1">' + esc(H.title) + '</h1><p class="subt">' + status(H.status) +
         "<span>" + (H.start_date || H.end_date ? esc(dmy(H.start_date)) + " – " + esc(H.end_date ? dmy(H.end_date) : "open") : "No dates set") + "</span>" + (H.due ? "<span>due " + esc(dmy(H.due)) + "</span>" : "") +
-        (H.second_pillars.length ? '<span class="also">also feeds ' + H.second_pillars.map(chip).join("") + "</span>" : "") + (H.goal ? '<span>goal: <button class="link" data-goal="' + esc(H.goal.id) + '">' + esc(H.goal.title) + "</button></span>" : "") + '</p></div><div class="acts"><button class="pp-btn br" data-act="edit">Edit</button></div></div></header>';
+        (H.second_pillars.length ? '<span class="also">also feeds ' + H.second_pillars.map(chip).join("") + "</span>" : "") + (H.goal ? '<span>goal: <button class="link" data-goal="' + esc(H.goal.id) + '">' + esc(H.goal.title) + "</button></span>" : "") + '</p></div><div class="acts">' + (o.onPlan ? '<button class="pp-btn br" data-act="plan">Plan</button>' : "") + '<button class="pp-btn br" data-act="edit">Edit</button></div></div></header>';
       var info = '<section class="info" aria-label="Info bar">' + M.info.map(function (f) { return '<div class="f" data-f="' + esc(f.key) + '"><span class="lab">' + esc(f.label) + '</span><b class="' + (f.blur && f.value != null && !S.unblur ? "blur" : "") + '"' + (f.blur && f.value != null ? ' data-blur="1"' : "") + ">" + esc(f.display) + "</b>" + (f.note || f.date ? "<small>" + esc((f.date ? dm(f.date) + " · " : "") + (f.note || "")) + "</small>" : "") + "</div>"; }).join("") +
         '<button class="btn sm ghost" data-act="fields" aria-expanded="' + S.fields + '">Choose fields</button></section>' + (S.fields ? fieldsHTML(M) : "");
       var tabs = '<nav class="tabs" role="tablist">' + TABS.map(function (t) { var n = t[0] === "tasks" ? M.tasks.open.length + M.tasks.waiting.length : t[0] === "comm" ? M.communication.emails.length : t[0] === "docs" ? M.documents.length : t[0] === "notes" ? M.notes.length : null; return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + (n ? " <i>" + n + "</i>" : "") + "</button>"; }).join("") + "</nav>";
@@ -119,7 +119,7 @@
         '<span class="end l">' + esc(dm(a)) + '</span><span class="end r">' + esc(dm(b)) + "</span></div>" : '<p class="none">No milestones or dates yet. Add milestones through Claude, or set start and end under Edit.</p>';
       var links = O.key_links.length ? '<ul class="rows kl">' + O.key_links.map(function (l) { return '<li><a href="' + esc(/^https?:\/\//.test(l.url || "") ? l.url : "#") + '" target="_blank" rel="noopener"><span><b>' + esc(l.label || l.url) + "</b><small>" + esc(l.url) + "</small></span></a></li>"; }).join("") + "</ul>" : '<p class="none">No key links yet.</p>';
       var inv = M.invoices.length ? '<h3>Invoices</h3><ul class="rows">' + M.invoices.map(function (i) { return '<li><div class="row"><time>' + esc(i.due_on ? (i.due_about ? "~" : "") + dm(i.due_on) : "—") + "</time><span><b>" + esc(i.title) + "</b><small>" + esc(i.status) + '</small></span><em class="' + (i.amount == null ? "" : "blur") + '"' + (i.amount == null ? "" : ' data-blur="1"') + ">" + esc(i.amount == null ? "amount not entered" : Math.round(i.amount).toLocaleString("de-DE") + " €") + "</em></div></li>"; }).join("") + "</ul>" : "";
-      return '<div class="two"><div><h3>Goal</h3><p class="' + (O.aim ? "" : "none") + '">' + esc(O.aim || "Not written yet.") + '</p><h3>Description</h3><p class="' + (O.summary ? "" : "none") + '">' + esc(O.summary || "Not written yet.") + "</p>" + inv + "</div><div><h3>Key links</h3>" + links + "</div></div><h3>Milestones</h3>" + line;
+      return cards3(M) + '<div class="two"><div><h3>Aim</h3><p class="' + (O.aim ? "" : "none") + '">' + esc(O.aim || "Not written yet.") + '</p><h3>Description</h3><p class="' + (O.summary ? "" : "none") + '">' + esc(O.summary || "Not written yet.") + "</p>" + inv + "</div><div><h3>Key links</h3>" + links + "</div></div><h3>Milestones</h3>" + line;
     }
     /* ---------------- the goal page (V2.1): the project template's look for a goal ----------------
        Header (badge, name, pillar, progress), an info bar (due, status, projects, open tasks), its projects as cards with
@@ -186,8 +186,29 @@
       return '<div class="sh"><h3>Documents in Knowledge <i>' + M.documents.length + '</i></h3><button class="btn sm" data-act="find" data-kind="document">Link a document</button></div>' + finder("document") +
         (M.documents.length ? '<ul class="rows">' + M.documents.map(function (d) { return '<li><button data-doc="' + esc(d.id) + '"><time>' + esc(d.date ? dm(d.date) : "") + "</time><span><b>" + esc(d.title) + "</b><small>" + esc((d.type || "document") + (d.from_email ? " · from an email" : "")) + '</small></span></button><button class="link un" data-unlink="' + esc(d.id) + '" data-kind="document" aria-label="Unlink this document">unlink</button></li>'; }).join("") + "</ul>" : '<p class="none">No document is linked yet. Email attachments land in Knowledge first; link them here.</p>');
     }
+    /* V2.9.10: progress, goal and tasks as cards at the top of Overview. A done project is complete (100 %), whatever
+       its tasks say. Tasks: open first (nearest date first), then done (newest first). */
+    function cards3(M) {
+      var H = M.header, T = M.tasks, done = H.status === "done", all = T.open.length + T.waiting.length + T.done.length, dn = T.done.length;
+      var pct = done ? 100 : all ? Math.round(100 * dn / all) : 0;
+      var bar = function (v, label) { return '<div class="pbar" role="img" aria-label="' + esc(label) + '"><span style="width:' + Math.max(0, Math.min(100, v)) + '%"></span></div>'; };
+      var prog = '<div class="card"><p class="pp-rule">Progress</p><p class="big">' + pct + " %<small>" + esc(done ? "complete" : all ? dn + " of " + all + " tasks done" : "no tasks yet") + "</small></p>" + bar(pct, done ? "Complete" : pct + " percent of tasks done") + "</div>";
+      var Mp = H.goal ? W.map(S.raw, S.raw.today) : null, G = Mp ? Mp.goals.filter(function (x) { return x.id === H.goal.id; })[0] : null, graw = H.goal ? (S.raw.goals || []).filter(function (x) { return x.id === H.goal.id; })[0] : null;
+      // the goal's own score when it is scored another way (sleep, Net 0 …), else its tasks done, directly or through its projects
+      var gp = null;
+      if (graw && graw.score_mode && graw.score_mode !== "tasks" && graw.score != null) gp = Math.round(graw.score);
+      else if (graw) { var gpids = (S.raw.projects || []).filter(function (x) { return x.goal_id === graw.id; }).map(function (x) { return x.id; }), gts = (S.raw.actions || []).filter(function (a) { return !a.archived_at && !a.recurrence && ((a.parent_type === "goal" && a.parent_id === graw.id) || (a.parent_type === "project" && gpids.indexOf(a.parent_id) >= 0)); }); gp = gts.length ? Math.round(100 * gts.filter(function (a) { return a.done; }).length / gts.length) : G && G.progress_pct != null ? G.progress_pct : null; }
+      var goal = '<div class="card"><p class="pp-rule">Goal</p>' + (H.goal ? '<button class="link tk-pt" data-goal="' + esc(H.goal.id) + '">' + esc(H.goal.title) + "</button>" + (gp != null ? bar(gp, gp + " percent") + '<p class="q">' + gp + " % · " + esc(graw && graw.due ? "due " + dmy(graw.due) : "no due date") + "</p>" : "") : '<p class="none">Not under a goal. Choose one with Edit in Admin, or ask Claude.</p>') + "</div>";
+      var open = T.open.concat(T.waiting).slice().sort(function (a, b) { return (a.date || "9999") < (b.date || "9999") ? -1 : (a.date || "9999") > (b.date || "9999") ? 1 : 0; });
+      var shown = open.slice(0, 5), doneShown = T.done.slice(0, Math.max(0, 6 - shown.length));
+      var tl = '<div class="card"><p class="pp-rule">Tasks <i>' + open.length + " open · " + dn + " done</i></p>" + (shown.length || doneShown.length ? '<ul class="rows">' + shown.map(function (t) { return taskRow(t, false); }).join("") + doneShown.map(function (t) { return taskRow(t, true); }).join("") + "</ul>" : '<p class="none">No tasks yet.</p>') +
+        (all > shown.length + doneShown.length ? '<p class="q"><button class="link" data-tab="tasks">All ' + all + " tasks</button></p>" : "") + "</div>";
+      return '<div class="wk-cards3">' + prog + goal + tl + "</div>";
+    }
     function notesTab(M) {
-      return '<h3>Notes you linked <i>' + M.notes.length + "</i></h3>" + (M.notes.length ? '<ul class="rows">' + M.notes.map(function (n) { return '<li><button data-note="' + esc(n.id) + '"><time>' + esc(dm(n.date)) + "</time><span><b>" + esc(n.title) + "</b><small>" + esc(n.type || "note") + "</small></span></button></li>"; }).join("") + "</ul>" : '<p class="none">No note is linked to this project.</p>') +
+      var praw = (S.raw.projects || []).filter(function (x) { return x.id === M.header.id; })[0] || {};
+      var own = '<div class="sh"><h3>Project notes</h3><span class="q" data-pnote-state aria-live="polite"></span></div><label class="tk-note"><span class="sr">Notes for this project</span><textarea data-pnote rows="10" placeholder="Anything about this project. Markdown works: # heading, - list, **bold**.">' + esc(praw.notes_md || "") + "</textarea></label><p class=\"q\">Saved as you type.</p>";
+      return own + '<h3>Notes you linked <i>' + M.notes.length + "</i></h3>" + (M.notes.length ? '<ul class="rows">' + M.notes.map(function (n) { return '<li><button data-note="' + esc(n.id) + '"><time>' + esc(dm(n.date)) + "</time><span><b>" + esc(n.title) + "</b><small>" + esc(n.type || "note") + "</small></span></button></li>"; }).join("") + "</ul>" : '<p class="none">No note is linked to this project.</p>') +
         '<p class="q">Read-only. Your journal stays yours: nothing is written to it from here. To link a note, tell Claude which one.</p>';
     }
     function fieldsHTML(M) {
@@ -202,10 +223,10 @@
         '<label>Side<select name="side"><option value="">Not Work</option>' + W.SIDES.map(function (s) { return '<option value="' + s.key + '"' + (H.side === s.key ? " selected" : "") + ">" + s.name + "</option>"; }).join("") + "</select></label></div>" +
         '<div class="row"><label>Start<input type="date" name="start_date" value="' + v(H.start_date) + '"></label><label>End<input type="date" name="end_date" value="' + v(H.end_date) + '"></label><label>Due<input type="date" name="due" value="' + v(H.due) + '"></label><label class="grow">Client or partner<input name="client" value="' + v(H.client) + '" maxlength="120"></label></div>' +
         '<fieldset class="pl"><legend>Also feeds</legend>' + PILLARS.filter(function (k) { return k !== H.pillar; }).map(function (k) { return '<label><input type="checkbox" name="sp" value="' + k + '"' + (H.second_pillars.indexOf(k) >= 0 ? " checked" : "") + "><span>" + PILLAR_NAME[k] + "</span></label>"; }).join("") + "</fieldset>" +
-        '<label>Goal<textarea name="aim" rows="2" maxlength="600">' + v(O.aim) + '</textarea></label><label>Short description<textarea name="summary" rows="3" maxlength="1500">' + v(O.summary) + "</textarea></label>" +
+        '<label>Aim<textarea name="aim" rows="2" maxlength="600">' + v(O.aim) + '</textarea></label><label>Short description<textarea name="summary" rows="3" maxlength="1500">' + v(O.summary) + "</textarea></label>" +
         '<label>Key links <small>one per line: label | address</small><textarea name="key_links" rows="3">' + v(O.key_links.map(function (l) { return (l.label ? l.label + " | " : "") + l.url; }).join("\n")) + "</textarea></label>" +
         (H.side === "google" ? '<p class="q">Google work: titles, dates and status only. No internal content and no amounts.</p>' : "") +
-        '<div class="acts"><button class="btn pri">Save</button><button type="button" class="btn" data-act="archive">Archive project</button></div></form>';
+        '<div class="acts"><button class="btn pri">Save</button>' + (o.onEditAll ? '<button type="button" class="btn" data-act="edit-all">All fields</button>' : "") + '<button type="button" class="btn" data-act="archive">Archive project</button></div>' + (o.onEditAll ? '<p class="q">All fields: areas, parent and other goals, people, priority, estimated hours.</p>' : "") + "</form>";
     }
     function formHTML() {
       return '<form class="card form" data-form="new"><div class="sh"><h2>New ' + esc(W.sideName(S.form.side) || "Work") + ' project</h2>' + (S.form.side ? "" : '<label>Side<select name="side">' + W.SIDES.map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + "</option>"; }).join("") + "</select></label>") + '<button type="button" class="btn sm ghost" data-act="cancel-new">Cancel</button></div><div class="row"><label class="grow">Name<input name="title" required maxlength="160"></label><label>Status<select name="status">' + W.STATUS.slice(0, 3).map(function (s) { return '<option value="' + s + '">' + W.STATUS_NAME[s] + "</option>"; }).join("") + '</select></label><label>Due<input type="date" name="due"></label></div><div class="acts"><button class="btn pri">Create</button></div></form>';
@@ -303,6 +324,8 @@
       if (d.unlink) return void saved(call("onUnlink", S.id, d.kind, d.unlink), "Unlinked. The link is archived, nothing is deleted.");
       var a = d.act;
       if (a === "back") go("overview");
+      if (a === "plan") return void call("onPlan", S.id);
+      if (a === "edit-all") return void call("onEditAll", S.id);
       if (a === "back-planner") return call("onGo", "plan");
       else if (a === "edit-goal") call("onEditGoal", S.id);
       else if (a === "goal-plan") call("onGoalPlan", S.id);
@@ -319,6 +342,14 @@
       else if (a === "undo") { root.querySelector(".wk-toast").hidden = true; Promise.resolve(call("onUndo")).then(function () { return call("load"); }).then(function (raw) { if (raw) { S.raw = raw; render(true); } }); }
     });
     root.addEventListener("change", function (e) { var c = e.target; if (c && c.dataset && c.dataset.wtick) { var on = c.checked; refresh(call("onSaveTask", c.dataset.wtick, { status: on ? "done" : "open" }), on ? "Done." : "Open again.", true); return; } });
+    /* V2.9.10: project notes (projects.notes_md) save as you type, no reload while typing */
+    var pnoteT = null;
+    root.addEventListener("input", function (e) {
+      var ta = e.target; if (!ta.hasAttribute || !ta.hasAttribute("data-pnote") || S.view !== "project") return;
+      var v = ta.value, id = S.id, st = root.querySelector("[data-pnote-state]"); if (st) st.textContent = "…";
+      (S.raw.projects || []).forEach(function (x) { if (x.id === id) x.notes_md = v; });
+      clearTimeout(pnoteT); pnoteT = setTimeout(function () { call("onSaveProjectNotes", id, v).then(function () { var s2 = root.querySelector("[data-pnote-state]"); if (s2) s2.textContent = "saved"; }, function () { var s2 = root.querySelector("[data-pnote-state]"); if (s2) s2.textContent = "not saved, try again"; }); }, 800);
+    });
     root.addEventListener("toggle", function (e) { if (e.target && e.target.classList && e.target.classList.contains("ww-nd")) S.wkNoDate = e.target.open; }, true);
     root.addEventListener("change", function (e) { var f = e.target; if (S.view === "project" && f.dataset && f.dataset.pickUpload && f.files && f.files[0]) { S.picker = false; saved(call("onUploadIcon", "project", f.dataset.pickId, f.files[0]), "Icon uploaded."); } });
     root.addEventListener("keydown", function (e) { var t = e.target; if (t.dataset && t.dataset.blur && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); t.click(); } });

@@ -527,3 +527,17 @@ New and changed fields (no tools added or removed; 134 owner tools, 32 voice too
 - `push_finance` (transactions): the reply gains `paypal` (the same counts) for the new lines of that push.
 - A matched line: `counterparty` "PayPal · shop", the category from the rules on the shop, the bank's words in the new
   column `bank_text`.
+
+## Task and project pages, Net 0 from net worth (V2.9.10, connector 2.22.0)
+
+New and changed fields (no tools added or removed):
+
+- Net 0 goals (`score_mode: "net_zero"`) are scored from net worth, the Money page's figure: 100 and done at or above
+  zero, below it the share of the starting debt covered. `score_baseline` gains `basis` (`"net_worth"`, or `"loans"`
+  when there are no balances), `at_or_above_zero` and `cleared`; `debt` is the debt now (minus net worth when below zero).
+- Goal score output (`list` goals, `get_item`, `score`): `netZero` gains `basis` and `done`.
+- `get_character`: the Money pillar gains `net_zero: [{ goal, id, score, done }]`.
+- Voice `money`: starts with the Net 0 sentence ("done, net worth is at or above zero" or "N % of the starting debt
+  covered").
+- `update_balance` on a shared account now refreshes goal scores too (`push_finance` balances already did).
+- `get_work` / the Work model: a project with status done reports `progress_pct: 100` and progress "Complete".

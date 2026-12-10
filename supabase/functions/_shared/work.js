@@ -78,7 +78,7 @@
     var stt = p.status || (p.done ? "done" : "active"), dl = stt === "active" ? W.deadlinesOf(raw, ix, p, today)[0] || null : null, side = W.sideOfProject(p, ix);
     return { id: p.id, title: p.title, side: side, status: stt, client: p.client || null,
       next_deadline: dl ? { date: dl.date, title: dl.title, kind: dl.kind } : null, open_tasks: open.length, waiting_tasks: open.filter(W.isWaiting).length,
-      done_tasks: tasks.length - open.length, progress_pct: tasks.length ? Math.round(100 * (tasks.length - open.length) / tasks.length) : null,
+      done_tasks: tasks.length - open.length, progress_pct: stt === "done" ? 100 : tasks.length ? Math.round(100 * (tasks.length - open.length) / tasks.length) : null,   // V2.9.10: a done project is complete
       overdue_tasks: open.filter(function (a) { return day10(a.date) && day10(a.date) < today; }).length,
       second_pillars: Array.isArray(p.second_pillars) ? p.second_pillars : [], goal: ix.goals[p.goal_id] ? ix.goals[p.goal_id].title : null, hours: num(st.hours) };
   };
@@ -157,7 +157,7 @@
     if (k === "status") { var d = dls[0]; return { key: k, label: "Status", value: p.status, display: W.STATUS_NAME[p.status] || p.status || dash, note: d ? "next: " + d.title + (d.kind === "project due" ? "" : " (" + d.kind + ")") : "no deadline ahead", date: d ? d.date : null }; }
     if (k === "client") return { key: k, label: "Client or partner", value: p.client || null, display: p.client || dash };
     if (k === "hours") { var h = num(st.hours), dh = num(st.default_hours); return { key: k, label: "Hours spent", value: h, display: h ? String(h).replace(".", ",") + " h" : dash, note: h && dh ? String(dh).replace(".", ",") + " h of it from default durations" : !h ? "no done tasks with a duration yet" : null }; }
-    if (k === "progress") { var n = tasks.length, dn = tasks.filter(function (a) { return a.done; }).length; return { key: k, label: "Progress", value: n ? Math.round(100 * dn / n) : null, display: n ? dn + " of " + n + " tasks" : dash, note: n ? Math.round(100 * dn / n) + " %" : "no tasks yet" }; }
+    if (k === "progress") { var n = tasks.length, dn = tasks.filter(function (a) { return a.done; }).length; if (p.status === "done" || (!p.status && p.done)) return { key: k, label: "Progress", value: 100, display: "Complete", note: "100 %" + (n ? " · " + dn + " of " + n + " tasks" : "") }; return { key: k, label: "Progress", value: n ? Math.round(100 * dn / n) : null, display: n ? dn + " of " + n + " tasks" : dash, note: n ? Math.round(100 * dn / n) + " %" : "no tasks yet" }; }
     if (k === "money") {
       if (side === "google") return { key: k, label: "Money", value: null, display: dash, note: "not shown for Google work" };
       var open = invs.filter(function (i) { return i.status === "open"; }), earned = num(st.earned), invoiced = num(st.invoiced), openAmt = num(st.open_amount);
@@ -330,7 +330,7 @@
       var nextT = sp.open.filter(function (t) { return !t.someday; })[0] || null, google = W.sideOfProject(p, ix) === "google";
       return { kind: "project", id: p.id, title: p.title, pillar: pillar, also: !!also, width: W.cardWidth(p), second: W.secondPillars(p, pillar), colour: hex, text: text(hex), stored_colour: validHex(p.colour) ? p.colour : null, status: st, priority: p.priority || null, p0: String(p.priority || "").toUpperCase() === "P0",
         due: day10(p.due), overdue: (st !== "done" && !!day10(p.due) && day10(p.due) < today) || sp.open.some(function (t) { return t.overdue; }), overdue_tasks: sp.open.filter(function (t) { return t.overdue; }).length,
-        open_count: sp.open.length, done_count: dn, progress_pct: n ? Math.round(100 * dn / n) : null, next_due: dates[0] || null, next_task: nextT ? { id: nextT.id, title: nextT.title, date: nextT.date } : null,
+        open_count: sp.open.length, done_count: dn, progress_pct: st === "done" ? 100 : n ? Math.round(100 * dn / n) : null, next_due: dates[0] || null, next_task: nextT ? { id: nextT.id, title: nextT.title, date: nextT.date } : null,
         side: W.sideOfProject(p, ix), google: google, map_icon: p.map_icon || null, created_at: p.created_at || null, tasks: sp.open, done: sp.done, last: lastAct(tasks) };
     };
     var psort = function (a, b) {

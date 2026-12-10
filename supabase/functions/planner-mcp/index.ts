@@ -731,7 +731,10 @@ tool("get_agenda", {
 // ---- Goal scores (0-100). score_mode: manual | sleep | workout | net_zero | tasks (default).
 //   sleep    7-day average Garmin sleep score (a corrected night wins)
 //   workout  workout days ÷ planned gym days over the last 28 days, capped at 100
-//   net_zero (debt at the first finance snapshot − debt now) ÷ debt at the first snapshot; baseline stored
+//   net_zero V2.9.10: from live net worth, the Money page's own figure (PPFin.model(...).netWorth: every account and
+//            investment balance minus every open loan, Bauspar in its loan phase included). At or above zero = 100 (done);
+//            below zero = the share of the starting debt that is covered: (debt0 − what is still short) ÷ debt0.
+//            debt0 = the debt at the first finance snapshot, stored in score_baseline. Refreshed on every balance push.
 //   tasks    done ÷ all tasks under the goal (directly or through its projects)
 //   manual   whatever the owner or Claude set
 // Refreshed by pg_cron each morning, after a health day or workout is saved, and after a finance snapshot.
@@ -771,6 +774,7 @@ async function refreshGoalScores(): Promise<{ updated: number; error?: string }>
   // deno-lint-ignore no-explicit-any
   const A = ((acts as any).data || []) as any[], P = ((projs as any).data || []) as any[];
   const finDebt = need("net_zero") ? await finLoanDebt() : null;   // real loan balances, once bank accounts exist
+  const finNw = need("net_zero") ? await finNetWorth() : null;      // V2.9.10: the Money page's net worth
   let updated = 0;
   for (const goal of goals) {
     let v: number | null = null, base = goal.score_baseline || null;
@@ -778,7 +782,10 @@ async function refreshGoalScores(): Promise<{ updated: number; error?: string }>
     else if (goal.score_mode === "workout") v = workout;
     else if (goal.score_mode === "net_zero") {
       const d0 = base && typeof base.debt0 === "number" ? base.debt0 : first ? debtOf(first.snapshot) : null, cur = finDebt != null ? finDebt : last ? debtOf(last.snapshot) : null;
-      if (d0 && cur != null) { v = Math.max(0, Math.min(100, (d0 - cur) / d0 * 100)); base = { debt0: d0, as_of0: base && base.as_of0 || (first && first.as_of), debt: cur, as_of: last && last.as_of, cleared: Math.max(0, d0 - cur), currency: (last && last.snapshot && last.snapshot.currency) || "EUR" }; }
+      const cur0 = { debt0: d0, as_of0: base && base.as_of0 || (first && first.as_of), currency: (last && last.snapshot && last.snapshot.currency) || (base && base.currency) || "EUR" };
+      const nz = netZeroScore(finNw, d0);
+      if (nz) { v = nz.score; base = { ...cur0, basis: "net_worth", debt: cur, as_of: today, cleared: nz.cleared, at_or_above_zero: nz.done }; }
+      else if (d0 && cur != null) { v = Math.max(0, Math.min(100, (d0 - cur) / d0 * 100)); base = { ...cur0, basis: "loans", debt: cur, as_of: last && last.as_of, cleared: Math.max(0, d0 - cur), at_or_above_zero: false }; }
     } else if (goal.score_mode === "tasks") {
       // deno-lint-ignore no-explicit-any
       const pids = new Set(P.filter((p: any) => p.goal_id === goal.id).map((p: any) => p.id));
@@ -793,7 +800,22 @@ async function refreshGoalScores(): Promise<{ updated: number; error?: string }>
   }
   return { updated };
 }
-const scoreOut = (g: any) => ({ score: g.score ?? null, scoreMode: g.score_mode || "tasks", scoreHistory: (g.score_history || []).slice(-28), netZero: g.score_mode === "net_zero" && g.score_baseline ? { cleared: g.score_baseline.cleared, of: g.score_baseline.debt0, currency: g.score_baseline.currency || "EUR" } : undefined });
+const scoreOut = (g: any) => ({ score: g.score ?? null, scoreMode: g.score_mode || "tasks", scoreHistory: (g.score_history || []).slice(-28), netZero: g.score_mode === "net_zero" && g.score_baseline ? { cleared: g.score_baseline.cleared, of: g.score_baseline.debt0, currency: g.score_baseline.currency || "EUR", basis: g.score_baseline.basis || "loans", done: !!g.score_baseline.at_or_above_zero } : undefined });
+/* V2.9.10: Net 0 from net worth. nw = the Money page's net worth (null = no accounts read), d0 = the starting debt.
+   At or above zero: 100, done. Below: the share of d0 that is covered, 0 when even more is short than d0. */
+// V2.9.10: the Net 0 goals as get_character and voice give them (the stored score, refreshed on every balance push)
+async function netZeroGoals(): Promise<{ id: string; title: string; score: number | null; done: boolean }[]> {
+  const r = await db.from("goals").select("id,title,score,score_baseline").eq("user_id", OWNER).eq("score_mode", "net_zero").is("archived_at", null);
+  // deno-lint-ignore no-explicit-any
+  return r.error ? [] : (r.data || []).map((g: any) => ({ id: g.id, title: g.title, score: g.score == null ? null : Number(g.score), done: !!(g.score_baseline && g.score_baseline.at_or_above_zero) }));
+}
+function netZeroScore(nw: number | null, d0: number | null): { score: number; cleared: number | null; done: boolean } | null {
+  if (nw == null || !isFinite(nw)) return null;
+  if (nw >= 0) return { score: 100, cleared: d0 && d0 > 0 ? d0 : null, done: true };
+  if (!d0 || d0 <= 0) return { score: 0, cleared: 0, done: false };
+  const covered = Math.max(0, d0 + nw);
+  return { score: Math.max(0, Math.min(100, covered / d0 * 100)), cleared: Math.round(covered * 100) / 100, done: false };
+}
 
 tool("list_goals", {
   description: "List the user's goals. Optionally filter by area (category). Archived goals are left out unless include_archived is true.",
@@ -1361,6 +1383,9 @@ async function finRaw(months = 12) {
   ]);
   return { accounts, balances, transactions, rules, settings: settings[0] || null, categories, loans, holdings, imports, actions };
 }
+async function finNetWorth(): Promise<number | null> {
+  try { const raw = await finRaw(1); if (!raw.accounts.length) return null; const M = PPFin.model(raw, berlinToday()); return typeof M.netWorth === "number" ? M.netWorth : null; } catch { return null; }
+}
 async function finLoanDebt(): Promise<number | null> {
   try { const raw = await finRaw(1); if (!raw.accounts.length) return null; const M = PPFin.model(raw, berlinToday()); return M.loanDebt; } catch { return null; }
 }
@@ -1773,6 +1798,7 @@ tool("update_balance", {
       : { share_mode: "amount", my_share_amount: Math.round(a.share.amount * 100) / 100, my_share: b != null && b > 0 ? Math.min(1, Math.round(Math.min(a.share.amount, b) / b * 10000) / 10000) : row.my_share, share_set_at: now };
     const up = await db.from("fin_accounts").update({ ...patch, updated_at: now }).eq("id", row.id).eq("user_id", OWNER); if (up.error) return fail(up.error.message);
     const raw = await finRaw(1), M = PPFin.model(raw, berlinToday()), m = M.accounts.find((x: { id: string }) => x.id === row.id);
+    await refreshGoalScores().catch(() => null);   // V2.9.10: a new share changes net worth, so Net 0 too
     return ok({ ok: true, account: row.name, share: m ? PPFin.shareText(m) : null, mine: m ? m.mine : null, wholeBalance: m ? m.balance : null, capped: !!(m && m.shareMode === "amount" && m.balance != null && m.shareAmount > m.balance),
       netWorth: M.netWorth, cash: M.cash, cashFloor: M.cashFloor, cashAboveFloor: M.cash == null ? null : Math.round((M.cash - M.cashFloor) * 100) / 100, balanceSaved: bal ? true : undefined });
   },
@@ -8331,6 +8357,10 @@ tool("get_character", {
     const pillars = await characterNow();
     // deno-lint-ignore no-explicit-any
     const sc: Record<string, any> = await scoresNow().catch(() => ({}));
+    // V2.9.10: the Money pillar names the Net 0 goal(s) with the same score the goal card and voice give
+    const nz = await netZeroGoals().catch(() => []);
+    // deno-lint-ignore no-explicit-any
+    if (nz.length) (pillars as any[]).forEach((p: any) => { if (p && p.pillar === "money") p.net_zero = nz.map((g) => ({ goal: g.title, id: g.id, score: g.score, done: g.done })); });
     return ok({ pillars, scores: PPScores.ORDER.map((k: string) => pillarScoreOut(sc[k])).filter(Boolean), data_parts: PPPillars.DATA.map((d: { name: string; holds: string }) => ({ name: d.name, holds: d.holds })) });
   },
 });
@@ -8395,7 +8425,7 @@ tool("get_health_stat", {
 // the original tool's handler after checking the arguments against that tool's own schema, so what it
 // does, who may call it, what stays hidden from Claude and what the activity log records are exactly the
 // old tool's. The agent endpoint still serves the old names. Old name → new tool: docs/CONNECTOR.md.
-const CONNECTOR_VERSION = "2.21.0";
+const CONNECTOR_VERSION = "2.22.0";
 // deno-lint-ignore no-explicit-any
 type MRoute = { when: Record<string, any>; tool: string; rename?: Record<string, string>; consume?: string[] };
 export const MERGED_ROUTES: Record<string, { tool: string; when: Record<string, unknown>; rename?: Record<string, string> }> = {};
@@ -8817,7 +8847,8 @@ vtool("save_summary", "Save a short summary of this voice conversation to today'
 vtool("money", "Money in a sentence or two: net worth, cash against the floor and debt.", z.object({}), async () => {
   const raw = await finRaw(1); if (!raw.accounts.length) return "There are no bank accounts in the planner yet.";
   const M = PPFin.model(raw, berlinToday()), eur = (v: number | null) => v == null ? "unknown" : Math.round(v).toLocaleString("en-GB") + " euros";
-  return "Net worth " + eur(M.netWorth) + (M.change != null ? ", " + (M.change >= 0 ? "up " : "down ") + eur(Math.abs(M.change)) + " since last month" : "") + ". Cash " + eur(M.cash) + (M.cash == null ? "" : M.cash >= M.cashFloor ? ", above your floor of " + eur(M.cashFloor) : ", below your floor of " + eur(M.cashFloor)) + ", and debt " + eur(M.debts) + ".";
+  const nz = await netZeroGoals().catch(() => []), nzLine = nz.map((g) => " " + g.title + ": " + (g.done ? "done, net worth is at or above zero." : g.score == null ? "no score yet." : Math.round(g.score) + " % of the starting debt covered.")).join("");
+  return (nzLine.trim() ? nzLine.trim() + " " : "") + "Net worth " + eur(M.netWorth) + (M.change != null ? ", " + (M.change >= 0 ? "up " : "down ") + eur(Math.abs(M.change)) + " since last month" : "") + ". Cash " + eur(M.cash) + (M.cash == null ? "" : M.cash >= M.cashFloor ? ", above your floor of " + eur(M.cashFloor) : ", below your floor of " + eur(M.cashFloor)) + ", and debt " + eur(M.debts) + ".";
 });
 // V2.9.1: the evening check-in. Called with nothing, it gives the three questions to ask, one at a time. With the answers,
 // the owner's own word sets the day's mood (confirmed, it wins over the reading) and the answers go into today's

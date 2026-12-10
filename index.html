@@ -3203,6 +3203,7 @@
     <!-- Planner V2: Home (the Character page), the pillars still to come, Numbers and Settings (home/home.js). -->
     <section id="characterSection" style="display:none;"></section>
     <section id="workSection" style="display:none;"></section>
+    <section id="taskSection" style="display:none;"></section>
     <section id="spiritSection" style="display:none;"></section>
     <section id="skillsSection" style="display:none;"></section>
     <section id="planSection" style="display:none;"></section>
@@ -5590,6 +5591,8 @@
   if(/^home\/\d{4}-\d{2}-\d{2}$/.test(bootHash)){ homeDay = bootHash.slice(5); bootHash = "character"; }
   window.addEventListener("hashchange", function(){ var m = /^#\/?home\/(\d{4}-\d{2}-\d{2})$/.exec(location.hash); if(!m || !currentUser) return; homeDay = m[1]; if(activeSection !== "character") showSection("character"); else if(homeHandles.character) homeHandles.character.update({ date:m[1] }); });
   if(/^project\/[0-9a-f-]{36}$/.test(bootHash)){ workWant = { project:bootHash.slice(8) }; bootHash = "work"; }
+  var bootTask = /^task\/[0-9a-f-]{36}$/.test(bootHash) ? bootHash.slice(5) : null;   // V2.9.10: a task's page (#task/<id>)
+  if(bootTask){ taskWant = bootTask; bootHash = "task"; }
   if(/^time\//.test(bootHash)){ bootTimeTab = bootHash.slice(5); bootHash = "time"; }
   // Health pages have their own routes (#/health/training …); the Health page reads the rest of the address itself
   if(/^health\//.test(bootHash)) bootHash = "health";
@@ -5654,7 +5657,7 @@
     });
   }
 
-  var ALL_SECTION_IDS = ["planSection","focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","ledgerSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection","workSection"].filter(function(id){ return id !== "inboxSection"; });
+  var ALL_SECTION_IDS = ["taskSection","planSection","focusSection","homeSection","todaySection","plannerSection","trackerSection","timelineSection","journalSection","peopleSection","locationSection","futureSection","goalDetailSection","areaDetailSection","entityPageSection","inboxSection","memorySection","healthSection","selfSection","financeSection","commandSection","knowledgeSection","commSection","ledgerSection","daySection","timeSection","characterSection","spiritSection","skillsSection","numbersSection","settingsSection","workSection"].filter(function(id){ return id !== "inboxSection"; });
   // Sidebar dropdown groups — a parent nav item with no page of its own, bundling a set of section
   // names under one submenu. See showSection() (active/auto-open) and the sideNav click handler
   // (data-toggle-submenu, open/close).
@@ -5682,6 +5685,7 @@
     if(name !== "character" && /^#\/?home\//.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "time" && /^#\/?time(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "work" && /^#\/?(work|project\/)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if(name !== "task" && /^#\/?task\//.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "health" && /^#\/?health(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "people" && /^#\/?people\//.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if(name !== "finance" && /^#\/?money(\/|$)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
@@ -8657,8 +8661,12 @@
     renderAll();
   }
   function editGoal(id){ var g = goalById(id); if(g) openGoalModal(g); }
-  function editProject(id){ var p = projectById(id); if(p) openProjectModal(null, p); }
-  function editAction(id){ var a = state.actions.find(function(x){ return x.id === id; }); if(a) openActionModal(null, a); }
+  // V2.9.10: a project opens on its page (the Work project template); the old form stays as editProjectForm
+  function editProject(id){ if(id) openProjectPage(id); }
+  function editProjectForm(id){ var p = projectById(id); if(p) openProjectModal(null, p); }
+  // V2.9.10: a task opens on its page (work/task.js); the old form stays for new tasks and as editActionForm
+  function editAction(id){ if(id) openTaskPage(id); }
+  function editActionForm(id){ var a = state.actions.find(function(x){ return x.id === id; }); if(a) openActionModal(null, a); }
   function editEvent(id){ var e = state.events.find(function(x){ return x.id === id; }); if(e) openEventModal(e); }
 
   /* ---------------- Generic right-click edit/delete (goals, projects, actions, journal, people) ---------------- */
@@ -8790,7 +8798,7 @@
     var target = globalCtxTarget;
     closeGlobalCtxMenu();
     if(btn.dataset.ctx === "open-page"){
-      openEntityPage(target.kind, target.id);
+      if(target.kind === "project") openProjectPage(target.id); else if(target.kind === "action") openTaskPage(target.id); else openEntityPage(target.kind, target.id);
     } else if(btn.dataset.ctx === "delete"){
       var handler = DELETE_HANDLERS[target.kind];
       if(handler) await handler(target.id, target.date);
@@ -20550,7 +20558,8 @@
     people: [renderPeople],
     goalDetail: [renderGoalDetail],
     areaDetail: [renderAreaDetail],
-    entityPage: [renderEntityPage]
+    entityPage: [renderEntityPage],
+    task: [renderTask]
   };
   /* Health page. Its code is loaded on first open, in order, and versioned so the service worker's
      cache-first rule for static files can never serve a stale copy: bump HEALTH_VER with each release. */
@@ -20965,7 +20974,7 @@
   /* Command Center (command/): one page for tasks, events, deadlines and time blocks. The module only
      draws; every save goes through the functions below, so the activity log and undo keep working.
      Bump COMMAND_VER with each release of command/*. */
-  var COMMAND_VER = "23", commandLoading = null, commandHandle = null;
+  var COMMAND_VER = "24", commandLoading = null, commandHandle = null;
   // Hours that count as booked in the free-time bars. Change here if the work pattern changes.
   var COMMAND_WORK = { days:[1, 2, 3, 4, 5], start:"09:00", end:"18:00" };
   function commandLoadScripts(){
@@ -21141,7 +21150,7 @@
     return {
       items: items, today: today, mainId: main ? main.id : null, work: COMMAND_WORK, actual: commandActual || undefined, pulse: commandPulse(today), theme: currentTheme(), push: Object.assign({}, commandPush),
       goals: state.goals.map(function(g){ return { id:g.id, title:g.title, priority:g.priority || null, area:g.category || "", pillar:g.pillar || null, area2:(g.secondaryCategories || [])[0] || "", due:g.ongoing ? null : (g.due || null), ongoing:!!g.ongoing, progress:Math.round(goalProgress(g)) || 0,
-        score:g.scoreMode === "tasks" ? (Math.round(goalProgress(g)) || 0) : g.score, scoreMode:g.scoreMode || "tasks", scoreHistory:(g.scoreHistory || []).slice(-28), netZero:g.scoreMode === "net_zero" && g.scoreBase ? { cleared:g.scoreBase.cleared, of:g.scoreBase.debt0, currency:g.scoreBase.currency || "EUR" } : null,
+        score:g.scoreMode === "tasks" ? (Math.round(goalProgress(g)) || 0) : g.score, scoreMode:g.scoreMode || "tasks", scoreHistory:(g.scoreHistory || []).slice(-28), netZero:g.scoreMode === "net_zero" && g.scoreBase ? { cleared:g.scoreBase.cleared, of:g.scoreBase.debt0, currency:g.scoreBase.currency || "EUR", done:!!g.scoreBase.at_or_above_zero, basis:g.scoreBase.basis || "loans" } : null,
         open: state.actions.filter(function(a){ return !a.done && resolveGoalIdForAction(a) === g.id; }).length }; }),
       projects: state.projects.map(function(p){
         var acts = state.actions.filter(function(a){ return a.parentType === "project" && a.parentId === p.id; }), dates = acts.map(function(a){ return a.date; }).filter(Boolean).sort();
@@ -23037,7 +23046,7 @@
   /* Planner (Planner V2, 3 Dec): planner/planner.js draws the weekly planner and the admin projects; the week comes from
      PPPlan (supabase/functions/_shared/planner.js, on top of PPTime), the same code as the connector. Status, moves and
      new tasks touch one row, by id, and can be undone. Bump PLAN_VER with each release of planner/*. */
-  var PLAN_VER = "7", planLoading = null, planHandle = null;
+  var PLAN_VER = "8", planLoading = null, planHandle = null;
   function planLoadScripts(){
     if(window.PPPlanPage && window.PPPlan && window.PPTime && window.PPWorkIcons && window.PPWork && window.PPTree && window.PPColour) return Promise.resolve();
     if(planLoading) return planLoading;
@@ -23192,7 +23201,7 @@
      work/work.js draws the overview and the standard project template; the numbers come from PPWork
      (supabase/functions/_shared/work.js), the same code the connector uses. Every save below goes to the database
      and can be undone; unlinking archives the link. Notes are only read here. */
-  var WORK_VER = "23", workLoading = null, workHandle = null;
+  var WORK_VER = "24", workLoading = null, workHandle = null;
   function workLoadScripts(){
     if(window.PPWorkPage && window.PPWork && window.PPWorkIcons && window.PPWorkMap && window.PPTree && window.PPColour) return Promise.resolve();
     if(workLoading) return workLoading;
@@ -23371,7 +23380,10 @@
         onOpenNote:function(id){ showSection("self"); var n = 0; (function go(){ if(selfHandle){ selfHandle.update({ select:id }); return; } if(++n < 40) setTimeout(go, 150); })(); },
         onOpenGoal:function(id){ openGoalDetailPage(id); },
         // V2.1: the goal page lives in Work; its fields are edited in the planner's goal form, its plan (Gantt) keeps its page
-        onEditGoal:function(id){ editGoal(id); }, onGoalPlan:function(id){ openGoalDetailPage(id); }, onAddGoalTask:workAddGoalTask
+        onEditGoal:function(id){ editGoal(id); }, onGoalPlan:function(id){ openGoalDetailPage(id); }, onAddGoalTask:workAddGoalTask,
+        // V2.9.10: the plan chart, every field of the old project form, project notes
+        onPlan:function(id){ openEntityPage("project", id); }, onEditAll:function(id){ editProjectForm(id); },
+        onSaveProjectNotes:async function(id, v){ var r = await safeUpdate("projects", id, { notes_md:v }); if(r.error) throw new Error("not saved"); var p = projectById(id); if(p) p.notesMd = v; }
       });
       setHash(want && want.project ? "project" : "overview", want && want.project);
     }).catch(function(err){
@@ -23381,6 +23393,143 @@
   }
   // Open any project in the standard template (work projects first; the template takes every project).
   function openProjectPage(id){ workWant = { project:id }; showSection("work"); }
+  /* V2.9.10: the single-task page (work/task.js), in the project page's design. Every place that opens a task lands
+     here (#task/<id>): Home, Admin, Work, Everything, search, the Day page and its summary chips, the Command Center.
+     It reads the task straight from the database, so an archived or recurring task opens too. Edits go through the
+     Command Center's save (commandPatch: same undo and change log); pillar, second pillars, people, decision and done-on
+     are saved here, also with undo. The plan chart and decision canvas keep their page ([ Plan ]). */
+  var taskHandle = null, taskBack = null, taskCur = null;
+  var taskWant;   // no "= null": the start-up code above sets it from #task/<id> before this line runs
+  function openTaskPage(id){
+    if(!id) return;
+    if(activeSection !== "task") taskBack = activeSection || "command";
+    taskWant = id;
+    var h = "#task/" + id; if(location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h);
+    showSection("task"); renderAll();
+  }
+  function taskBackLabel(){ var n = { character:"Home", home:"Home", plan:"Admin", work:"Work", command:"Things", day:"Day", time:"Time", finance:"Money", people:"People", spirit:"Spirit", health:"Health", knowledge:"Knowledge", comm:"Others' words" }; return n[taskBack] || "Back"; }
+  async function taskLoad(id){
+    var rows = function(q){ return q.then(function(r){ return r.error ? [] : (r.data || []); }, function(){ return []; }); };
+    var r = await sb.from("actions").select("*").eq("id", id).maybeSingle();
+    if(r.error) throw new Error("Check your connection.");
+    var a = r.data; if(!a) return { task:null };
+    var today = todayStr(), C = window.PPCommandCore;
+    var proj = a.parent_type === "project" && a.parent_id ? projectById(a.parent_id) : null;
+    var goalId = proj ? proj.goalId : a.parent_type === "goal" ? a.parent_id : null, goal = goalId ? goalById(goalId) : null;
+    var pActs = proj ? state.actions.filter(function(x){ return x.parentType === "project" && x.parentId === proj.id; }) : [];
+    var deps = (a.dependencies || []).map(function(d){ var x = state.actions.find(function(y){ return y.id === d.id; }) || state.archivedActions.find(function(y){ return y.id === d.id; }); return x ? { id:x.id, title:x.title, done:!!x.done, date:x.date || null, hard:d.requiresDone !== false } : null; }).filter(Boolean);
+    var needed = state.actions.filter(function(x){ return (x.dependencies || []).some(function(d){ return d.id === id; }); }).map(function(x){ return { id:x.id, title:x.title, done:!!x.done, date:x.date || null }; });
+    var got = await Promise.all([
+      rows(sb.from("links").select("from_kind,from_id").eq("to_kind", "task").eq("to_id", id).is("archived_at", null)),
+      proj ? rows(sb.from("links").select("to_kind,to_id").eq("from_kind", "project").eq("from_id", proj.id).is("archived_at", null)) : [],
+      proj ? rows(sb.from("fin_transactions").select("id,date,counterparty,purpose,account_id").eq("project_id", proj.id).is("archived_at", null).order("date", { ascending:false }).limit(20)) : [],
+      commandHistory(id)
+    ]);
+    var pl = got[1], ids = function(k){ return pl.filter(function(l){ return l.to_kind === k; }).map(function(l){ return l.to_id; }); };
+    var more = await Promise.all([
+      ids("email").length ? rows(sb.from("comm_messages").select("id,thread_key,subject,thread_title,from_name,from_addr,direction,sent_at").in("id", ids("email").slice(0, 100)).order("sent_at", { ascending:false })) : [],
+      ids("document").length ? rows(sb.from("knowledge_items").select("id,title,type,created_at,remote_modified_at").in("id", ids("document").slice(0, 100)).is("archived_at", null)) : [],
+      ids("transaction").length ? rows(sb.from("fin_transactions").select("id,date,counterparty,purpose,account_id").in("id", ids("transaction").slice(0, 100)).is("archived_at", null)) : []
+    ]);
+    var accName = {}; (state.finAccounts || []).forEach(function(x){ accName[x.id] = x.name || x.label; });
+    var txs = {}; got[2].concat(more[2]).forEach(function(x){ txs[x.id] = { id:x.id, date:x.date, title:x.counterparty || x.purpose || "Transaction", account:accName[x.account_id] || "" }; });
+    var linkedFrom = got[0].map(function(l){
+      var t = l.from_kind === "project" ? projectById(l.from_id) : l.from_kind === "goal" ? goalById(l.from_id) : l.from_kind === "person" ? state.people.find(function(p){ return p.id === l.from_id; }) : null;
+      return t ? { kind:l.from_kind, id:l.from_id, title:t.title || t.name } : null;
+    }).filter(Boolean);
+    var waitSince = a.waiting_since || (a.status === "waiting" && a.status_changed_at ? dateToLocalStr(new Date(a.status_changed_at)) : null);
+    return {
+      today: today,
+      task: { id:a.id, title:a.title, kind:a.kind || (a.is_milestone ? "deadline" : "task"), status:a.status || null, done:!!a.done, doneAt:a.done_at || null, date:a.date || null, time:a.time_of_day ? String(a.time_of_day).slice(0, 5) : null,
+        dur:a.duration_minutes || null, durSource:a.duration_source || null, priority:a.priority || null, pillar:a.pillar || null, second:a.second_pillars || [], parentType:a.parent_type || "none",
+        project: proj ? { id:proj.id, title:proj.title, status:proj.done ? "done" : (proj.status || "active"), progress:Math.round(projectProgress(proj)) || 0, done:pActs.filter(function(x){ return x.done; }).length, total:pActs.length } : null,
+        goal: goal ? { id:goal.id, title:goal.title, progress:goal.scoreMode && goal.scoreMode !== "tasks" && goal.score != null ? Math.round(goal.score) : Math.round(goalProgress(goal)) || 0 } : null,
+        waitingOn:a.waiting_on || "", waitingSince:waitSince, notes:a.notes_md || "", location:a.location_address || "",
+        people:(a.linked_people_ids || []).map(function(pid){ var p = state.people.find(function(x){ return x.id === pid; }); return p ? { id:p.id, name:p.name } : null; }).filter(Boolean), peopleIds:a.linked_people_ids || [],
+        recurrence:a.recurrence || null, recurrenceText:a.recurrence && C ? C.ruleText(a.recurrence) : null, reminders:a.reminders || [], muted:!!a.muted, someday:!!a.someday, isDecision:!!a.is_decision,
+        source:a.source || "me", createdAt:a.created_at || null, archived:!!a.archived_at },
+      waitsFor: deps, neededBy: needed, linkedFrom: linkedFrom,
+      emails: more[0].map(function(m){ return { id:m.id, thread_key:m.thread_key, subject:m.subject || m.thread_title || "(no subject)", from:(m.direction === "out" ? "to " : "") + (m.from_name || m.from_addr || ""), date:m.sent_at }; }),
+      documents: more[1].map(function(d){ return { id:d.id, title:d.title || "Untitled", type:d.type, date:d.remote_modified_at || d.created_at }; }),
+      transactions: Object.keys(txs).map(function(k){ return txs[k]; }).sort(function(x, y){ return String(y.date || "").localeCompare(String(x.date || "")); }),
+      history: got[3] || [],
+      options: {
+        projects: state.projects.filter(function(p){ return !p.done || (proj && p.id === proj.id); }).map(function(p){ return { id:p.id, title:p.title }; }).sort(function(x, y){ return x.title.localeCompare(y.title); }),
+        goals: state.goals.map(function(g){ return { id:g.id, title:g.title }; }).sort(function(x, y){ return x.title.localeCompare(y.title); }),
+        people: state.people.filter(function(p){ return !p.archived && !p.archivedAt; }).map(function(p){ return { id:p.id, name:p.name }; }).sort(function(x, y){ return String(x.name).localeCompare(String(y.name)); })
+      }
+    };
+  }
+  // The page's fields → commandPatch (title, kind, date, time, dur, priority, done, someday, recurrence, reminders, muted,
+  // notes, place, parent, status, waiting) and the rest here. Returns false when the person cancelled (the done-on question).
+  async function taskSave(id, p, opt){
+    if(!state.actions.some(function(x){ return x.id === id; })){
+      // archived (or not loaded yet): save straight to the row, nothing else to keep in step
+      var raw = {}, M = { title:"title", kind:"kind", date:"date", time:"time_of_day", dur:"duration_minutes", priority:"priority", someday:"someday", recurrence:"recurrence", reminders:"reminders", muted:"muted", notes:"notes_md", location:"location_address", waitingOn:"waiting_on", waitingSince:"waiting_since", pillar:"pillar", second:"second_pillars", people:"linked_people_ids", isDecision:"is_decision" };
+      Object.keys(p).forEach(function(k){ if(M[k]) raw[M[k]] = p[k]; });
+      if(p.status){ raw.done = p.status === "done"; raw.status = p.status === "done" ? (raw.status || "open") : p.status; if(p.status === "done") raw.done_at = p.doneAt || new Date().toISOString(); }
+      var rr = await sb.from("actions").update(raw).eq("id", id); if(rr.error){ dbErrorToast(rr.error, "Couldn't save"); throw new Error("That could not be saved."); }
+      return true;
+    }
+    var cp = {}, extra = {}, a = state.actions.find(function(x){ return x.id === id; });
+    ["title", "kind", "date", "time", "priority", "someday", "recurrence", "reminders", "muted", "notes", "location", "waitingOn", "waitingSince"].forEach(function(k){ if(p[k] !== undefined) cp[k] = p[k]; });
+    if(p.dur !== undefined){ cp.dur = p.dur || null; extra.duration_source = p.dur ? "set" : "default"; }
+    if(p.status !== undefined){
+      if(p.status === "done"){ cp.done = true; }
+      else { if(a.done) cp.done = false; cp.status = p.status; if(p.status !== "waiting" && a.status === "waiting"){ cp.waitingOn = null; } if(p.status === "waiting" && !p.waitingSince && !a.waitingSince) cp.waitingSince = todayStr(); }
+    }
+    if(p.parent !== undefined){ var pp = String(p.parent || ""); cp.parentType = pp.indexOf("project:") === 0 ? "project" : pp.indexOf("goal:") === 0 ? "goal" : "none"; cp.parentId = pp ? pp.split(":")[1] : null; }
+    if(p.pillar !== undefined) extra.pillar = p.pillar || null;
+    if(p.second !== undefined) extra.second_pillars = p.second;
+    if(p.people !== undefined) extra.linked_people_ids = p.people;
+    if(p.isDecision !== undefined) extra.is_decision = !!p.isDecision;
+    if(p.doneAt && !cp.done) extra.done_at = p.doneAt + "T12:00:00";
+    var wasDone = !!a.done;
+    if(Object.keys(cp).length) await commandPatch(id, cp, opt && opt.quiet ? "notes" : "edit");
+    if(cp.done === true && !wasDone && !a.done) return false;   // cancelled at "done on which day?"
+    if(cp.done === true && p.doneAt){ extra.done_at = p.doneAt + "T12:00:00"; }
+    if(Object.keys(extra).length){
+      var before = {}; Object.keys(extra).forEach(function(k){ var L = { pillar:"pillar", second_pillars:"secondPillars", linked_people_ids:"linkedPeopleIds", is_decision:"isDecision", done_at:"doneAt", duration_source:"durationSource" }[k]; before[k] = a[L] === undefined ? null : a[L]; });
+      var res = await safeUpdate("actions", id, extra);
+      if(res.error){ dbErrorToast(res.error, "Couldn't save"); throw new Error("That could not be saved."); }
+      if(extra.pillar !== undefined) a.pillar = extra.pillar; if(extra.second_pillars) a.secondPillars = extra.second_pillars; if(extra.linked_people_ids) a.linkedPeopleIds = extra.linked_people_ids; if(extra.is_decision !== undefined) a.isDecision = extra.is_decision; if(extra.done_at) a.doneAt = extra.done_at;
+      if(!Object.keys(cp).length) pushUndo('edit "' + a.title + '"', async function(){ await safeUpdate("actions", id, before); await loadAll(); renderAll(); });
+      renderAll();
+    }
+    return true;
+  }
+  async function taskArchive(id){
+    if(state.actions.some(function(x){ return x.id === id; })){ await fxArchive(id); return state.actions.some(function(x){ return x.id === id; }) ? false : true; }
+    var r = await sb.from("actions").update({ archived_at:new Date().toISOString() }).eq("id", id);
+    if(r.error){ dbErrorToast(r.error, "Couldn't archive"); return false; }
+    return true;
+  }
+  function taskGoBack(){
+    var b = taskBack && taskBack !== "task" ? taskBack : "command"; taskBack = null;
+    if(/^#\/?task\//.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    showSection(b); renderAll();
+  }
+  function renderTask(){
+    if(activeSection !== "task") return;
+    var host = document.getElementById("taskSection");
+    workLoadScripts().then(function(){ return window.PPTaskPage ? null : new Promise(function(res, rej){ var el = document.createElement("script"); el.src = "work/task.js?v=" + WORK_VER; el.onload = res; el.onerror = function(){ rej(new Error("work/task.js")); }; document.head.appendChild(el); }); })
+      .then(function(){ return window.PPCommandCore ? null : commandLoadScripts().catch(function(){}); })
+      .then(function(){
+        if(activeSection !== "task") return;
+        // the id asked for stays until a render has used it (a second render during start-up must not lose it)
+        var want = taskWant; taskWant = null; if(want) taskCur = want;
+        if(taskHandle){ taskHandle.update({ theme:currentTheme(), backLabel:taskBackLabel(), id:want || null, refresh:!want }); return; }
+        taskHandle = window.PPTaskPage.mount(host, {
+          css:"work/work.css?v=" + WORK_VER, areasCss:"shared/areas.css?v=7", uiBase:"shared/ui/", ver:WORK_VER, theme:currentTheme(), id:want || taskCur, backLabel:taskBackLabel(),
+          load:taskLoad, onSave:taskSave, onArchive:taskArchive, onBack:taskGoBack,
+          onPlan:function(id){ openEntityPage("action", id); },
+          onOpenProject:function(id){ openProjectPage(id); }, onOpenGoal:function(id){ openGoalDetailPage(id); },
+          onOpenEmail:workOpenEmail, onOpenDoc:workOpenDoc, onOpenTx:function(){ showSection("ledger"); renderAll(); },
+          onOpenPerson:function(id){ location.hash = "#people/" + id; showSection("people"); renderAll(); },
+          onOpenTask:function(id){ openTaskPage(id); }
+        });
+      }).catch(function(err){ host.innerHTML = '<div class="empty-note" style="padding:60px 24px;">The task page couldn’t load. Check your connection and open it again.</div>'; console.warn(err); });
+  }
   var DAY_VER = "16", dayLoading = null, dayHandle = null, dayLog = null;
   function dayLoadScripts(){
     if(window.PPDayPage && window.PPDay && window.PPCommandCore && window.PPMood && window.PPPillars && window.PPPlaces && window.PPDayTimeline && window.PPDayMap) return Promise.resolve();
@@ -23572,8 +23721,10 @@
         if(type === "person") return dayOpenPerson(id);
         if(type === "project") return openProjectPage(id);
         if(type === "goal") return openGoalDetailPage(id);
-        if(type === "task" || type === "event"){ showSection("command"); renderAll(); return; }   // a repeating one: the Command Center shows it
+        if(type === "task") return openTaskPage(id);   // V2.9.10: a repeating task opens on its page too
+        if(type === "event"){ showSection("command"); renderAll(); return; }   // a repeating one: the Command Center shows it
       }
+      if(type === "task" && st && !st.gone) return openTaskPage(id);   // V2.9.10: an archived task opens on its page (it says archived)
       dayLinkPeek(type, st);
     });
   }
@@ -23605,7 +23756,7 @@
         leafletCss:"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
         onEntry:dayEntry, loadArchived:dayArchived, onLikePlace:dayLikePlace,
         onOpenPlace:function(lat, lng, name){ locOpenAt(lat, lng, name); },
-        onOpenTask:function(id){ if(state.actions.some(function(a){ return a.id === id; })) editAction(id); else toast("That task is archived or recurring; open it from the Command Center."); },
+        onOpenTask:function(id){ openTaskPage(id); },   // V2.9.10: archived and repeating tasks open on their page too
         onOpenEvent:function(id){ if(state.events.some(function(e){ return e.id === id; })) editEvent(id); else { showSection("command"); renderAll(); } },
         onOpenWorkout:function(){ showSection("health"); renderAll(); },
         onArchiveSummary:async function(id){

@@ -543,3 +543,22 @@ h1[tabindex="-1"]:focus{outline:none}
 /* V2.9.6: on a phone the page never scrolls sideways: the grid track may shrink, a wide tree scrolls inside its own box */
 .wrap{grid-template-columns:minmax(0,1fr)}
 .wk-map.is-tree,.wk-loosewrap{max-width:100%;overflow-x:auto}
+/* V2.9.10: progress, goal and task cards on the project page, and the task page (work/task.js) */
+.pbar{height:8px;border-radius:999px;background:var(--ui-sunk,var(--inset));box-shadow:var(--inset,none);overflow:hidden;margin-top:8px}
+.pbar>span{display:block;height:100%;border-radius:inherit;background:var(--g,var(--c));min-width:2px}
+.wk-cards3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.wk-cards3>.card{display:grid;align-content:start;gap:4px}
+.wk-cards3 .big{font:400 28px/1.1 var(--ui-display);text-transform:uppercase}
+.wk-cards3 .big small{font:500 12px var(--ui-mono);color:var(--ui-muted);margin-left:6px;text-transform:none}
+.wk-cards3 .pp-rule i,.tk .pp-rule i{font-style:normal;color:var(--ui-muted)}
+.tk-pt{font:400 18px/1.2 var(--ui-display);text-transform:uppercase;text-align:left;margin-top:4px}
+.tk-lines{display:grid;gap:8px;margin-top:10px}
+.tk-lines .pp-lead>span:last-child{white-space:normal;overflow-wrap:anywhere;text-align:right}
+.tk-side{display:grid;gap:12px;align-content:start}
+.tk .two>.card,.tk-side>.card{padding:14px}
+.tk-chk{display:inline-flex!important;flex-direction:row!important;align-items:center;gap:8px!important;flex:0 0 auto!important;min-height:40px}
+.tk-chk input{width:auto!important;min-height:0!important}
+.tk-note textarea{width:100%;min-height:240px;border:1px solid var(--line);border-radius:var(--ui-radius);background:var(--bg);color:var(--text);padding:10px 12px;font:14.5px/1.5 var(--ui-sans);resize:vertical;margin-top:8px}
+.tk-hist li .row{grid-template-columns:minmax(0,1fr)!important}
+.form [hidden]{display:none!important}
+@container wk (max-width:900px){.wk-cards3{grid-template-columns:minmax(0,1fr)}}

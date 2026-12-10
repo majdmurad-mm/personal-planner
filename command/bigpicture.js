@@ -16,7 +16,7 @@
   var days = function (a, b) { return Math.round((C.ms(b) - C.ms(a)) / 864e5); };
   var ink = function (k) { return k === "sol" ? "var(--bp-sol)" : "var(--area-" + k + ")"; };
   var plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
-  var MODE = { manual: "your own rating", sleep: "7-day sleep score", workout: "workouts done of planned, last 28 days", net_zero: "share of the starting debt cleared", tasks: "tasks done under this goal" };
+  var MODE = { manual: "your own rating", sleep: "7-day sleep score", workout: "workouts done of planned, last 28 days", net_zero: "net worth: 100 % at or above zero, below it the share of the starting debt covered", tasks: "tasks done under this goal" };
   /* change over about four weeks: the latest point against the oldest one in the last 28 days */
   function delta(hist, t) {
     var h = (hist || []).filter(function (x) { return typeof x.s === "number" && x.d && days(x.d, t) <= 28; }); if (h.length < 2) return null;
@@ -93,7 +93,7 @@
       '<span class="bp-gm">' + dl(x.d) + '<span class="' + (x.left != null && x.left < 0 ? "bad" : "") + '">' + esc(due) + "</span><span>" + x.open.length + " open</span>" + (x.late.length ? '<span class="bad">' + x.late.length + " late</span>" : "") + '</span><span class="bp-car" aria-hidden="true">' + (open ? "▾" : "▸") + "</span></button>";
     if (open) {
       h += '<div class="bp-gd" id="' + id + '"><p class="bp-tip"><b>Next step</b>' + esc(x.tip) + "</p>" +
-        '<dl class="bp-dl"><div><dt>Score</dt><dd>' + scoreTxt(g) + " · " + esc(MODE[g.scoreMode || "tasks"]) + (g.netZero && g.netZero.of ? " (" + new Intl.NumberFormat("en-GB", { style: "currency", currency: g.netZero.currency || "EUR", maximumFractionDigits: 0 }).format(g.netZero.cleared || 0) + " of " + new Intl.NumberFormat("en-GB", { style: "currency", currency: g.netZero.currency || "EUR", maximumFractionDigits: 0 }).format(g.netZero.of) + ")" : "") + "</dd></div>" +
+        '<dl class="bp-dl"><div><dt>Score</dt><dd>' + scoreTxt(g) + " · " + esc(MODE[g.scoreMode || "tasks"]) + (g.netZero && g.netZero.done ? " (net worth is at or above zero)" : g.netZero && g.netZero.of ? " (" + new Intl.NumberFormat("en-GB", { style: "currency", currency: g.netZero.currency || "EUR", maximumFractionDigits: 0 }).format(g.netZero.cleared || 0) + " of " + new Intl.NumberFormat("en-GB", { style: "currency", currency: g.netZero.currency || "EUR", maximumFractionDigits: 0 }).format(g.netZero.of) + " covered)" : "") + "</dd></div>" +
         "<div><dt>4 weeks</dt><dd>" + (x.d == null ? "not enough history yet" : (x.d > 0 ? "up " : x.d < 0 ? "down " : "no change, ") + (x.d ? Math.abs(x.d) + " points" : "")) + spark(g.scoreHistory, 72, 18, x.k) + "</dd></div>" +
         "<div><dt>Tasks</dt><dd>" + x.done.length + " of " + x.total + " done · " + x.open.length + " open" + (x.late.length ? " · " + x.late.length + " overdue" : "") + "</dd></div>" +
         (x.last ? "<div><dt>Updated</dt><dd>" + esc(fmtD(x.last)) + "</dd></div>" : "") + "</dl>";
@@ -126,7 +126,7 @@
     if (!n) return h + '<section class="card"><p class="none">No goals yet. Add a goal and it appears here with its score, trend and next step.</p></section>';
     h += '<section class="bp-att" aria-label="Needs attention"><h2>Needs attention</h2>' + (M.attention.length ? "<ol>" + M.attention.map(function (x) { return '<li style="--c:' + ink(x.k) + '"><button data-bpx="' + esc(x.g.id) + '" data-bpopen="1">' + stEl(x.st) + '<span class="bp-at"><b>' + esc(x.g.title) + "</b>" + esc(x.tip) + '</span><span class="bp-chip"><i aria-hidden="true"></i>' + esc(C.AREA_NAME[x.k]) + "</span></button></li>"; }).join("") + "</ol>" : '<p class="sub">Nothing urgent. No goal is overdue, slipping or without a next step.</p>') + "</section>";
     h += '<div class="bp-grid">' + keys.map(function (a) { return areaCard(S, a); }).join("") + "</div>";
-    h += '<details class="bp-how"><summary>How status and scores are worked out</summary><p><b>On track</b> is a score of 70 or more, <b>watch</b> is 40 to 69, <b>at risk</b> is under 40; the two marks on each bar are those lines. Overdue tasks move an on-track goal to watch, and a goal past its due date is at risk until it is finished or re-dated. An area’s number is the average of its rated goals. Scores come from your own rating, your sleep, your workouts, debt cleared, or tasks done, depending on the goal. Change is measured over the last four weeks.</p></details>';
+    h += '<details class="bp-how"><summary>How status and scores are worked out</summary><p><b>On track</b> is a score of 70 or more, <b>watch</b> is 40 to 69, <b>at risk</b> is under 40; the two marks on each bar are those lines. Overdue tasks move an on-track goal to watch, and a goal past its due date is at risk until it is finished or re-dated. An area’s number is the average of its rated goals. Scores come from your own rating, your sleep, your workouts, net worth (Net 0: done at or above zero), or tasks done, depending on the goal. Change is measured over the last four weeks.</p></details>';
     return h;
   };
 })();

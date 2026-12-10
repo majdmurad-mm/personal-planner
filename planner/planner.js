@@ -203,13 +203,13 @@
         var ts = tasksOf(p.id), dn = ts.filter(function (a) { return a.done; }).length, op = ts.filter(function (a) { return !a.done; });
         var next = op.map(function (a) { return a.date ? String(a.date).slice(0, 10) : null; }).filter(Boolean).concat(p.due ? [String(p.due).slice(0, 10)] : []).filter(function (d) { return d >= S.today; }).sort()[0];
         var st = isDone(p) ? "done" : p.status === "waiting" ? "waiting" : p.status === "paused" ? "paused" : "active", wait = op.filter(function (a) { return a.status === "waiting"; })[0];
-        var g = goals[p.goal_id], pct = ts.length ? Math.round(dn / ts.length * 100) : 0;
+        var g = goals[p.goal_id], pct = isDone(p) ? 100 : ts.length ? Math.round(dn / ts.length * 100) : 0;   // V2.9.10: a done project is complete
         return '<article class="pc st-' + st + '" data-proj="' + esc(p.id) + '"><div class="ph"><button type="button" class="pico" data-icon="' + esc(p.id) + '" aria-label="' + esc("Change the icon of " + p.title) + '" aria-expanded="' + (S.picker === p.id) + '">' + (I ? I.projectIcon(p, S.urls) : "") + "</button>" +
           '<span class="sring s-' + st + '" aria-hidden="true"></span><span class="pp-label">' + st + "</span></div>" +
           '<button type="button" class="pt" data-proj-open="' + esc(p.id) + '">' + esc(p.title) + "</button>" + (g ? '<p class="pg">' + esc(g.title) + "</p>" : "") +
           (st === "waiting" ? '<p class="wo">Waiting on: ' + esc(wait ? wait.title : "not noted yet") + "</p>" : "") +
           '<dl><div><dt>Next</dt><dd>' + (next ? esc(dname(next)) : "—") + "</dd></div><div><dt>Open</dt><dd>" + op.length + "</dd></div></dl>" +
-          '<div class="pbar" role="img" aria-label="' + dn + " of " + ts.length + ' tasks done"><i style="width:' + pct + '%"></i></div><p class="pp">' + dn + " of " + ts.length + " done</p>" +
+          '<div class="pbar" role="img" aria-label="' + (isDone(p) ? "Complete" : dn + " of " + ts.length + " tasks done") + '"><i style="width:' + pct + '%"></i></div><p class="pp">' + (isDone(p) ? "Complete · 100 %" : dn + " of " + ts.length + " done") + "</p>" +
           (S.picker === p.id && I ? '<div class="pick">' + I.picker("project", p.id, p.map_icon || "") + "</div>" : "") + "</article>";
       };
       return '<section class="projs" aria-labelledby="ph"><div class="sh"><h2 class="pp-rule" id="ph">Admin projects</h2><button type="button" class="pp-btn br sm" data-act="newproj">+ Project</button></div>' +

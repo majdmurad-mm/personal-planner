@@ -85,7 +85,7 @@
     function runPal(i) {
       var r = V.paletteResults(S, S.pq)[i]; if (!r) return; S.pq = ""; S.psel = 0;
       if (r.kind === "view") { close(); S.view = r.view; S.q = ""; S.cursor = S.today; call("onView", S.view); draw(); }
-      else if (r.kind === "item") open({ type: "item", id: r.id, date: null });
+      else if (r.kind === "item") { var ri = S.byId[r.id]; if (ri && ri.table === "actions") { close(); call("onOpenFull", r.id); } else open({ type: "item", id: r.id, date: null }); }   // V2.9.10: a found task opens on its page
       else if (r.kind === "move") { close(); guard(call("onPatch", r.id, { time: r.time }, "move")); }
       else if (r.kind === "add") { close(); guard(call("onCreate", C.parseQuick(r.text, S.today, S.areas))); }
     }
@@ -131,7 +131,7 @@
       else if (d.wosave) { var wv = (root.getElementById("ccWoT") || {}).value || ""; if (!/^\d\d:\d\d$/.test(wv)) return; guard(call("onSetWorkoutTime", d.wosave, d.date, wv).then(function () { S.woEdit = null; draw(); })); }
       else if (d.done) guard(toggleDone(d.done));
       else if (d.tri) guard(tri(d.tri, d.key));
-      else if (d.open) open({ type: "item", id: d.open, date: d.date || null });
+      else if (d.open) { var oi = S.byId[d.open]; if (S.q && oi && oi.table === "actions") call("onOpenFull", d.open); else open({ type: "item", id: d.open, date: d.date || null }); }   // V2.9.10: search results open the task page
       else if (d.openday) { close(); call("onOpenDay", d.openday); }
       else if (d.day) open({ type: "day", date: d.day });
       else if (d.addday) { S.qa = { text: "", kind: null, msg: "", date: d.addday }; open({ type: "quick" }); }

@@ -276,7 +276,7 @@
       '<div class="f"><label for="ccN">Notes</label><textarea class="in" id="ccN" data-f="notes"' + dis + ">" + esc(it.notes || "") + '</textarea></div><div class="f"><label for="ccO">Place</label><input class="in" id="ccO" data-f="location" value="' + esc(it.location || "") + '"' + dis + "></div>";
     if ((it.people || []).length) html += '<div class="f"><span class="l">People</span><p>' + it.people.map(function (p) { return esc(p); }).join(", ") + "</p></div>";
     if (deps.length) html += '<div class="f"><span class="l">Waits for</span>' + deps.map(function (d) { return '<p><button class="link" data-open="' + esc(d.id) + '">' + esc(d.title) + "</button> " + (d.done ? "· done" : "· still open") + "</p>"; }).join("") + "</div>";
-    if (!ro) html += '<div class="acts"><button class="btn sm" data-quick="full">Open the full editor</button><span class="sub" style="align-self:center">for goal, project, people and dependencies</span></div>';
+    if (!ro) html += '<div class="acts"><button class="btn sm" data-quick="full">' + (it.table === "events" ? "Open the full editor" : "Open the task page") + '</button><span class="sub" style="align-self:center">' + (it.table === "events" ? "for people and the place" : "every field, notes, links and history") + "</span></div>";
     html += '<div class="f hist"><span class="l">History</span>' + (hist == null ? '<p>Loading…</p>' : hist.length ? hist.map(function (h) { return "<p>" + esc(h) + "</p>"; }).join("") : "<p>No changes recorded yet.</p>") + "</div>";
     return html;
   };

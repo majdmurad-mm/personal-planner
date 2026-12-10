@@ -4281,3 +4281,45 @@ floor light) instead of a thumbnail.
   on the shop, and the bank's own words are kept in `bank_text`. None or several: it stays in To check. Never a guess.
 - It runs over the open To check lines (`finance_to_check` `match_paypal: true`) and on every bank push.
 - Blind PayPal lines no longer take a category from the rules ("PayPal" alone says nothing about what was bought).
+
+## V2.9.10 — One project page, one task page, in the Work look
+
+- **The Work project template is the project page.** Every project, whatever its pillar, already opened on it; it gets a
+  top row of three cards (Progress, Goal, Tasks: open first by date, then done) in the same card style as the rest of
+  Work. *Why:* it is already the redesigned page; a second project page would be a second style. The old entity page
+  (Gantt and decision canvas) stays as the "Plan" button, not as the project page: it is a planning tool, not a page
+  the brief named.
+- **The task page reuses `work.css` and the `.ppui` components** (header, info bar, tabs, cards, form). No new style.
+  The pillar colour is set on the page the way Work sets it (`--c` / `--cs` / `--ct`), so a Health task is green and a
+  Money task yellow.
+- **Every field the old task form had is on the page or in its Edit form**: status, kind, priority, waiting on/since,
+  date, start, minutes, done on, someday, pillar, second pillars, project or goal, repeats, place, reminders, muted,
+  people, decision; plus notes (autosaved) and history (the change log). Done / Not done and Archive are header buttons.
+  "Not done" puts a waiting task back to waiting, not open.
+- **Tasks have no sub-tasks and no direct email, document or transaction links in the data.** The page shows what exists:
+  "Waits for" / "Needed by" (task dependencies) in place of sub-tasks, everything that links to the task (project, goal,
+  person links) and the emails, documents and transactions on its project. *Why:* inventing a sub-task field was out of
+  scope; showing the project's links is the honest nearest thing.
+- **The old forms are kept as fallbacks**, renamed `editActionForm` / `editProjectForm` ("All fields" on the project
+  page opens the old project form). `editAction` and `editProject`, which every page calls, now open the new pages, so
+  Admin, Work, Everything, search, the palette, Day chips and the right-click "Open page" all land there in one change.
+- **Search and the palette open the task page directly** (events keep their small sheet, which is still the only event view).
+- **A done project is complete (100 %) in the shared Work model** (`_shared/work.js`), so the project page, the Work
+  tree, Admin project cards and `get_work` agree, even when a task was left open in it.
+- **The goal card shows the goal's own score when it is scored another way** (sleep, Net 0 …), otherwise its tasks done.
+- **`#task/<id>` is a route** like `#project/<id>`, so a task page can be reloaded and linked.
+
+## V2.9.10 — Net 0 reads the real finances
+
+- **Net 0 is scored from the Money page's net worth**: `PPFin.model(...).netWorth`, the same function the Money page
+  draws from (every account and investment balance minus every open loan, credit card and building-savings loan).
+  At or above zero: 100 % and done. Below zero: the share of the starting debt covered,
+  `(starting debt − debt now) / starting debt`, never below 0. The starting debt stays the one already stored on the
+  goal, so history does not jump.
+- **The legacy `fin_loans` table is not counted**: the Money page does not use it, and counting it would give a second
+  net-worth figure, which the brief rules out. If the planner has no account balances at all, the old loan-based formula
+  is used and the goal says so (`basis: "loans"`).
+- **It updates on every push**: `push_finance` (balances) and `update_balance` (now also on shared accounts) call the
+  goal refresh, which keeps one score value per day (the day's value is replaced, not appended).
+- **One value everywhere**: `get_character` (Money pillar `net_zero`), the goal card and the Big picture read the stored
+  score; voice `money` says it first. Before: 1.5 % (loans paid off against the first snapshot, assets not counted).
